@@ -39,6 +39,16 @@ MILESTONES = [
     ("coins", "Münzen produziert", 90),
     ("weapons", "Waffen produziert", 90),
 ]
+# Mediane menschlicher Spieler aus 50 nachgespielten Partien, je Startwaren in der Reihenfolge von WARES.
+# Für "sehr wenig" und "viel" liegen nur 20 und 11 Spielverläufe vor.
+HUMAN = {
+    "boards": [101, 210, 222, 270],
+    "land": [1975, 2950, 3335, 3323],
+    "produced": [1461, 2573, 2775, 3635],
+    "military": [93, 262, 273, 257],
+    "coins": [31, 88, 125, 202],
+    "weapons": [45, 122, 99, 222],
+}
 
 
 def read_maps(path):
@@ -164,7 +174,9 @@ def report_vs_jh(games):
 
 def report_milestones(games):
     lines = ["### Zwischenstände (Median, nur Partien, die so lange liefen)", "",
-             "| Startwaren | Kennzahl | Minute | Partien | AdvancedAI | JH |", "| --- | --- | --- | --- | --- | --- |"]
+             "Die Werte der Menschen stammen aus Replays auf anderen Karten und sind nur ein grober Maßstab.", "",
+             "| Startwaren | Kennzahl | Minute | Partien | AdvancedAI | JH | Menschen |",
+             "| --- | --- | --- | --- | --- | --- | --- |"]
     for wares, wares_games in group(games, lambda g: g["wares"]):
         for key, name, minute in MILESTONES:
             own, other = [], []
@@ -175,7 +187,7 @@ def report_milestones(games):
                     other.append(players[1 - g["seat"]][key])
             if own:
                 lines.append(f"| {WARES_NAMES[wares]} | {name} | {minute} | {len(own)} | {statistics.median(own):.0f} "
-                             f"| {statistics.median(other):.0f} |")
+                             f"| {statistics.median(other):.0f} | {HUMAN[key][WARES.index(wares)]} |")
     return lines + [""]
 
 
