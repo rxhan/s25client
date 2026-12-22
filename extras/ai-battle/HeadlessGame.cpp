@@ -7,15 +7,18 @@
 #include "GlobalGameSettings.h"
 #include "PlayerInfo.h"
 #include "Savegame.h"
+#include "buildings/nobMilitary.h"
 #include "factories/AIFactory.h"
 #include "network/PlayerGameCommands.h"
 #include "world/GameWorld.h"
 #include "world/MapLoader.h"
 #include "gameTypes/MapInfo.h"
 #include "gameData/GameConsts.h"
+#include <boost/nowide/fstream.hpp>
 #include <boost/nowide/iostream.hpp>
 #include <chrono>
 #include <cstdio>
+#include <numeric>
 #include <sstream>
 #ifdef WIN32
 #    include "Windows.h"
@@ -24,6 +27,15 @@
 std::vector<PlayerInfo> GeneratePlayerInfo(const std::vector<AI::Info>& ais);
 std::string ToString(const std::chrono::milliseconds& time);
 std::string HumanReadableNumber(unsigned num);
+
+/// Interval between two recorded snapshots: 15 minutes at normal game speed
+constexpr unsigned SNAPSHOT_INTERVAL_GF = 15 * 60 * 20;
+/// Interval between two statistic steps, see Game::RunGF
+constexpr unsigned STATISTIC_INTERVAL_GF = 30 * 20;
+/// Indices into the merchandise statistics, see GamePlayer::IncreaseMerchandiseStatistic
+constexpr unsigned MERCHANDISE_BOARDS = 1;
+constexpr unsigned MERCHANDISE_COINS = 10;
+constexpr unsigned MERCHANDISE_WEAPONS = 12;
 
 namespace bfs = boost::filesystem;
 namespace bnw = boost::nowide;
@@ -54,6 +66,7 @@ HeadlessGame::HeadlessGame(const GlobalGameSettings& ggs, const bfs::path& map, 
         players_.push_back(AIFactory::Create(world_.GetPlayer(playerId).aiInfo, playerId, world_));
 
     world_.InitAfterLoad();
+    producedGoods_.resize(world_.GetNumPlayers());
 }
 
 HeadlessGame::~HeadlessGame()
@@ -101,16 +114,25 @@ void HeadlessGame::Run(unsigned maxGF)
 
         game_.RunGF();
 
+        if(em_.GetCurrentGF() % STATISTIC_INTERVAL_GF == 0)
+            CountProducedGoods();
+        if(em_.GetCurrentGF() % SNAPSHOT_INTERVAL_GF == 0)
+            TakeSnapshot();
+
         if(replay_.IsRecording())
             replay_.UpdateLastGF(em_.GetCurrentGF());
 
         if(std::chrono::steady_clock::now() > nextReport)
         {
             nextReport += std::chrono::seconds(1);
-            PrintState();
+            if(!quiet_)
+                PrintState();
         }
     }
-    PrintState();
+    if(snapshots_.empty() || snapshots_.back().gf != em_.GetCurrentGF())
+        TakeSnapshot();
+    if(!quiet_)
+        PrintState();
 }
 
 void HeadlessGame::Close()
@@ -160,6 +182,73 @@ void HeadlessGame::SaveGame(const bfs::path& path) const
     save.Save(path, "AI Battle");
 
     bnw::cout << "Savegame written to " << canonical(path) << '\n';
+}
+
+void HeadlessGame::CountProducedGoods()
+{
+    // The game resets its counters with every statistic step, so add up the values of each step
+    for(unsigned playerId = 0; playerId < world_.GetNumPlayers(); ++playerId)
+    {
+        const auto& stat = world_.GetPlayer(playerId).GetStatistic(StatisticTime::T15Minutes);
+        for(unsigned i = 0; i < NUM_STAT_MERCHANDISE_TYPES; ++i)
+            producedGoods_[playerId][i] += stat.merchandiseData[i][stat.currentIndex];
+    }
+}
+
+void HeadlessGame::TakeSnapshot()
+{
+    Snapshot snapshot{em_.GetCurrentGF(), {}};
+    for(unsigned playerId = 0; playerId < world_.GetNumPlayers(); ++playerId)
+    {
+        const GamePlayer& player = world_.GetPlayer(playerId);
+        const auto& produced = producedGoods_[playerId];
+        const unsigned producedTotal = std::accumulate(produced.begin(), produced.end(), 0u);
+
+        std::ostringstream ss;
+        ss << "{\"defeated\":" << (player.IsDefeated() ? "true" : "false")
+           << ",\"land\":" << player.GetStatisticCurrentValue(StatisticType::Country)
+           << ",\"buildings\":" << player.GetStatisticCurrentValue(StatisticType::Buildings)
+           << ",\"military_buildings\":" << player.GetBuildingRegister().GetMilitaryBuildings().size()
+           << ",\"inhabitants\":" << player.GetStatisticCurrentValue(StatisticType::Inhabitants)
+           << ",\"military\":" << player.GetStatisticCurrentValue(StatisticType::Military)
+           << ",\"productivity\":" << player.GetStatisticCurrentValue(StatisticType::Productivity)
+           << ",\"vanquished\":" << player.GetStatisticCurrentValue(StatisticType::Vanquished)
+           << ",\"produced\":" << producedTotal << ",\"boards\":" << produced[MERCHANDISE_BOARDS]
+           << ",\"weapons\":" << produced[MERCHANDISE_WEAPONS] << ",\"coins\":" << produced[MERCHANDISE_COINS] << "}";
+        snapshot.players.push_back(ss.str());
+    }
+    snapshots_.push_back(std::move(snapshot));
+}
+
+void HeadlessGame::WriteResult(const bfs::path& path) const
+{
+    // The game is decided only if exactly one player is left
+    int winner = -1;
+    unsigned numAlive = 0;
+    for(unsigned playerId = 0; playerId < world_.GetNumPlayers(); ++playerId)
+    {
+        if(!world_.GetPlayer(playerId).IsDefeated())
+        {
+            ++numAlive;
+            winner = static_cast<int>(playerId);
+        }
+    }
+    if(numAlive != 1)
+        winner = -1;
+
+    bnw::ofstream file(path);
+    file << "{\"end_gf\":" << em_.GetCurrentGF() << ",\"finished\":" << (game_.IsGameFinished() ? "true" : "false")
+         << ",\"winner\":" << winner << ",\"snapshots\":[";
+    for(size_t i = 0; i < snapshots_.size(); ++i)
+    {
+        file << (i ? "," : "") << "{\"gf\":" << snapshots_[i].gf << ",\"players\":[";
+        for(size_t j = 0; j < snapshots_[i].players.size(); ++j)
+            file << (j ? "," : "") << snapshots_[i].players[j];
+        file << "]}";
+    }
+    file << "]}\n";
+    if(!file.flush())
+        throw std::runtime_error("Could not write result to " + path.string());
 }
 
 std::string ToString(const std::chrono::milliseconds& time)
@@ -227,6 +316,7 @@ std::vector<PlayerInfo> GeneratePlayerInfo(const std::vector<AI::Info>& ais)
         switch(ai.type)
         {
             case AI::Type::Default: pi.name = "AIJH " + std::to_string(ret.size()); break;
+            case AI::Type::Advanced: pi.name = "AdvAI " + std::to_string(ret.size()); break;
             case AI::Type::Dummy:
             default: pi.name = "Dummy " + std::to_string(ret.size()); break;
         }

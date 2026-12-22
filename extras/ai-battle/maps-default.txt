@@ -1,0 +1,6 @@
+# Zweispielerkarten für winrate.py, eine Karte je Zeile.
+# Relative Pfade gelten ab dem Wurzelverzeichnis des Repos.
+data/RTTR/MAPS/NEW/TueranTuer.SWD
+data/RTTR/MAPS/OTHER/Bergschlumpf.swd
+data/RTTR/MAPS/OTHER/ALASKA.SWD
+data/RTTR/MAPS/OTHER/DUELL.SWD
