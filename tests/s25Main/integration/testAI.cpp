@@ -109,6 +109,42 @@ BOOST_FIXTURE_TEST_CASE(AIChat, EmptyWorldFixture2P)
     }
 }
 
+BOOST_FIXTURE_TEST_CASE(AdvancedAISurvivesLossOfHQ, BiggerWorldWithGCExecution)
+{
+    GamePlayer& player = world.GetPlayer(curPlayer);
+    const MapPoint hqPos = player.GetHQPos();
+    const MapPoint milBldPos = world.MakeMapPoint(hqPos + Position(4, 0));
+    auto* milBld = static_cast<nobMilitary*>(
+      BuildingFactory::CreateBuilding(world, BuildingType::Barracks, milBldPos, curPlayer, Nation::Romans));
+    BOOST_TEST_REQUIRE(milBld);
+
+    auto ai = AIFactory::Create(AI::Info(AI::Type::Advanced, AI::Level::Hard), curPlayer, world);
+    const auto runAI = [&](unsigned numGFs) {
+        for(unsigned i = 0; i < numGFs; ++i)
+        {
+            em.ExecuteNextGF();
+            ai->RunGF(em.GetCurrentGF(), true);
+            for(gc::GameCommandPtr& gc : ai->FetchGameCommands())
+                gc->Execute(world, curPlayer);
+        }
+    };
+    runAI(10);
+
+    // Without any warehouse but with a military building the AI has to continue
+    world.DestroyNO(hqPos);
+    BOOST_TEST_REQUIRE(!player.GetHQPos().isValid());
+    BOOST_TEST_REQUIRE(player.GetBuildingRegister().GetStorehouses().empty());
+    BOOST_TEST(!ai->getAIInterface().GetHeadquarter());
+    BOOST_TEST_REQUIRE(!player.IsDefeated());
+    runAI(1000);
+    BOOST_TEST(!player.IsDefeated());
+
+    // Now everything is lost
+    world.DestroyNO(milBldPos);
+    BOOST_TEST(player.IsDefeated());
+    runAI(10);
+}
+
 BOOST_FIXTURE_TEST_CASE(KeepBQUpdated, BiggerWorldWithGCExecution)
 {
     addStartResources();
