@@ -58,6 +58,18 @@ struct AIParams
     int foresterPlantReserve = 14; // geforderte freie Pflanzplätze je Förster (vorher fix 10)
     int smallMapArea = 4096;       // Karten mit Fläche x*y < diesem Wert gelten als "sehr klein"
 
+    // Eröffnung aus dem Startbestand (s. OpeningPlan.h) und Bauen nach Materiallage.
+    int openingPlan = 1;           // 1 = an (Default), 0 = altes Verhalten (für A/B-Messung)
+    int boardsAheadPerSawmill = 2; // so viele künftige Bretter je Sägewerk dürfen schon verplant werden
+    int stonesAheadPerQuarry = 3;  // dasselbe für Steine je Steinbruch
+    int maxOpenSites = 8;          // höchstens so viele offene Baustellen zu Beginn, 0 = unbegrenzt
+    int buildingsPerExtraSite = 4; // je so viele fertige Gebäude eine Baustelle mehr
+    // Mit so vielen unverplanten Brettern und so vielen Soldaten je Militärgebäude
+    // wird dichter gebaut (Abstand milSpacingSurplus statt milSpacing).
+    int surplusBoards = 12;
+    int surplusSoldiersPerMil = 3;
+    unsigned milSpacingSurplus = 2;
+
     // Militär-Schieberegler (8 Werte). Maxima lt. MILITARY_SETTINGS_SCALE:
     // {10,5,5,5,8,8,8,8}. Alle 8 optimiert; [4]=Inland klein (Auslagerung an Front),
     // [7]=Grenze voll. [0]Rekrut [1]VerteidStärke [2]aktiveVert [3]Angriff
@@ -146,6 +158,14 @@ private:
         getI("woodMaxUnits", p.woodMaxUnits);
         getI("foresterPlantReserve", p.foresterPlantReserve);
         getI("smallMapArea", p.smallMapArea);
+        getI("openingPlan", p.openingPlan);
+        getI("boardsAheadPerSawmill", p.boardsAheadPerSawmill);
+        getI("stonesAheadPerQuarry", p.stonesAheadPerQuarry);
+        getI("maxOpenSites", p.maxOpenSites);
+        getI("surplusBoards", p.surplusBoards);
+        getI("surplusSoldiersPerMil", p.surplusSoldiersPerMil);
+        getU("milSpacingSurplus", p.milSpacingSurplus);
+        getI("buildingsPerExtraSite", p.buildingsPerExtraSite);
         for(int i = 0; i < 8; ++i)
             getI(("mil" + std::to_string(i)).c_str(), p.milSettings[i]);
         return p;

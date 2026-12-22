@@ -5,6 +5,7 @@
 #include "PointOutput.h"
 #include "RttrForeachPt.h"
 #include "ai/AIPlayer.h"
+#include "ai/advai/AdvancedAIPlayer.h"
 #include "ai/aijh/AIPlayerJH.h"
 #include "buildings/noBuilding.h"
 #include "buildings/noBuildingSite.h"
@@ -20,6 +21,7 @@
 #include "nodeObjs/noFlag.h"
 #include "nodeObjs/noTree.h"
 #include "gameTypes/GameTypesOutput.h"
+#include "gameData/BuildingConsts.h"
 #include "gameData/BuildingProperties.h"
 #include "gameData/MilitaryConsts.h"
 #include "rttr/test/random.hpp"
@@ -340,6 +342,44 @@ BOOST_FIXTURE_TEST_CASE(BuildWoodIndustry, WorldWithGCExecution<1>)
     BOOST_TEST(playerHasBld(player, BuildingType::Sawmill));
     BOOST_TEST(playerHasBld(player, BuildingType::Woodcutter));
     BOOST_TEST(playerHasBld(player, BuildingType::Forester));
+}
+
+// With very few boards the AI must finish its first sawmill instead of spreading the boards over many sites
+BOOST_FIXTURE_TEST_CASE(AdvancedAIFinishesSawmillWithVeryLowWares, BiggerWorldWithGCExecution)
+{
+    ggs.startWares = StartWares::VLow;
+    addStartResources();
+    for(const MapPoint& pt : world.GetPointsInRadius(hqPos + MapPoint(5, 0), 2))
+    {
+        if(!world.GetNode(pt).obj)
+            world.SetNO(pt, new noTree(pt, 0, 3));
+    }
+    world.InitAfterLoad();
+
+    const GamePlayer& player = world.GetPlayer(curPlayer);
+    const BuildingRegister& blds = player.GetBuildingRegister();
+    const unsigned startBoards = player.GetInventory()[GoodType::Boards];
+    BOOST_TEST_REQUIRE(startBoards > 0u);
+
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    for(unsigned gf = 0; gf < 10000 && blds.GetBuildings(BuildingType::Sawmill).empty(); gf++)
+    {
+        em.ExecuteNextGF();
+        const bool isNWF = gf % 5 == 0;
+        if(isNWF)
+        {
+            for(gc::GameCommandPtr& gc : ai.FetchGameCommands())
+                gc->Execute(world, curPlayer);
+        }
+        ai.RunGF(em.GetCurrentGF(), isNWF);
+
+        // Until boards are produced only the start boards can be used
+        unsigned boardsNeeded = 0;
+        for(const noBuildingSite* site : blds.GetBuildingSites())
+            boardsNeeded += BUILDING_COSTS[site->GetBuildingType()].boards;
+        BOOST_TEST_REQUIRE(boardsNeeded <= startBoards);
+    }
+    BOOST_TEST(!blds.GetBuildings(BuildingType::Sawmill).empty());
 }
 
 namespace {
