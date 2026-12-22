@@ -118,24 +118,31 @@ def snapshot_at(game, minute):
     return None
 
 
+def is_stalled(game):
+    """Hat die AdvancedAI irgendwann mindestens eine Stunde lang kein Feld gewonnen oder verloren?"""
+    land = [snap["players"][game["seat"]]["land"] for snap in game["snapshots"] if snap["gf"] % (15 * GF_PER_MINUTE) == 0]
+    return any(len(set(land[i:i + 5])) == 1 and land[i] > 0 for i in range(len(land) - 4))
+
+
 def row(name, games):
     """Tabellenzeile; Fehler stehen außerhalb der Quote"""
     valid = [g for g in games if g["outcome"] != "error"]
     wins, losses, open_ = (sum(g["outcome"] == o for g in valid) for o in ("win", "loss", "open"))
     ahead = sum(g["outcome"] == "open" and land_share(g) >= 0.75 for g in valid)
     behind = sum(g["outcome"] == "open" and land_share(g) <= 0.25 for g in valid)
+    stalled = sum(is_stalled(g) for g in valid)
     low, high = wilson(wins, len(valid))
     rate = f"{100 * wins / len(valid):.0f} % ({100 * low:.0f}–{100 * high:.0f})" if valid else "–"
     ends = [g["end_gf"] / GF_PER_MINUTE for g in valid if g["outcome"] != "open"]
     end = f"{statistics.median(ends):.0f}" if ends else "–"
     return (f"| {name} | {len(valid)} | {wins} | {losses} | {open_} | {ahead} / {behind} | {rate} | {end} "
-            f"| {len(games) - len(valid)} |")
+            f"| {stalled} | {len(games) - len(valid)} |")
 
 
 def table(first, groups):
     lines = [f"| {first} | Partien | Siege | Niederlagen | Offen | Offen, klar vorn / hinten | Siegquote (95 %) "
-             "| Entscheidung, Median Min. | Fehler |",
-             "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
+             "| Entscheidung, Median Min. | Stillstand | Fehler |",
+             "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
     return lines + [row(name, games) for name, games in groups]
 
 
@@ -194,6 +201,7 @@ def make_report(games, max_gf):
              f"Gewonnen ist eine Partie nur, wenn der Gegner besiegt ist. Nach {max_gf / GF_PER_MINUTE:.0f} Minuten "
              "Spielzeit ohne Entscheidung gilt sie als offen und zählt in der Siegquote als nicht gewonnen. "
              "„Klar vorn“ heißt mindestens drei Viertel des besetzten Landes. "
+             "„Stillstand“ heißt, dass sich das Land der AdvancedAI mindestens eine Stunde lang nicht verändert hat. "
              "Partien mit Fehler (Absturz, Zeitlimit) sind nicht in der Quote.", ""]
     vs_jh = [g for g in games if g["opponent"] == "aijh"]
     mirror = [g for g in games if g["opponent"] == "advai"]
