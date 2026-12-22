@@ -72,6 +72,15 @@ private:
     /// noch brauchen und was für den Eröffnungsplan zurückgelegt ist. Verhindert, dass
     /// sich wenige Bretter auf viele Baustellen verteilen und keine fertig wird.
     bool canAfford(BuildingType bt, bool isOpeningBuilding = false) const;
+    struct Material
+    {
+        int boards, stones;
+    };
+    /// Material im Bestand, das keine (beauftragte) Baustelle mehr braucht. Kann negativ sein.
+    Material uncommittedMaterial() const;
+    /// Mindestabstand zwischen Militärgebäuden: Wer Bretter und Soldaten übrig hat
+    /// (z.B. bei vielen Startwaren), baut dichter und nimmt schneller Land.
+    unsigned militarySpacing() const;
     /// Höchstzahl an Gebäuden dieses Typs, für die es Arbeiter gibt oder sie sich
     /// mit vorhandenem Werkzeug ausbilden lassen.
     int staffableCount(BuildingType bt) const;

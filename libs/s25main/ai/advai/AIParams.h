@@ -64,6 +64,11 @@ struct AIParams
     int stonesAheadPerQuarry = 3;  // dasselbe für Steine je Steinbruch
     int maxOpenSites = 8;          // höchstens so viele offene Baustellen zu Beginn, 0 = unbegrenzt
     int buildingsPerExtraSite = 4; // je so viele fertige Gebäude eine Baustelle mehr
+    // Mit so vielen unverplanten Brettern und so vielen Soldaten je Militärgebäude
+    // wird dichter gebaut (Abstand milSpacingSurplus statt milSpacing).
+    int surplusBoards = 12;
+    int surplusSoldiersPerMil = 3;
+    unsigned milSpacingSurplus = 2;
 
     // Militär-Schieberegler (8 Werte). Maxima lt. MILITARY_SETTINGS_SCALE:
     // {10,5,5,5,8,8,8,8}. Alle 8 optimiert; [4]=Inland klein (Auslagerung an Front),
@@ -157,6 +162,9 @@ private:
         getI("boardsAheadPerSawmill", p.boardsAheadPerSawmill);
         getI("stonesAheadPerQuarry", p.stonesAheadPerQuarry);
         getI("maxOpenSites", p.maxOpenSites);
+        getI("surplusBoards", p.surplusBoards);
+        getI("surplusSoldiersPerMil", p.surplusSoldiersPerMil);
+        getU("milSpacingSurplus", p.milSpacingSurplus);
         getI("buildingsPerExtraSite", p.buildingsPerExtraSite);
         for(int i = 0; i < 8; ++i)
             getI(("mil" + std::to_string(i)).c_str(), p.milSettings[i]);

@@ -507,6 +507,22 @@ bool AdvancedAIPlayer::canAfford(BuildingType bt, bool isOpeningBuilding) const
             return false;
     }
 
+    auto [boards, stones] = uncommittedMaterial();
+    // Laufende Produktion darf verplant werden: das Material kommt an, bis der
+    // Bauplatz angebunden und planiert ist.
+    boards += countBuildings(BuildingType::Sawmill) * P.boardsAheadPerSawmill;
+    stones += countBuildings(BuildingType::Quarry) * P.stonesAheadPerQuarry;
+    if(!isOpeningBuilding)
+    {
+        boards -= openingBoardReserve_;
+        stones -= openingStoneReserve_;
+    }
+    const BuildingCost& cost = BUILDING_COSTS[bt];
+    return boards >= cost.boards && (cost.stones == 0 || stones >= cost.stones);
+}
+
+AdvancedAIPlayer::Material AdvancedAIPlayer::uncommittedMaterial() const
+{
     int boards = stock(GoodType::Boards);
     int stones = stock(GoodType::Stones);
     for(const noBuildingSite* site : aii.GetBuildingSites())
@@ -520,17 +536,16 @@ bool AdvancedAIPlayer::canAfford(BuildingType bt, bool isOpeningBuilding) const
         boards -= BUILDING_COSTS[site.type].boards;
         stones -= BUILDING_COSTS[site.type].stones;
     }
-    // Laufende Produktion darf verplant werden: das Material kommt an, bis der
-    // Bauplatz angebunden und planiert ist.
-    boards += countBuildings(BuildingType::Sawmill) * P.boardsAheadPerSawmill;
-    stones += countBuildings(BuildingType::Quarry) * P.stonesAheadPerQuarry;
-    if(!isOpeningBuilding)
-    {
-        boards -= openingBoardReserve_;
-        stones -= openingStoneReserve_;
-    }
-    const BuildingCost& cost = BUILDING_COSTS[bt];
-    return boards >= cost.boards && (cost.stones == 0 || stones >= cost.stones);
+    return {boards, stones};
+}
+
+unsigned AdvancedAIPlayer::militarySpacing() const
+{
+    const AIParams& P = AIParams::get();
+    if(P.openingPlan == 0 || uncommittedMaterial().boards - openingBoardReserve_ < P.surplusBoards
+       || soldiersAvailable() < P.surplusSoldiersPerMil * (numMilitary() + 1))
+        return P.milSpacing;
+    return std::min(P.milSpacing, P.milSpacingSurplus);
 }
 
 int AdvancedAIPlayer::staffableCount(BuildingType bt) const
@@ -1911,6 +1926,7 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
         buildTypes = {BuildingType::Barracks};
 
     // Bestehende MilitÃ¤rpositionen (fÃ¼r AbstandsprÃ¼fung) sammeln.
+    const unsigned milSpacing = militarySpacing();
     std::vector<MapPoint> milPos;
     for(const nobMilitary* mb : aii.GetMilitaryBuildings())
         milPos.push_back(mb->GetPos());
@@ -2024,8 +2040,7 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
                 const unsigned frontDist = frontierDistance(pt);
                 if(frontDist == 0)
                     continue;
-                const unsigned wantedSpacing =
-                  frontDist <= 2 ? AIParams::get().milSpacing : AIParams::get().milSpacing + 3;
+                const unsigned wantedSpacing = frontDist <= 2 ? milSpacing : milSpacing + 3;
                 unsigned minD = UINT_MAX;
                 for(MapPoint mp : milPos)
                     minD = std::min(minD, gwb.CalcDistance(pt, mp));
