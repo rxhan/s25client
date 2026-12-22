@@ -68,7 +68,7 @@ def read_maps(path):
     return maps
 
 
-def play(binary, job, max_gf, timeout):
+def play(binary, job, max_gf, timeout, sea_attack):
     env = dict(os.environ)
     # Würde auch den Gegner JH durch die AdvancedAI ersetzen
     env.pop("RTTR_USE_ADVAI", None)
@@ -83,6 +83,8 @@ def play(binary, job, max_gf, timeout):
                "--start_wares", job["wares"], "--maxGF", str(max_gf), "--quiet",
                "--random_init", str(job["seed"]), "--random_ai_init", str(job["seed"]),
                "--result", str(out)]
+        if sea_attack:
+            cmd.insert(-2, "--sea_attack")
         result["cmd"] = " ".join(cmd[:-2])
         try:
             proc = subprocess.run(cmd, env=env, cwd=tmp, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -238,6 +240,8 @@ def main():
     parser.add_argument("--max-gf", type=int, default=4 * 60 * GF_PER_MINUTE,
                         help="danach gilt die Partie als offen (Standard: 4 Stunden Spielzeit)")
     parser.add_argument("--timeout", type=int, default=1800, help="Rechenzeit je Partie in Sekunden")
+    parser.add_argument("--sea-attack", action="store_true",
+                        help="Seeangriffe erlauben (Addon), nötig für Karten ohne Landverbindung")
     parser.add_argument("--jobs", type=int, default=os.cpu_count())
     parser.add_argument("--out", type=Path, required=True,
                         help="Ordner für games.jsonl und report.md; vorhandene Partien werden nicht wiederholt")
@@ -250,7 +254,7 @@ def main():
     # Ergebnisse verschiedener Stände oder Einstellungen dürfen nicht vermischt werden
     version = subprocess.run([str(binary), "--version"], stdout=subprocess.PIPE, check=True).stdout.decode()
     params = os.environ.get("RTTR_AI_PARAMS")
-    setup = {"version": version.splitlines()[0], "max_gf": args.max_gf,
+    setup = {"version": version.splitlines()[0], "max_gf": args.max_gf, "sea_attack": args.sea_attack,
              "ai_params": Path(params).read_text() if params else None}
     setup_file = args.out / "setup.json"
     if setup_file.exists() and json.loads(setup_file.read_text()) != setup:
@@ -279,7 +283,7 @@ def main():
                             jobs.append(job)
 
     with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool, log.open("a") as file:
-        futures = [pool.submit(play, binary, job, args.max_gf, args.timeout) for job in jobs]
+        futures = [pool.submit(play, binary, job, args.max_gf, args.timeout, args.sea_attack) for job in jobs]
         for i, future in enumerate(concurrent.futures.as_completed(futures), 1):
             game = future.result()
             games.append(game)

@@ -7,6 +7,7 @@
 #include "QuickStartGame.h"
 #include "RTTR_Version.h"
 #include "RttrConfig.h"
+#include "addons/const_addons.h"
 #include "ai/random.h"
 #include "files.h"
 #include "random/Random.h"
@@ -42,6 +43,7 @@ int main(int argc, char** argv)
         ("ai", po::value<std::vector<std::string>>()->required(),"AI player(s) to add")
         ("objective", po::value<std::string>()->default_value("domination"),"domination(default)|conquer")
         ("start_wares", po::value<std::string>()->default_value("normal"),"vlow|low|normal(default)|alot")
+        ("sea_attack", "Allow sea attacks including attacks on harbors (addon, disabled by default)")
         ("result", po::value(&result_path),"Filename to write the outcome and statistics to as JSON (optional)")
         ("quiet,q", "Do not print the state of the game while running")
         ("replay", po::value(&replay_path),"Filename to write replay to (optional)")
@@ -128,6 +130,9 @@ int main(int argc, char** argv)
             bnw::cerr << "unknown start wares: " << startWares << std::endl;
             return 1;
         }
+
+        if(options.count("sea_attack"))
+            ggs.setSelection(AddonId::SEA_ATTACK, 0);
 
         HeadlessGame game(ggs, mapPath, ais);
         game.SetQuiet(options.count("quiet") > 0);
