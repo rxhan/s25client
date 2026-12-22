@@ -509,7 +509,9 @@ bool AdvancedAIPlayer::canAfford(BuildingType bt, bool isOpeningBuilding) const
     auto [boards, stones] = uncommittedMaterial();
     // Laufende Produktion darf verplant werden: das Material kommt an, bis der
     // Bauplatz angebunden und planiert ist.
-    boards += countBuildings(BuildingType::Sawmill) * P.boardsAheadPerSawmill;
+    const int sawmills = countBuildings(BuildingType::Sawmill);
+    const bool steadyProduction = openingPlaced_ && sawmills >= 2;
+    boards += sawmills * (steadyProduction ? P.boardsAheadAfterOpening : P.boardsAheadPerSawmill);
     stones += countBuildings(BuildingType::Quarry) * P.stonesAheadPerQuarry;
     if(!isOpeningBuilding)
     {
@@ -566,7 +568,16 @@ int AdvancedAIPlayer::desiredCount(BuildingType bt) const
         return wantedCount(bt);
     const int wanted = std::max(wantedCount(bt), openingPlan_.target[bt]);
     // Ohne Arbeiter und Werkzeug verbraucht ein Gebäude nur Bretter.
-    return std::min(wanted, staffableCount(bt));
+    int staffable = staffableCount(bt);
+    if(bt == BuildingType::CoalMine && staffable < wanted)
+    {
+        // Wenige Bergleute: Kohle steht in der Bauliste vorn und bekäme alle, ohne
+        // Eisenerz nützt sie aber nichts. Bis zur Hälfte für Eisen freihalten.
+        const int miners = maxWorkers(aii.GetInventory(), Job::Miner);
+        const int ironMines = std::min(wantedCount(BuildingType::IronMine), miners / 2);
+        staffable -= std::max(0, ironMines - total(BuildingType::IronMine));
+    }
+    return std::min(wanted, staffable);
 }
 
 helpers::EnumArray<int, Tool> AdvancedAIPlayer::calculateToolDemand() const
@@ -635,9 +646,12 @@ helpers::EnumArray<int, Tool> AdvancedAIPlayer::calculateToolDemand() const
         // Gebäude, die mangels Werkzeug gar nicht erst gebaut werden (desiredCount),
         // tauchen oben nicht als offene Arbeitsplätze auf -> hier nachtragen.
         constexpr int kMaxMissingPerType = 2;
+        // (Ohne Schlosserei: deren Bedarf hängt selbst vom Werkzeugbedarf ab.)
         for(const BuildingType bt :
             {BuildingType::Woodcutter, BuildingType::Sawmill, BuildingType::Forester, BuildingType::Quarry,
-             BuildingType::Fishery, BuildingType::Hunter, BuildingType::Farm, BuildingType::Bakery})
+             BuildingType::Fishery, BuildingType::Hunter, BuildingType::Farm, BuildingType::Bakery,
+             BuildingType::CoalMine, BuildingType::IronMine, BuildingType::GoldMine, BuildingType::Ironsmelter,
+             BuildingType::Armory, BuildingType::Mint})
         {
             const auto& tool = JOB_CONSTS[*BLD_WORK_DESC[bt].job].tool;
             const int missing = std::min(kMaxMissingPerType, wantedCount(bt) - staffableCount(bt));
