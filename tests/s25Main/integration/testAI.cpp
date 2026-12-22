@@ -12,6 +12,7 @@
 #include "buildings/nobMilitary.h"
 #include "factories/AIFactory.h"
 #include "factories/BuildingFactory.h"
+#include "figures/nofPassiveSoldier.h"
 #include "helpers/containerUtils.h"
 #include "network/GameMessage_Chat.h"
 #include "notifications/NodeNote.h"
@@ -117,6 +118,11 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAISurvivesLossOfHQ, BiggerWorldWithGCExecution)
     auto* milBld = static_cast<nobMilitary*>(
       BuildingFactory::CreateBuilding(world, BuildingType::Barracks, milBldPos, curPlayer, Nation::Romans));
     BOOST_TEST_REQUIRE(milBld);
+    // Occupied so it keeps its land after the HQ is gone
+    auto& soldier =
+      world.AddFigure(milBldPos, std::make_unique<nofPassiveSoldier>(milBldPos, curPlayer, milBld, milBld, 0));
+    player.IncreaseInventoryJob(soldier.GetJobType(), 1);
+    soldier.WalkToGoal();
 
     auto ai = AIFactory::Create(AI::Info(AI::Type::Advanced, AI::Level::Hard), curPlayer, world);
     const auto runAI = [&](unsigned numGFs) {
