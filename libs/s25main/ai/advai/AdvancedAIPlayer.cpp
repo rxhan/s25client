@@ -161,6 +161,7 @@ void AdvancedAIPlayer::RunGF(unsigned gf, bool gfisnwf)
     // --- Reaktive Schicht zuerst: auf Ereignisse seit dem letzten GF reagieren ---
     reactEconomy_ = false;
     reactExpansion_ = false;
+    forgetExecutedSites();
     drainEvents();
 
     // --- Deliberative Schicht: amortisiert getaktete Planer ---
@@ -329,6 +330,20 @@ void AdvancedAIPlayer::runInit()
 {
     // Vor dem ersten Bau: prüfen, welche (Holz-)Ressourcen zur Verfügung stehen.
     surveyWoodResources();
+
+    // Eröffnung aus dem Startbestand ableiten (statt fester Bauliste).
+    if(AIParams::get().openingPlan != 0)
+    {
+        OpeningSurroundings surroundings;
+        surroundings.smallMap = smallMap_;
+        surroundings.trees = 0;
+        for(MapPoint center : warehousePositions())
+            for(MapPoint pt : collectPoints(center, kSearchRadius))
+                if(aii.IsOwnTerritory(pt) && aii.GetSurfaceResource(pt) == AISurfaceResource::Wood)
+                    ++surroundings.trees;
+        openingPlan_ = computeOpeningPlan(aii.GetInventory(), surroundings);
+    } else
+        openingPlaced_ = true;
     adjustSettings();
 }
 
@@ -405,6 +420,9 @@ void AdvancedAIPlayer::runEconomy()
     // (Territorium wächst -> mehr Wald -> die Holzkette darf weiter wachsen).
     surveyWoodResources();
 
+    if(runOpening())
+        return;
+
     // PrioritÃ¤tsreihenfolge: Grundversorgung -> Nahrung -> Metall/Werkzeuge ->
     // MilitÃ¤rgÃ¼ter. Der Deadlock-Schutz steckt in den Bedingungen von
     // desiredCount() (Werkzeug/Nahrung/Bretter werden bei Mangel hochgezogen).
@@ -422,12 +440,119 @@ void AdvancedAIPlayer::runEconomy()
     int built = 0;
     for(BuildingType bt : order)
     {
-        if(total(bt) < desiredCount(bt) && buildBuilding(bt))
+        if(total(bt) < desiredCount(bt) && canAfford(bt) && buildBuilding(bt))
         {
             if(++built >= 5)
                 break;
         }
     }
+}
+
+bool AdvancedAIPlayer::runOpening()
+{
+    if(openingPlaced_)
+        return false;
+
+    helpers::EnumArray<int, BuildingType> planned{};
+    openingBoardReserve_ = openingStoneReserve_ = 0;
+    constexpr int kMaxOpeningFails = 8;
+    bool waitingForMaterial = false;
+    bool missingSite = false;
+    int totalMilitary = 0;
+    for(const BuildingType bt :
+        {BuildingType::Barracks, BuildingType::Guardhouse, BuildingType::Watchtower, BuildingType::Fortress})
+        totalMilitary += total(bt);
+    for(const BuildingType bt : openingPlan_.order)
+    {
+        const bool isMilitary = BuildingProperties::IsMilitary(bt);
+        if((isMilitary ? totalMilitary : total(bt)) >= ++planned[bt])
+            continue;
+        if(openingFails_[bt] >= kMaxOpeningFails)
+            continue; // hier gibt es keinen Bauplatz -> nichts dafür zurücklegen
+        // Reihenfolge einhalten: Fehlt Material für ein wichtigeres Gebäude, wird
+        // auch für alle folgenden nur zurückgelegt.
+        if(!waitingForMaterial && canAfford(bt, true))
+        {
+            if(isMilitary ? placeMilitary(true) : buildBuilding(bt))
+            {
+                if(isMilitary)
+                    ++totalMilitary;
+                continue;
+            }
+            ++openingFails_[bt];
+            missingSite = true;
+        } else
+            waitingForMaterial = true;
+        openingBoardReserve_ += BUILDING_COSTS[bt].boards;
+        openingStoneReserve_ += BUILDING_COSTS[bt].stones;
+    }
+    openingPlaced_ = !waitingForMaterial && !missingSite;
+    return waitingForMaterial;
+}
+
+bool AdvancedAIPlayer::canAfford(BuildingType bt, bool isOpeningBuilding) const
+{
+    const AIParams& P = AIParams::get();
+    if(P.openingPlan == 0)
+        return true;
+
+    // Auch mit viel Material nicht alles gleichzeitig beginnen: Baustoffe und
+    // Planierer kommen nur nacheinander über die Fahne des HQ, sonst werden alle
+    // Baustellen spät fertig, auch die Sägewerke.
+    if(P.maxOpenSites > 0)
+    {
+        const int openSites = static_cast<int>(aii.GetBuildingSites().size() + pendingSites_.size());
+        const int finished = numMilitary() + numEconomy();
+        if(openSites >= P.maxOpenSites + finished / std::max(1, P.buildingsPerExtraSite))
+            return false;
+    }
+
+    int boards = stock(GoodType::Boards);
+    int stones = stock(GoodType::Stones);
+    for(const noBuildingSite* site : aii.GetBuildingSites())
+    {
+        const BuildingCost& cost = BUILDING_COSTS[site->GetBuildingType()];
+        boards -= cost.boards - site->getBoards() - site->getUsedBoards();
+        stones -= cost.stones - site->getStones() - site->getUsedStones();
+    }
+    for(const PendingSite& site : pendingSites_)
+    {
+        boards -= BUILDING_COSTS[site.type].boards;
+        stones -= BUILDING_COSTS[site.type].stones;
+    }
+    // Laufende Produktion darf verplant werden: das Material kommt an, bis der
+    // Bauplatz angebunden und planiert ist.
+    boards += countBuildings(BuildingType::Sawmill) * P.boardsAheadPerSawmill;
+    stones += countBuildings(BuildingType::Quarry) * P.stonesAheadPerQuarry;
+    if(!isOpeningBuilding)
+    {
+        boards -= openingBoardReserve_;
+        stones -= openingStoneReserve_;
+    }
+    const BuildingCost& cost = BUILDING_COSTS[bt];
+    return boards >= cost.boards && (cost.stones == 0 || stones >= cost.stones);
+}
+
+int AdvancedAIPlayer::staffableCount(BuildingType bt) const
+{
+    const auto& job = BLD_WORK_DESC[bt].job;
+    if(!job || BuildingProperties::IsMilitary(bt))
+        return INT_MAX;
+    int n = maxWorkers(aii.GetInventory(), *job);
+    // Andere Gebäude mit demselben Beruf (Bergwerke) teilen sich die Arbeiter.
+    for(const BuildingType other : helpers::enumRange<BuildingType>())
+        if(other != bt && BLD_WORK_DESC[other].job == job && *job != Job::Helper)
+            n -= total(other);
+    return std::max(0, n);
+}
+
+int AdvancedAIPlayer::desiredCount(BuildingType bt) const
+{
+    if(AIParams::get().openingPlan == 0)
+        return wantedCount(bt);
+    const int wanted = std::max(wantedCount(bt), openingPlan_.target[bt]);
+    // Ohne Arbeiter und Werkzeug verbraucht ein Gebäude nur Bretter.
+    return std::min(wanted, staffableCount(bt));
 }
 
 helpers::EnumArray<int, Tool> AdvancedAIPlayer::calculateToolDemand() const
@@ -455,8 +580,12 @@ helpers::EnumArray<int, Tool> AdvancedAIPlayer::calculateToolDemand() const
                     if(site->GetBuildingType() == bt)
                         ++jobOpenWorkplaces;
                 for(const nobUsual* bld : aii.GetBuildings(bt))
+                {
                     if(!bld->GetWorker())
                         ++jobOpenWorkplaces;
+                    else if(AIParams::get().openingPlan != 0)
+                        --availableWorkers; // Bestand zählt auch Beschäftigte
+                }
             }
 
             openWorkplaces += jobOpenWorkplaces;
@@ -486,6 +615,33 @@ helpers::EnumArray<int, Tool> AdvancedAIPlayer::calculateToolDemand() const
         demand[Tool::Shovel] = std::max(demand[Tool::Shovel], 1);
     if(stock(GoodType::Tongs) == 0 && anyMine())
         demand[Tool::Tongs] = std::max(demand[Tool::Tongs], 1);
+
+    if(AIParams::get().openingPlan != 0)
+    {
+        // Gebäude, die mangels Werkzeug gar nicht erst gebaut werden (desiredCount),
+        // tauchen oben nicht als offene Arbeitsplätze auf -> hier nachtragen.
+        constexpr int kMaxMissingPerType = 2;
+        for(const BuildingType bt :
+            {BuildingType::Woodcutter, BuildingType::Sawmill, BuildingType::Forester, BuildingType::Quarry,
+             BuildingType::Fishery, BuildingType::Hunter, BuildingType::Farm, BuildingType::Bakery})
+        {
+            const auto& tool = JOB_CONSTS[*BLD_WORK_DESC[bt].job].tool;
+            const int missing = std::min(kMaxMissingPerType, wantedCount(bt) - staffableCount(bt));
+            if(missing <= 0)
+                continue;
+            for(const Tool t : helpers::enumRange<Tool>())
+                if(TOOL_TO_GOOD[t] == *tool)
+                    demand[t] = std::max(demand[t], missing);
+        }
+        // Das erste Eisen ist knapp: Solange kein zweites Sägewerk besetzbar ist,
+        // nur Sägen und Äxte herstellen, sonst geht es für Hämmer und Schaufeln drauf.
+        if(!smallMap_ && staffableCount(BuildingType::Sawmill) < 2)
+        {
+            for(const Tool t : helpers::enumRange<Tool>())
+                if(t != Tool::Saw && t != Tool::Axe)
+                    demand[t] = 0;
+        }
+    }
     return demand;
 }
 
@@ -503,7 +659,7 @@ int AdvancedAIPlayer::totalToolPressure() const
     return pressure;
 }
 
-int AdvancedAIPlayer::desiredCount(BuildingType bt) const
+int AdvancedAIPlayer::wantedCount(BuildingType bt) const
 {
     const int mil = numMilitary();
     const int wc = total(BuildingType::Woodcutter);
@@ -813,7 +969,7 @@ bool AdvancedAIPlayer::placeNear(BuildingType bt, const std::vector<MapPoint>& c
                 continue;
             if(!canUseBq(aii.GetBuildingQuality(pt), ci.size))
                 continue;
-            if(!placementAllowed(bt, pt))
+            if(isNearPendingSite(pt) || !placementAllowed(bt, pt))
                 continue; // typ-spezifischer Freiraum/Abstand (z.B. Bauernhof)
             if(minDistToWarehouse > 0)
             {
@@ -1124,6 +1280,8 @@ bool AdvancedAIPlayer::placeAt(BuildingType bt, MapPoint pt, bool immediate)
 
     if(!aii.SetBuildingSite(pt, bt))
         return false;
+    if(AIParams::get().openingPlan != 0)
+        pendingSites_.push_back({pt, bt, currentGF_});
 
     // 2a) MilitÃ¤r an der Front: StraÃŸe SOFORT (rasche Besetzung). Keine
     //     Zwischenfahnen (kurze FrontstraÃŸen, kein Geisterfahnen-Risiko).
@@ -1731,7 +1889,7 @@ void AdvancedAIPlayer::retireSafeInlandMilitary()
     }
 }
 
-bool AdvancedAIPlayer::placeMilitary()
+bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
 {
     // GebÃ¤udewahl nach verfÃ¼gbarem Stein: stark bauen, aber auf kleinere
     // Frontposten zurÃ¼ckfallen. Sonst blockiert ein fehlender Haus-/Turmplatz die
@@ -1844,7 +2002,7 @@ bool AdvancedAIPlayer::placeMilitary()
 
     for(BuildingType bt : buildTypes)
     {
-        if(!aii.CanBuildBuildingtype(bt))
+        if(!aii.CanBuildBuildingtype(bt) || !canAfford(bt, isOpeningBuilding))
             continue;
         const ChainInfo& ci = chainOf(bt);
         const unsigned claimR = milClaimRadius(bt);
@@ -1860,6 +2018,8 @@ bool AdvancedAIPlayer::placeMilitary()
                 if(!aii.IsOwnTerritory(pt))
                     continue;
                 if(!canUseBq(aii.GetBuildingQuality(pt), ci.size))
+                    continue;
+                if(isNearPendingSite(pt))
                     continue;
                 const unsigned frontDist = frontierDistance(pt);
                 if(frontDist == 0)
@@ -2413,9 +2573,40 @@ int AdvancedAIPlayer::countSites(BuildingType bt) const
     return n;
 }
 
+int AdvancedAIPlayer::countPendingSites(BuildingType bt) const
+{
+    return static_cast<int>(std::count_if(pendingSites_.begin(), pendingSites_.end(),
+                                          [bt](const PendingSite& site) { return site.type == bt; }));
+}
+
+bool AdvancedAIPlayer::isNearPendingSite(MapPoint pt) const
+{
+    return std::any_of(pendingSites_.begin(), pendingSites_.end(),
+                       [&](const PendingSite& site) { return gwb.CalcDistance(pt, site.pos) <= 2; });
+}
+
+void AdvancedAIPlayer::forgetExecutedSites()
+{
+    constexpr unsigned kMaxCommandDelay = 100; // danach gilt der Bau als abgelehnt
+    pendingSites_.erase(std::remove_if(pendingSites_.begin(), pendingSites_.end(),
+                                       [&](const PendingSite& site) {
+                                           return currentGF_ - site.orderedGF > kMaxCommandDelay
+                                                  || gwb.GetSpecObj<noBuildingSite>(site.pos);
+                                       }),
+                        pendingSites_.end());
+}
+
 int AdvancedAIPlayer::numMilitary() const
 {
     return static_cast<int>(aii.GetMilitaryBuildings().size());
+}
+
+int AdvancedAIPlayer::numEconomy() const
+{
+    int n = 0;
+    for(const BuildingType bt : helpers::enumRange<BuildingType>())
+        n += static_cast<int>(aii.GetBuildings(bt).size());
+    return n;
 }
 
 int AdvancedAIPlayer::stock(GoodType g) const

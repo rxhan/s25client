@@ -11,8 +11,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
+#include "OpeningPlan.h"
 #include "ai/AIEventManager.h"
 #include "ai/AIPlayer.h"
+#include "helpers/EnumArray.h"
 #include "notifications/Subscription.h"
 #include "gameTypes/AIInfo.h"
 #include "gameTypes/BuildingType.h"
@@ -21,7 +23,6 @@
 #include "gameTypes/GoodTypes.h"
 #include "gameTypes/JobTypes.h"
 #include "gameTypes/MapCoordinates.h"
-#include "helpers/EnumArray.h"
 #include <string>
 #include <vector>
 
@@ -63,8 +64,23 @@ private:
     bool shouldDestroyDepletedWoodcutter(MapPoint pos);
     void forgetDepletedWoodcutter(MapPoint pos);
 
+    // ---- Eröffnung aus dem Startbestand (s. OpeningPlan.h) ----
+    /// Arbeitet den Eröffnungsplan in Reihenfolge ab. true, solange noch bezahlt
+    /// werden muss (dann baut die übrige Wirtschaft nichts).
+    bool runOpening();
+    /// Reicht das Material für ein weiteres Gebäude? Zieht ab, was offene Baustellen
+    /// noch brauchen und was für den Eröffnungsplan zurückgelegt ist. Verhindert, dass
+    /// sich wenige Bretter auf viele Baustellen verteilen und keine fertig wird.
+    bool canAfford(BuildingType bt, bool isOpeningBuilding = false) const;
+    /// Höchstzahl an Gebäuden dieses Typs, für die es Arbeiter gibt oder sie sich
+    /// mit vorhandenem Werkzeug ausbilden lassen.
+    int staffableCount(BuildingType bt) const;
+
     // ---- Ökonomie ----
+    /// Gewünschte Gebäudezahl, begrenzt auf besetzbare Gebäude.
     int desiredCount(BuildingType bt) const;
+    /// Gewünschte Gebäudezahl ohne Rücksicht auf fehlendes Werkzeug.
+    int wantedCount(BuildingType bt) const;
     /// Prüft die verfügbaren Holz-Ressourcen (Wald/Pflanzfläche) im eigenen
     /// Territorium und leitet daraus die karten-skalierte Holzketten-Größe ab
     /// (woodUnits_). Läuft vor dem ersten Bau (runInit) und vor jeder Ökonomie-
@@ -126,7 +142,7 @@ private:
     bool buildShortcutFrom(MapPoint fromFlag);
 
     // ---- Militär ----
-    bool placeMilitary();
+    bool placeMilitary(bool isOpeningBuilding = false);
     void retireSafeInlandMilitary();
     bool tryAttack();
     /// Gold-Kette schließen: ein INLAND-Wachturm/-Burg nahe der Münzprägerei wird
@@ -150,8 +166,14 @@ private:
     // ---- Helfer / Wahrnehmung ----
     int countBuildings(BuildingType bt) const;
     int countSites(BuildingType bt) const;
-    int total(BuildingType bt) const { return countBuildings(bt) + countSites(bt); }
+    int total(BuildingType bt) const { return countBuildings(bt) + countSites(bt) + countPendingSites(bt); }
+    /// Beauftragte Baustellen, die es in der Welt noch nicht gibt: Befehle wirken erst
+    /// am nächsten Netzwerk-Frame, bis dahin würde alles doppelt gebaut und bezahlt.
+    int countPendingSites(BuildingType bt) const;
+    bool isNearPendingSite(MapPoint pt) const;
+    void forgetExecutedSites();
     int numMilitary() const;
+    int numEconomy() const; ///< fertige Wirtschaftsgebäude (ohne Lager und Militär)
     int stock(GoodType g) const;
     int stock(Job j) const;
     int soldiersAvailable() const;
@@ -182,6 +204,17 @@ private:
     bool initialized_ = false;
     bool surrendered_ = false;
     unsigned currentGF_ = 0;
+    struct PendingSite
+    {
+        MapPoint pos;
+        BuildingType type;
+        unsigned orderedGF;
+    };
+    std::vector<PendingSite> pendingSites_;
+    OpeningPlan openingPlan_;
+    helpers::EnumArray<int, BuildingType> openingFails_{}; ///< vergebliche Platzsuchen je Gebäudetyp
+    bool openingPlaced_ = false; ///< alle Gebäude des Eröffnungsplans gesetzt (oder nicht setzbar)
+    int openingBoardReserve_ = 0, openingStoneReserve_ = 0; ///< Material für noch nicht gesetzte Plangebäude
     // ---- Holz-Ressourcen-Survey (vor dem ersten Bau + jeden Ökonomie-Takt neu) ----
     bool smallMap_ = false;     ///< sehr kleine Karte -> genügsame Holzkette (Wege-Engpass)
     int woodcutterSpots_ = 0;   ///< baubare Hütten-Plätze mit Wald (Holzfäller-Kapazität)
