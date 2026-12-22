@@ -30,6 +30,7 @@ int main(int argc, char** argv)
 
     boost::optional<std::string> replay_path;
     boost::optional<std::string> savegame_path;
+    boost::optional<std::string> result_path;
     unsigned random_init = static_cast<unsigned>(std::chrono::high_resolution_clock::now().time_since_epoch().count());
     unsigned random_ai_init = random_init;
 
@@ -40,6 +41,9 @@ int main(int argc, char** argv)
         ("map,m", po::value<std::string>()->required(),"Map to load")
         ("ai", po::value<std::vector<std::string>>()->required(),"AI player(s) to add")
         ("objective", po::value<std::string>()->default_value("domination"),"domination(default)|conquer")
+        ("start_wares", po::value<std::string>()->default_value("normal"),"vlow|low|normal(default)|alot")
+        ("result", po::value(&result_path),"Filename to write the outcome and statistics to as JSON (optional)")
+        ("quiet,q", "Do not print the state of the game while running")
         ("replay", po::value(&replay_path),"Filename to write replay to (optional)")
         ("save", po::value(&savegame_path),"Filename to write savegame to (optional)")
         ("random_init", po::value(&random_init),"Seed value for the random number generator (optional)")
@@ -110,13 +114,30 @@ int main(int argc, char** argv)
             return 1;
         }
 
-        ggs.objective = GameObjective::TotalDomination;
+        const auto startWares = options["start_wares"].as<std::string>();
+        if(startWares == "vlow")
+            ggs.startWares = StartWares::VLow;
+        else if(startWares == "low")
+            ggs.startWares = StartWares::Low;
+        else if(startWares == "normal")
+            ggs.startWares = StartWares::Normal;
+        else if(startWares == "alot")
+            ggs.startWares = StartWares::ALot;
+        else
+        {
+            bnw::cerr << "unknown start wares: " << startWares << std::endl;
+            return 1;
+        }
+
         HeadlessGame game(ggs, mapPath, ais);
+        game.SetQuiet(options.count("quiet") > 0);
         if(replay_path)
             game.RecordReplay(*replay_path, random_init);
 
         game.Run(options["maxGF"].as<unsigned>());
         game.Close();
+        if(result_path)
+            game.WriteResult(*result_path);
         if(savegame_path)
             game.SaveGame(*savegame_path);
     } catch(const std::exception& e)

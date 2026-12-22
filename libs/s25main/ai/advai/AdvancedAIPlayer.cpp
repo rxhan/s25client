@@ -49,7 +49,6 @@
 #include <iostream>
 #include <limits>
 #include <memory>
-#include <queue>
 #include <utility>
 
 namespace advai {
@@ -516,7 +515,7 @@ int AdvancedAIPlayer::desiredCount(BuildingType bt) const
         return pct;
     };
     auto mineableSpots = [&](AIResource res) {
-        std::vector<MapPoint> seen;
+        std::vector<bool> seen(gwb.GetWidth() * gwb.GetHeight());
         std::vector<MapPoint> centers = warehousePositions();
         for(const nobMilitary* mb : aii.GetMilitaryBuildings())
             centers.push_back(mb->GetPos());
@@ -525,9 +524,9 @@ int AdvancedAIPlayer::desiredCount(BuildingType bt) const
         {
             for(MapPoint pt : collectPoints(center, kSearchRadius + 8))
             {
-                if(std::find(seen.begin(), seen.end(), pt) != seen.end())
+                if(seen[gwb.GetIdx(pt)])
                     continue;
-                seen.push_back(pt);
+                seen[gwb.GetIdx(pt)] = true;
                 if(!aii.IsOwnTerritory(pt))
                     continue;
                 if(!canUseBq(aii.GetBuildingQuality(pt), BuildingQuality::Mine))
@@ -1574,6 +1573,8 @@ bool AdvancedAIPlayer::planConnection(MapPoint bldFlag, std::vector<Direction>& 
                                       bool* outJunction) const
 {
     const MapPoint whFlagPos = nearestWarehouseFlag(bldFlag);
+    if(!whFlagPos.isValid())
+        return false; // Kein Lager mehr (Hauptquartier verloren)
     const noFlag* whFlag = gwb.GetSpecObj<noFlag>(whFlagPos);
     if(!whFlag)
         return false;
@@ -1779,12 +1780,26 @@ bool AdvancedAIPlayer::placeMilitary()
     // auÃŸerhalb hÃ¤tten (-> unbaubar); ein Platz knapp innen ist baubar und sein
     // MilitÃ¤rradius schiebt die Grenze trotzdem nach auÃŸen. Der Score nutzt
     // weiterhin die enge 2-Schritt-Front (kein Ãœber-Compounding).
+    // Die Suchgebiete der Militärgebäude überlappen stark: Ergebnis je Punkt merken.
+    constexpr unsigned unknownDistance = UINT_MAX;
+    std::vector<unsigned> frontierDistances(static_cast<std::size_t>(gwb.GetWidth()) * gwb.GetHeight(),
+                                            unknownDistance);
     auto frontierDistance = [&](MapPoint p) {
-        for(unsigned radius = 1; radius <= 4; ++radius)
-            for(MapPoint n : collectPoints(p, radius))
+        unsigned& distance = frontierDistances[gwb.GetIdx(p)];
+        if(distance == unknownDistance)
+        {
+            distance = 0;
+            // Punkte sind nach Abstand sortiert, der erste Treffer ist der nächste
+            for(MapPoint n : collectPoints(p, 4))
+            {
                 if(!aii.IsOwnTerritory(n))
-                    return radius;
-        return 0u;
+                {
+                    distance = std::max(1u, gwb.CalcDistance(p, n));
+                    break;
+                }
+            }
+        }
+        return distance;
     };
     // Militärradius je Bautyp (= gameData MILITARY_RADIUS {8,9,10,11}). Bestimmt,
     // wie weit ein Gebäude Territorium beansprucht -> Reichweite des Landgewinn-Gates.
@@ -2453,33 +2468,39 @@ std::vector<MapPoint> AdvancedAIPlayer::warehousePositions() const
 // Sammelt alle Knotenpunkte bis 'radius' um 'center' (BFS Ã¼ber die 6 Hexrichtungen).
 std::vector<MapPoint> AdvancedAIPlayer::collectPoints(MapPoint center, unsigned radius) const
 {
-    const MapExtent size = gwb.GetSize();
-    std::vector<char> visited(static_cast<std::size_t>(size.x) * size.y, 0);
-    std::vector<MapPoint> result;
-
-    auto toIdx = [&](MapPoint p) { return static_cast<std::size_t>(p.x) + static_cast<std::size_t>(p.y) * size.x; };
-
-    std::queue<std::pair<MapPoint, unsigned>> q;
-    visited[toIdx(center)] = 1;
-    result.push_back(center);
-    q.push({center, 0});
-
-    while(!q.empty())
+    // Wird sehr oft mit kleinem Radius aufgerufen: Statt je Aufruf ein Feld in
+    // Kartengröße zu löschen, merkt sich jeder Punkt den letzten Aufruf.
+    thread_local std::vector<unsigned> lastVisit;
+    thread_local unsigned visit = 0;
+    const std::size_t numNodes = static_cast<std::size_t>(gwb.GetWidth()) * gwb.GetHeight();
+    if(lastVisit.size() != numNodes || ++visit == 0)
     {
-        const MapPoint p = q.front().first;
-        const unsigned d = q.front().second;
-        q.pop();
-        if(d >= radius)
-            continue;
-        for(unsigned di = 0; di < 6; ++di)
+        lastVisit.assign(numNodes, 0);
+        visit = 1;
+    }
+
+    std::vector<MapPoint> result;
+    result.reserve(1 + 3 * static_cast<std::size_t>(radius) * (radius + 1));
+    lastVisit[gwb.GetIdx(center)] = visit;
+    result.push_back(center);
+
+    // Das Ergebnis ist zugleich die Warteschlange: [begin, end) ist der aktuelle Ring
+    std::size_t begin = 0;
+    for(unsigned d = 0; d < radius; ++d)
+    {
+        const std::size_t end = result.size();
+        for(; begin < end; ++begin)
         {
-            const MapPoint n = gwb.GetNeighbour(p, Direction(di));
-            const std::size_t ni = toIdx(n);
-            if(!visited[ni])
+            const MapPoint p = result[begin];
+            for(unsigned di = 0; di < 6; ++di)
             {
-                visited[ni] = 1;
-                result.push_back(n);
-                q.push({n, d + 1});
+                const MapPoint n = gwb.GetNeighbour(p, Direction(di));
+                unsigned& last = lastVisit[gwb.GetIdx(n)];
+                if(last != visit)
+                {
+                    last = visit;
+                    result.push_back(n);
+                }
             }
         }
     }
