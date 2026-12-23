@@ -5,6 +5,7 @@
 #include "GamePlayer.h"
 #include "PointOutput.h"
 #include "Ware.h"
+#include "ai/advai/AdvancedAIPlayer.h"
 #include "buildings/noBuildingSite.h"
 #include "buildings/nobHarborBuilding.h"
 #include "buildings/nobShipYard.h"
@@ -823,6 +824,39 @@ BOOST_FIXTURE_TEST_CASE(GoToNeighborHarbor, ShipReadyFixture<1>)
     BOOST_TEST_REQUIRE(ship.GetTargetHarbor() == otherHarborId);
     // Moving
     BOOST_TEST_REQUIRE(ship.IsMoving());
+}
+
+// The ship waits at the home harbor first and needs a destination from the AI
+BOOST_FIXTURE_TEST_CASE(AdvancedAIFoundsColony, ShipAndHarborsReadyFixture<2>)
+{
+    initGameRNG();
+    // Free the other island
+    const MapPoint islandPos = world.GetPlayer(1).GetHQPos();
+    destroyBldAndFire(world, islandPos);
+    BOOST_TEST_REQUIRE(world.GetNode(islandPos).owner == 0u);
+
+    const BuildingRegister& buildings = world.GetPlayer(curPlayer).GetBuildingRegister();
+    GoodsAndPeopleCounts goods;
+    goods[GoodType::Boards] = 200;
+    goods[GoodType::Stones] = 200;
+    goods[Job::Builder] = 5;
+    for(nobHarborBuilding* harbor : buildings.GetHarbors())
+    {
+        harbor->AddToInventory(goods, true);
+        // Creating the building directly doesn't do that
+        world.RecalcBQAroundPointBig(harbor->GetPos());
+    }
+
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    for(unsigned gf = 0; gf < 10000 && buildings.GetHarbors().size() < 3u; gf++)
+    {
+        em.ExecuteNextGF();
+        ai.RunGF(em.GetCurrentGF(), true);
+        for(gc::GameCommandPtr& gc : ai.FetchGameCommands())
+            gc->Execute(world, curPlayer);
+    }
+    BOOST_TEST(buildings.GetHarbors().size() == 3u);
+    BOOST_TEST(world.GetNode(islandPos).owner == curPlayer + 1u);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

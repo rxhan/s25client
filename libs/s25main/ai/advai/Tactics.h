@@ -39,6 +39,8 @@ struct Situation
     // --- Karte ---
     /// Laufweg zum nächsten angreifbaren Gegner. Leer: keiner zu Fuß erreichbar.
     boost::optional<unsigned> enemyDistance;
+    /// Gegner, den nur Schiffe erreichen, bei erlaubten Seeangriffen
+    bool enemyBySea = false;
     /// Nutzbare Felder, die noch niemandem gehören und näher am eigenen Startplatz als an anderen liegen
     unsigned openLand = 0;
     unsigned coalAndIron = 0; ///< Felder mit Kohle oder Eisen in der eigenen Umgebung
