@@ -6,11 +6,14 @@
 #include "ProductionData.h"
 
 #include "GamePlayer.h"
+#include "GlobalGameSettings.h"
 #include "RoadSegment.h"
 #include "RttrForeachPt.h"
+#include "addons/const_addons.h"
 #include "ai/AIEvents.h"
 #include "ai/AIInterface.h"
 #include "buildings/noBuilding.h"
+#include "buildings/noBuildingSite.h"
 #include "buildings/nobBaseMilitary.h"
 #include "buildings/nobBaseWarehouse.h"
 #include "buildings/nobHQ.h"
@@ -18,23 +21,9 @@
 #include "buildings/nobMilitary.h"
 #include "buildings/nobShipYard.h"
 #include "buildings/nobUsual.h"
-#include "nodeObjs/noFlag.h"
-#include "nodeObjs/noSign.h"
-#include "gameData/BuildingProperties.h"
-#include "gameData/BuildingConsts.h"
-#include "gameData/GameConsts.h"
-#include "gameData/JobConsts.h"
-#include "gameData/MilitaryConsts.h"
-#include "gameData/SettingTypeConv.h"
-#include "gameData/ToolConsts.h"
-#include "helpers/EnumRange.h"
-#include "nodeObjs/noShip.h"
-#include "gameTypes/BuildingQuality.h"
-#include "gameTypes/Direction.h"
-#include "gameTypes/Inventory.h"
-#include "buildings/noBuildingSite.h"
 #include "figures/nofCarrier.h"
 #include "figures/nofPassiveSoldier.h"
+#include "helpers/EnumRange.h"
 #include "notifications/BuildingNote.h"
 #include "notifications/ExpeditionNote.h"
 #include "notifications/NotificationManager.h"
@@ -44,8 +33,19 @@
 #include "pathfinding/PathConditionReachable.h"
 #include "pathfinding/RoadPathFinder.h"
 #include "world/GameWorldBase.h"
-#include "GlobalGameSettings.h"
-#include "addons/const_addons.h"
+#include "nodeObjs/noFlag.h"
+#include "nodeObjs/noShip.h"
+#include "nodeObjs/noSign.h"
+#include "gameTypes/BuildingQuality.h"
+#include "gameTypes/Direction.h"
+#include "gameTypes/Inventory.h"
+#include "gameData/BuildingConsts.h"
+#include "gameData/BuildingProperties.h"
+#include "gameData/GameConsts.h"
+#include "gameData/JobConsts.h"
+#include "gameData/MilitaryConsts.h"
+#include "gameData/SettingTypeConv.h"
+#include "gameData/ToolConsts.h"
 
 #include <algorithm>
 #include <array>
@@ -66,7 +66,7 @@ namespace {
     // Takte und weitere Schwellen sind Ã¼ber AIParams (RTTR_AI_PARAMS) tunebar.
     constexpr unsigned kSearchRadius = 14;  // Suchradius um Lager/MilitÃ¤rgebÃ¤ude
     constexpr unsigned kAttackScanRadius = 12;
-    constexpr unsigned kHubInterval = 150; // Front verschiebt sich: Besatzungen im Hinterland rasch anpassen
+    constexpr unsigned kHubInterval = 150;     // Front verschiebt sich: Besatzungen im Hinterland rasch anpassen
     constexpr unsigned kTacticInterval = 1200; // Lage einmal je Spielminute bewerten
 
     /// Wert eines Soldaten im Kampf. Ein General besiegt im Schnitt sechs Gefreite nacheinander,
@@ -2336,10 +2336,10 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
     };
 
     // Ohne Goldbergwerk keine Generäle: Liegt noch kein Gold im eigenen Land, dorthin ausbreiten.
-    const int goldWeight = goldMinesForPrivates() > 0 && total(BuildingType::GoldMine) == 0
-                               && mineableSpots(AIResource::Gold) == 0 ?
-                             AIParams::get().goldLandWeight :
-                             0;
+    const int goldWeight =
+      goldMinesForPrivates() > 0 && total(BuildingType::GoldMine) == 0 && mineableSpots(AIResource::Gold) == 0 ?
+        AIParams::get().goldLandWeight :
+        0;
     auto goldValue = [&](MapPoint p, unsigned radius) {
         int fields = 0;
         for(MapPoint n : collectPoints(p, radius))
@@ -2529,9 +2529,8 @@ bool AdvancedAIPlayer::attackBestTarget()
     const nobBaseMilitary* best = nullptr;
     unsigned bestRatio = 0;
     unsigned bestAttackers = 0;
-    const unsigned limit =
-      static_cast<unsigned>(std::max(1, soldiersAvailable() * P.attackFractionPct / 100
-                                          * static_cast<int>(profile_.attackFractionPct) / 100));
+    const unsigned limit = static_cast<unsigned>(std::max(1, soldiersAvailable() * P.attackFractionPct / 100
+                                                               * static_cast<int>(profile_.attackFractionPct) / 100));
     for(const nobBaseMilitary* target : targets)
     {
         std::vector<unsigned> attackerStrengths;
@@ -2549,8 +2548,7 @@ bool AdvancedAIPlayer::attackBestTarget()
         // Es ziehen die stärksten los, aber höchstens so viele, wie der Angriff umfassen darf
         const unsigned attackers = std::min<unsigned>(attackerStrengths.size(), limit);
         std::sort(attackerStrengths.begin(), attackerStrengths.end(), std::greater<>());
-        const unsigned strength =
-          std::accumulate(attackerStrengths.begin(), attackerStrengths.begin() + attackers, 0u);
+        const unsigned strength = std::accumulate(attackerStrengths.begin(), attackerStrengths.begin() + attackers, 0u);
         // Hauptquartier und Hafen: Besatzung ist nicht sichtbar, nur ob jemand verteidigt.
         unsigned defence = 1;
         if(BuildingProperties::IsMilitary(target->GetBuildingType()))
@@ -3033,8 +3031,7 @@ const nobMilitary* AdvancedAIPlayer::findPromotionHub() const
 {
     if(ggs.GetMaxMilitaryRank() == 0 || stock(Job::Private) < AIParams::get().hubMinPrivates)
         return nullptr;
-    if(stock(GoodType::Coins) == 0
-       && (aii.GetBuildings(BuildingType::Mint).empty() || stock(GoodType::Gold) == 0))
+    if(stock(GoodType::Coins) == 0 && (aii.GetBuildings(BuildingType::Mint).empty() || stock(GoodType::Gold) == 0))
         return nullptr;
 
     const nobMilitary* best = nullptr;

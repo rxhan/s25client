@@ -84,15 +84,15 @@ struct AIParams
     int miningPlan = 1;          // Bergwerke nach Erzvorrat im Umkreis setzen, doppelt so viel Kohle wie Eisen
     int soldierBudget = 1;       // Militärgebäude nur, wenn sie sich besetzen lassen, dann nach Landgewinn
     int attackPlan = 1;          // Angriffsziel nach Kräfteverhältnis wählen statt das erstbeste
-    int goldSpread = 1;          // ohne Kaserne: Münzen an alle Militärgebäude statt nur an ein Beförderungs-Gebäude
-    int promotionHub = 1;        // Kaserne: Münzen dort bündeln, wo jede bis zu vier Soldaten befördert
-    int hubMinPrivates = 10;     // so viele Gefreite braucht es, damit sich eine Kaserne lohnt
+    int goldSpread = 1;      // ohne Kaserne: Münzen an alle Militärgebäude statt nur an ein Beförderungs-Gebäude
+    int promotionHub = 1;    // Kaserne: Münzen dort bündeln, wo jede bis zu vier Soldaten befördert
+    int hubMinPrivates = 10; // so viele Gefreite braucht es, damit sich eine Kaserne lohnt
     int privatesPerGoldMine = 40; // je so viele unbeförderte Soldaten ein Goldbergwerk mehr, 0 = aus
-    int goldLandWeight = 3;      // Zuschlag je Goldfeld beim Expandieren, solange ein Goldbergwerk fehlt
-    int inlandReserve = 0;       // Besatzung im Hinterland ohne Kaserne (0 = je ein Soldat), -1 = Regler mil4
-    int duelStrength = 1;        // Kampfstärke nach Zweikampf-Chancen statt nach Trefferpunkten
-    int wellPlan = 1;            // ein Brunnen je Bäckerei, Brauerei und Eselzucht statt einer für zwei
-    int mineBalance = 1;         // Bergleute zwischen Kohle und Eisen umverteilen, wenn eines davon liegen bleibt
+    int goldLandWeight = 3;       // Zuschlag je Goldfeld beim Expandieren, solange ein Goldbergwerk fehlt
+    int inlandReserve = 0;        // Besatzung im Hinterland ohne Kaserne (0 = je ein Soldat), -1 = Regler mil4
+    int duelStrength = 1;         // Kampfstärke nach Zweikampf-Chancen statt nach Trefferpunkten
+    int wellPlan = 1;             // ein Brunnen je Bäckerei, Brauerei und Eselzucht statt einer für zwei
+    int mineBalance = 1;          // Bergleute zwischen Kohle und Eisen umverteilen, wenn eines davon liegen bleibt
     int graniteMines = 1;        // Granitbergwerke, wenn die Steinbrüche nicht mehr reichen
     int attackStrengthPct = 130; // so stark müssen die Angreifer im Vergleich zu den Verteidigern sein
 
