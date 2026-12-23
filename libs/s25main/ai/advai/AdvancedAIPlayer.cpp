@@ -2436,6 +2436,10 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
     const bool scarce = !isOpeningBuilding && soldiersScarce();
     if(scarce && totalMilitary() >= soldiersAvailable() + kUnmannedReserve)
         return false;
+    const int denseFrom = AIParams::get().denseFrom;
+    if(!isOpeningBuilding && denseFrom > 0 && totalMilitary() >= denseFrom
+       && soldiersAvailable() < denseFrom + AIParams::get().denseSoldiers * (totalMilitary() - denseFrom))
+        return false;
     const bool wantBarracks = total(BuildingType::Barracks) == 0
                               || total(BuildingType::Barracks) * 4 < std::max(4, numMilitary());
     if(scarce && stock(GoodType::Stones) >= 7)
@@ -3366,6 +3370,19 @@ void AdvancedAIPlayer::managePromotionHub()
     // Bleiben Münzen liegen, bekommen auch die übrigen Gebäude welche.
     constexpr int kSpareCoins = 10;
     const bool spareCoins = hub && stock(GoodType::Coins) >= kSpareCoins;
+    // Neue Soldaten gehen immer zuerst an die Front. Solange Münzen ohne Gefreite in der Kaserne
+    // liegen, nimmt die Front deshalb keine weiteren an und bekommt später die Generäle.
+    constexpr unsigned kHubPrivates = 3;
+    const bool hubNeedsPrivates = AIParams::get().hubSupply != 0 && hub && stock(GoodType::Coins) > 0
+                                  && hub->GetTotalSoldiersByRank()[0] < kHubPrivates;
+    const auto frontPrivates = [&](const nobMilitary& mb) {
+        const unsigned capacity = mb.GetMaxTroopsCt();
+        if(!hubNeedsPrivates || mb.IsNewBuilt() || mb.IsUnderAttack() || mb.IsBeingCaptured())
+            return capacity;
+        const unsigned privates = mb.GetTotalSoldiersByRank()[0];
+        const bool canSpare = mb.GetNumTroops() > 1;
+        return privates - (canSpare && privates > 0 ? 1u : 0u);
+    };
     for(const nobMilitary* mb : aii.GetMilitaryBuildings())
     {
         const unsigned capacity = mb->GetMaxTroopsCt();
@@ -3374,7 +3391,10 @@ void AdvancedAIPlayer::managePromotionHub()
         else if(hub && mb->GetFrontierDistance() == FrontierDistance::Far && !mb->IsNewBuilt())
             setLimits(*mb, [](unsigned rank) { return rank == 0 ? 1u : 0u; });
         else
-            setLimits(*mb, [&](unsigned) { return capacity; });
+        {
+            const unsigned maxPrivates = frontPrivates(*mb);
+            setLimits(*mb, [&](unsigned rank) { return rank == 0 ? maxPrivates : capacity; });
+        }
 
         const bool wantCoins = !hub || mb == hub || (spareCoins && mb->GetFrontierDistance() != FrontierDistance::Far);
         if(mb->IsGoldDisabled() == wantCoins)

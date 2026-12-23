@@ -90,6 +90,9 @@ struct AIParams
     int attackPlan = 1;          // Angriffsziel nach Kräfteverhältnis wählen statt das erstbeste
     int goldSpread = 1;      // ohne Kaserne: Münzen an alle Militärgebäude statt nur an ein Beförderungs-Gebäude
     int promotionHub = 1;    // Kaserne: Münzen dort bündeln, wo jede bis zu vier Soldaten befördert
+    int hubSupply = 1;       // Fehlen der Kaserne Gefreite, schicken die übrigen Gebäude ihre dorthin
+    int denseFrom = 20;      // ab so vielen Militärgebäuden braucht jedes weitere mehrere Soldaten, 0 = aus
+    int denseSoldiers = 3;   // so viele sind es dann je weiterem Gebäude
     int hubMinPrivates = 10; // so viele Gefreite braucht es, damit sich eine Kaserne lohnt
     int privatesPerGoldMine = 40; // je so viele unbeförderte Soldaten ein Goldbergwerk mehr, 0 = aus
     int goldLandWeight = 3;       // Zuschlag je Goldfeld beim Expandieren, solange ein Goldbergwerk fehlt
@@ -244,6 +247,9 @@ private:
         getI("relocateSoldiers", p.relocateSoldiers);
         getI("oreLandWeight", p.oreLandWeight);
         getI("promotionHub", p.promotionHub);
+        getI("hubSupply", p.hubSupply);
+        getI("denseFrom", p.denseFrom);
+        getI("denseSoldiers", p.denseSoldiers);
         getI("hubMinPrivates", p.hubMinPrivates);
         getI("privatesPerGoldMine", p.privatesPerGoldMine);
         getI("goldLandWeight", p.goldLandWeight);

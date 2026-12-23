@@ -94,7 +94,6 @@ private:
     void PrepareArmorUpgrading();
     /// Gets the total amount of soldiers (ordered, stationed, on mission)
     size_t GetTotalSoldiers() const;
-    std::array<unsigned, NUM_SOLDIER_RANKS> GetTotalSoldiersByRank() const;
     /// Looks for the next far-away-capturer waiting around and calls it to the flag
     void CallNextFarAwayCapturer(nofAttacker& attacker);
 
@@ -146,6 +145,8 @@ public:
     void RegulateTroops();
     /// Gibt aktuelle Besetzung zurück
     unsigned GetNumTroops() const { return troops.size(); }
+    /// Soldiers of each rank, including those on their way to the building
+    std::array<unsigned, NUM_SOLDIER_RANKS> GetTotalSoldiersByRank() const;
     auto GetTroops() const { return helpers::nonNullPtrSpan(troops); }
     bool IsInTroops(const nofPassiveSoldier& soldier) const;
 

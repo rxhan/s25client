@@ -33,11 +33,13 @@
 #include "gameData/BuildingConsts.h"
 #include "gameData/BuildingProperties.h"
 #include "gameData/MilitaryConsts.h"
+#include "gameData/SettingTypeConv.h"
 #include "gameData/TerrainDesc.h"
 #include "gameData/ToolConsts.h"
 #include "gameData/WorldDescription.h"
 #include "rttr/test/random.hpp"
 #include <boost/test/unit_test.hpp>
+#include <cstdlib>
 #include <memory>
 #include <set>
 
@@ -45,6 +47,7 @@ namespace {
 // We need border land
 using BiggerWorldWithGCExecution = WorldWithGCExecution<1, 24, 22>;
 using LargeWorldWithGCExecution = WorldWithGCExecution<1, 60, 60>;
+using LargeWorldWithGCExecution2P = WorldWithGCExecution<2, 120, 60>;
 using EmptyWorldFixture1P = WorldFixture<CreateEmptyWorld, 1>;
 using EmptyWorldFixture2P = WorldFixture<CreateEmptyWorld, 2>;
 
@@ -699,6 +702,111 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIPromotesSoldiersInOneBuilding, LargeWorldWithG
             return bld->IsGoldDisabled() || bld->GetTroopLimit(MAX_MILITARY_RANK) != bld->GetMaxTroopsCt();
         });
     }));
+}
+
+// Many buildings with a single soldier each leave nobody who could be promoted or defend them
+BOOST_FIXTURE_TEST_CASE(AdvancedAIStopsSpreadingItsSoldiers, LargeWorldWithGCExecution)
+{
+    constexpr unsigned numBuildings = 24;
+    GamePlayer& player = world.GetPlayer(curPlayer);
+    auto* hq = world.GetSpecObj<nobBaseWarehouse>(hqPos);
+    BOOST_TEST_REQUIRE(hq);
+    GoodsAndPeopleCounts goods;
+    goods.goods[GoodType::Boards] = 200;
+    goods.goods[GoodType::Stones] = 200;
+    goods.people[Job::Helper] = 50;
+    goods.people[Job::Private] = numBuildings + 4;
+    hq->AddToInventory(goods, true);
+    for(unsigned i = 0; i < numBuildings; i++)
+    {
+        const MapPoint pos = world.MakeMapPoint(hqPos + Position(24 + (i % 4) * 4, (i / 4) * 4 - 10));
+        BOOST_TEST_REQUIRE(
+          BuildingFactory::CreateBuilding(world, BuildingType::Barracks, pos, curPlayer, Nation::Romans));
+    }
+
+    const BuildingRegister& blds = player.GetBuildingRegister();
+    auto ai = AIFactory::Create(AI::Info(AI::Type::Advanced, AI::Level::Hard), curPlayer, world);
+    const auto addsMilitary = [&]() {
+        for(unsigned gf = 0; gf < 3000; ++gf)
+        {
+            em.ExecuteNextGF();
+            ai->RunGF(em.GetCurrentGF(), true);
+            for(gc::GameCommandPtr& gc : ai->FetchGameCommands())
+                gc->Execute(world, curPlayer);
+            if(helpers::contains_if(blds.GetBuildingSites(), [](const noBuildingSite* site) {
+                   return BuildingProperties::IsMilitary(site->GetBuildingType());
+               }))
+                return true;
+        }
+        return false;
+    };
+    // There would be a soldier for each new building but no second one for any of them
+    BOOST_TEST(!addsMilitary());
+    GoodsAndPeopleCounts reinforcements;
+    reinforcements.people[Job::Private] = 20;
+    hq->AddToInventory(reinforcements, true);
+    BOOST_TEST(addsMilitary());
+}
+
+// New soldiers always go to the front first, so nobody would be left to be promoted
+BOOST_FIXTURE_TEST_CASE(AdvancedAISendsPrivatesFromTheFrontToPromotion, LargeWorldWithGCExecution2P)
+{
+    GamePlayer& player = world.GetPlayer(curPlayer);
+    const MapPoint hqPos = player.GetHQPos();
+    const MapPoint hqFlagPos = world.GetNeighbour(hqPos, Direction::SouthEast);
+    auto* hq = world.GetSpecObj<nobBaseWarehouse>(hqPos);
+    BOOST_TEST_REQUIRE(hq);
+    GoodsAndPeopleCounts goods;
+    goods.goods[GoodType::Coins] = 9; // Too few to give any to the front
+    goods.people[Job::Helper] = 40;
+    hq->AddToInventory(goods, true);
+
+    player.ChangeMilitarySettings(MILITARY_SETTINGS_SCALE); // Occupy all buildings fully
+    const auto addMilitary = [&](BuildingType type, int offset, Direction dir) {
+        const MapPoint pos = world.MakeMapPoint(hqPos + Position(offset, 0));
+        auto* bld =
+          static_cast<nobMilitary*>(BuildingFactory::CreateBuilding(world, type, pos, curPlayer, Nation::Romans));
+        BOOST_TEST_REQUIRE(bld);
+        for(unsigned i = 0; i < bld->GetMaxTroopsCt(); i++)
+        {
+            auto& soldier = world.AddFigure(pos, std::make_unique<nofPassiveSoldier>(pos, curPlayer, bld, bld, 0));
+            player.IncreaseInventoryJob(Job::Private, 1);
+            soldier.WalkToGoal();
+        }
+        // The road needs the land gained by the soldiers
+        this->BuildRoad(hqFlagPos, false, std::vector<Direction>(std::abs(offset), dir));
+        BOOST_TEST_REQUIRE(bld->GetFlag()->GetRoute(dir == Direction::West ? Direction::East : Direction::West));
+        return bld;
+    };
+    nobMilitary* inland = addMilitary(BuildingType::Watchtower, -14, Direction::West);
+    nobMilitary* front = addMilitary(BuildingType::Fortress, 6, Direction::East);
+    // A nearby enemy makes one of them the front
+    const MapPoint enemyPos = world.MakeMapPoint(front->GetPos() + Position(14, 0));
+    auto* enemy = static_cast<nobMilitary*>(
+      BuildingFactory::CreateBuilding(world, BuildingType::Barracks, enemyPos, curPlayer + 1, Nation::Romans));
+    BOOST_TEST_REQUIRE(enemy);
+    world.AddFigure(enemyPos, std::make_unique<nofPassiveSoldier>(enemyPos, curPlayer + 1, enemy, enemy, 0))
+      .WalkToGoal();
+    front->LookForEnemyBuildings();
+    BOOST_TEST_REQUIRE((front->GetFrontierDistance() != FrontierDistance::Far));
+    BOOST_TEST_REQUIRE((inland->GetFrontierDistance() == FrontierDistance::Far));
+
+    auto ai = AIFactory::Create(AI::Info(AI::Type::Advanced, AI::Level::Hard), curPlayer, world);
+    bool sendsPrivates = false;
+    for(unsigned gf = 0; gf < 20000 && !sendsPrivates; ++gf)
+    {
+        em.ExecuteNextGF();
+        ai->RunGF(em.GetCurrentGF(), true);
+        for(gc::GameCommandPtr& gc : ai->FetchGameCommands())
+            gc->Execute(world, curPlayer);
+        sendsPrivates = front->GetTroopLimit(0) < front->GetMaxTroopsCt();
+    }
+    BOOST_TEST(sendsPrivates);
+    // Soldiers of higher ranks are still welcome
+    BOOST_TEST(front->GetTroopLimit(MAX_MILITARY_RANK) == front->GetMaxTroopsCt());
+    // Only privates are missing in the other building
+    BOOST_TEST(inland->GetTotalSoldiersByRank()[0] < 3u);
+    BOOST_TEST(inland->GetNumCoins() + player.GetInventory()[GoodType::Coins] > 0u);
 }
 
 BOOST_FIXTURE_TEST_CASE(AdvancedAIFinishesSawmillWithVeryLowWares, BiggerWorldWithGCExecution)
