@@ -25,7 +25,9 @@
 #include "gameTypes/GoodTypes.h"
 #include "gameTypes/JobTypes.h"
 #include "gameTypes/MapCoordinates.h"
+#include "gameTypes/SettingsTypes.h"
 #include "gameTypes/ShipDirection.h"
+#include <boost/optional.hpp>
 #include <limits>
 #include <set>
 #include <string>
@@ -121,6 +123,11 @@ private:
     bool buildBuilding(BuildingType bt);
     helpers::EnumArray<int, Tool> calculateToolDemand() const;
     int totalToolPressure() const;
+    /// Stehen die Bergwerke oft still, weil Nahrung fehlt?
+    bool minersStarving() const;
+    /// Verteilt die Nahrung so auf die Bergwerke, dass Kohle, Eisenerz und Gold zueinander passen,
+    /// und gibt den Schlossereien mehr Eisen.
+    void adjustDistribution();
     /// Liegt Gold bereit, das ohne Münzpräger niemand verarbeitet?
     bool mintNeedsCrucible() const;
     /// Behält vom Bedarf nur so viele der dringendsten Werkzeuge, wie die Schlosserei bald schafft.
@@ -337,6 +344,7 @@ private:
     unsigned nextRelocationGF_ = 0;
     TacticSelector tacticSelector_;
     TacticProfile profile_;
+    boost::optional<Distributions> distribution_; // zuletzt eingestellte Verteilung
     std::vector<unsigned> walkDistances_; ///< je Feld, UINT_MAX = zu Fuß nicht erreichbar
     std::vector<unsigned> landRegions_;   ///< je Feld Nummer des Landes, 0 = nicht begehbar
     std::vector<HarborId> usefulHarbors_; ///< Hafenplätze, von denen Schiffe einen anderen erreichen
