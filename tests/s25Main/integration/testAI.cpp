@@ -27,6 +27,8 @@
 #include "gameData/BuildingConsts.h"
 #include "gameData/BuildingProperties.h"
 #include "gameData/MilitaryConsts.h"
+#include "gameData/TerrainDesc.h"
+#include "gameData/WorldDescription.h"
 #include "rttr/test/random.hpp"
 #include <boost/test/unit_test.hpp>
 #include <memory>
@@ -403,6 +405,58 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsOnlyMilitaryItCanOccupy, LargeWorldWithG
     }
     BOOST_TEST(maxMilitary >= numSoldiers);
     BOOST_TEST(maxMilitary <= numSoldiers + 2u);
+}
+
+// Without spare miners unused coal is worthless if the iron ore is missing
+BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpCoalMineForIron, LargeWorldWithGCExecution)
+{
+    constexpr unsigned numCoalMines = 3;
+    // Mountain with iron ore next to the HQ
+    const auto mountain = world.GetDescription().terrain.find(
+      [](const TerrainDesc& desc) { return desc.kind == TerrainKind::Mountain && desc.Is(ETerrain::Mineable); });
+    BOOST_TEST_REQUIRE(!!mountain);
+    for(const MapPoint& pt : world.GetPointsInRadiusWithCenter(world.MakeMapPoint(hqPos - Position(6, 0)), 3))
+    {
+        world.GetNodeWriteable(pt).t1 = world.GetNodeWriteable(pt).t2 = mountain;
+        world.SetResource(pt, Resource(ResourceType::Iron, 7));
+    }
+    world.InitAfterLoad();
+    for(unsigned i = 0; i < numCoalMines; i++)
+    {
+        const MapPoint pos = world.MakeMapPoint(hqPos + Position(4, -4 + 4 * static_cast<int>(i)));
+        BuildingFactory::CreateBuilding(world, BuildingType::CoalMine, pos, curPlayer, Nation::Romans);
+    }
+    auto* hq = world.GetSpecObj<nobBaseWarehouse>(hqPos);
+    BOOST_TEST_REQUIRE(hq);
+    GoodsAndPeopleCounts goods;
+    goods.goods[GoodType::Boards] = 200;
+    goods.goods[GoodType::Stones] = 200;
+    goods.goods[GoodType::Coal] = 10;
+    goods.people[Job::Helper] = 50;
+    goods.people[Job::Builder] = 10;
+    goods.people[Job::Planer] = 10;
+    goods.people[Job::Miner] = numCoalMines;
+    hq->AddToInventory(goods, true);
+
+    const BuildingRegister& blds = world.GetPlayer(curPlayer).GetBuildingRegister();
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    const auto run = [&](unsigned numGFs) {
+        for(unsigned gf = 0; gf < numGFs; gf++)
+        {
+            em.ExecuteNextGF();
+            ai.RunGF(em.GetCurrentGF(), true);
+            for(gc::GameCommandPtr& gc : ai.FetchGameCommands())
+                gc->Execute(world, curPlayer);
+        }
+    };
+    run(2000);
+    BOOST_TEST(blds.GetBuildings(BuildingType::CoalMine).size() == numCoalMines);
+
+    GoodsAndPeopleCounts coal;
+    coal.goods[GoodType::Coal] = 50;
+    hq->AddToInventory(coal, true);
+    run(1000);
+    BOOST_TEST(blds.GetBuildings(BuildingType::CoalMine).size() == numCoalMines - 1u);
 }
 
 // With very few boards the AI must finish its first sawmill instead of spreading the boards over many sites

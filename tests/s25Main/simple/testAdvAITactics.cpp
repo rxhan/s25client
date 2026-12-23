@@ -138,4 +138,20 @@ BOOST_AUTO_TEST_CASE(ProfilesDiffer)
     BOOST_TEST(elite.bigMilitaryEarlier > pressure.bigMilitaryEarlier);
 }
 
+BOOST_AUTO_TEST_CASE(ProfileOverridesReplaceOnlyNamedValues)
+{
+    TacticProfile profile = getProfile(Tactic::Pressure);
+    const TacticProfile original = profile;
+    applyProfileOverrides(profile, {});
+    BOOST_TEST(profile.attackIntervalPct == original.attackIntervalPct);
+    BOOST_TEST(profile.milSettingsBonus == original.milSettingsBonus, boost::test_tools::per_element());
+
+    applyProfileOverrides(profile, {{"extraOreMines", 7}, {"attack", 0}, {"mil3", -2}, {"unknown", 5}});
+    BOOST_TEST(profile.extraOreMines == 7);
+    BOOST_TEST(!profile.attack);
+    BOOST_TEST(profile.milSettingsBonus[3] == -2);
+    BOOST_TEST(profile.milSettingsBonus[0] == original.milSettingsBonus[0]);
+    BOOST_TEST(profile.extraFarms == original.extraFarms);
+}
+
 BOOST_AUTO_TEST_SUITE_END()
