@@ -24,6 +24,7 @@
 #include "nodeObjs/noTree.h"
 #include "gameTypes/GameTypesOutput.h"
 #include "gameTypes/GoodsAndPeopleArray.h"
+#include "gameTypes/Inventory.h"
 #include "gameData/BuildingConsts.h"
 #include "gameData/BuildingProperties.h"
 #include "gameData/MilitaryConsts.h"
@@ -460,6 +461,63 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpCoalMineForIron, LargeWorldWithGCExecut
 }
 
 // With very few boards the AI must finish its first sawmill instead of spreading the boards over many sites
+BOOST_FIXTURE_TEST_CASE(AdvancedAIPromotesSoldiersInOneBuilding, LargeWorldWithGCExecution)
+{
+    GamePlayer& player = world.GetPlayer(curPlayer);
+    const MapPoint hqPos = player.GetHQPos();
+    const MapPoint hqFlagPos = world.GetNeighbour(hqPos, Direction::SouthEast);
+    auto* hq = world.GetSpecObj<nobBaseWarehouse>(hqPos);
+    BOOST_TEST_REQUIRE(hq);
+    GoodsAndPeopleCounts goods;
+    goods.goods[GoodType::Coins] = 12;
+    goods.people[Job::Helper] = 40;
+    goods.people[Job::Private] = 40;
+    hq->AddToInventory(goods, true);
+
+    std::vector<nobMilitary*> towers;
+    for(const auto& [offset, dir] : {std::make_pair(-6, Direction::West), std::make_pair(6, Direction::East)})
+    {
+        const MapPoint pos = world.MakeMapPoint(hqPos + Position(offset, 0));
+        towers.push_back(static_cast<nobMilitary*>(
+          BuildingFactory::CreateBuilding(world, BuildingType::Watchtower, pos, curPlayer, Nation::Romans)));
+        BOOST_TEST_REQUIRE(towers.back());
+        this->BuildRoad(hqFlagPos, false, std::vector<Direction>(6, dir));
+    }
+
+    auto ai = AIFactory::Create(AI::Info(AI::Type::Advanced, AI::Level::Hard), curPlayer, world);
+    const auto runUntil = [&](unsigned maxGF, auto&& condition) {
+        for(unsigned i = 0; i < maxGF && !condition(); ++i)
+        {
+            em.ExecuteNextGF();
+            ai->RunGF(em.GetCurrentGF(), true);
+            for(gc::GameCommandPtr& gc : ai->FetchGameCommands())
+                gc->Execute(world, curPlayer);
+        }
+        return condition();
+    };
+    const auto isHub = [](const nobMilitary& bld) {
+        return !bld.IsGoldDisabled() && bld.GetTroopLimit(0) == bld.GetMaxTroopsCt() && bld.GetTroopLimit(1) == 1u
+               && bld.GetTroopLimit(MAX_MILITARY_RANK) == 0u;
+    };
+    // One building gets all coins and passes on its generals, the other one only keeps a single soldier
+    const auto hasOneHub = [&]() {
+        const nobMilitary& hub = isHub(*towers[0]) ? *towers[0] : *towers[1];
+        const nobMilitary& other = isHub(*towers[0]) ? *towers[1] : *towers[0];
+        return isHub(hub) && hub.GetNumTroops() > 1u && other.IsGoldDisabled() && other.GetNumTroops() == 1u;
+    };
+    BOOST_TEST_REQUIRE(runUntil(5000, hasOneHub));
+    // Each coin promotes up to 4 soldiers: The first general needs 4 coins, afterwards each coin yields another one
+    BOOST_TEST_REQUIRE(runUntil(15000, [&]() { return player.GetInventory()[Job::General] >= 5u; }));
+
+    // Without privates to promote all restrictions are lifted
+    player.DecreaseInventoryJob(Job::Private, player.GetInventory()[Job::Private]);
+    BOOST_TEST_REQUIRE(runUntil(1000, [&]() {
+        return !helpers::contains_if(towers, [](const nobMilitary* bld) {
+            return bld->IsGoldDisabled() || bld->GetTroopLimit(MAX_MILITARY_RANK) != bld->GetMaxTroopsCt();
+        });
+    }));
+}
+
 BOOST_FIXTURE_TEST_CASE(AdvancedAIFinishesSawmillWithVeryLowWares, BiggerWorldWithGCExecution)
 {
     ggs.startWares = StartWares::VLow;

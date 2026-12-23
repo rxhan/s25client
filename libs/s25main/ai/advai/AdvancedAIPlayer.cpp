@@ -6,11 +6,14 @@
 #include "ProductionData.h"
 
 #include "GamePlayer.h"
+#include "GlobalGameSettings.h"
 #include "RoadSegment.h"
 #include "RttrForeachPt.h"
+#include "addons/const_addons.h"
 #include "ai/AIEvents.h"
 #include "ai/AIInterface.h"
 #include "buildings/noBuilding.h"
+#include "buildings/noBuildingSite.h"
 #include "buildings/nobBaseMilitary.h"
 #include "buildings/nobBaseWarehouse.h"
 #include "buildings/nobHQ.h"
@@ -18,22 +21,9 @@
 #include "buildings/nobMilitary.h"
 #include "buildings/nobShipYard.h"
 #include "buildings/nobUsual.h"
-#include "nodeObjs/noFlag.h"
-#include "nodeObjs/noSign.h"
-#include "gameData/BuildingProperties.h"
-#include "gameData/BuildingConsts.h"
-#include "gameData/GameConsts.h"
-#include "gameData/JobConsts.h"
-#include "gameData/MilitaryConsts.h"
-#include "gameData/SettingTypeConv.h"
-#include "gameData/ToolConsts.h"
-#include "helpers/EnumRange.h"
-#include "nodeObjs/noShip.h"
-#include "gameTypes/BuildingQuality.h"
-#include "gameTypes/Direction.h"
-#include "gameTypes/Inventory.h"
-#include "buildings/noBuildingSite.h"
 #include "figures/nofCarrier.h"
+#include "figures/nofPassiveSoldier.h"
+#include "helpers/EnumRange.h"
 #include "notifications/BuildingNote.h"
 #include "notifications/ExpeditionNote.h"
 #include "notifications/NotificationManager.h"
@@ -43,18 +33,31 @@
 #include "pathfinding/PathConditionReachable.h"
 #include "pathfinding/RoadPathFinder.h"
 #include "world/GameWorldBase.h"
-#include "GlobalGameSettings.h"
-#include "addons/const_addons.h"
+#include "nodeObjs/noFlag.h"
+#include "nodeObjs/noShip.h"
+#include "nodeObjs/noSign.h"
+#include "gameTypes/BuildingQuality.h"
+#include "gameTypes/Direction.h"
+#include "gameTypes/Inventory.h"
+#include "gameData/BuildingConsts.h"
+#include "gameData/BuildingProperties.h"
+#include "gameData/GameConsts.h"
+#include "gameData/JobConsts.h"
+#include "gameData/MilitaryConsts.h"
+#include "gameData/SettingTypeConv.h"
+#include "gameData/ToolConsts.h"
 
 #include <algorithm>
 #include <array>
 #include <climits>
 #include <cmath>
 #include <cstdlib>
+#include <functional>
 #include <iostream>
 #include <limits>
 #include <map>
 #include <memory>
+#include <numeric>
 #include <utility>
 
 namespace advai {
@@ -63,7 +66,17 @@ namespace {
     // Takte und weitere Schwellen sind Ã¼ber AIParams (RTTR_AI_PARAMS) tunebar.
     constexpr unsigned kSearchRadius = 14;  // Suchradius um Lager/MilitÃ¤rgebÃ¤ude
     constexpr unsigned kAttackScanRadius = 12;
+    constexpr unsigned kHubInterval = 150;     // Front verschiebt sich: Besatzungen im Hinterland rasch anpassen
     constexpr unsigned kTacticInterval = 1200; // Lage einmal je Spielminute bewerten
+
+    /// Wert eines Soldaten im Kampf. Ein General besiegt im Schnitt sechs Gefreite nacheinander,
+    /// die Trefferpunkte (3 bis 7) unterschätzen das. Werte aus den Zweikampf-Regeln in noFighting
+    /// berechnet: besiegte Gefreite je Dienstgrad, im Verhältnis zum Gefreiten.
+    unsigned soldierStrength(unsigned rank)
+    {
+        constexpr std::array<unsigned, NUM_SOLDIER_RANKS> duelStrength = {10, 25, 46, 72, 103};
+        return AIParams::get().duelStrength != 0 ? duelStrength[rank] : HITPOINTS[rank];
+    }
 
     // --- Ãœbersetzung Engine-Notes -> AIEvents (gespiegelt von AIPlayerJH) ---
     void handleBuildingNote(AIEventManager& mgr, const BuildingNote& note)
@@ -134,7 +147,7 @@ AdvancedAIPlayer::AdvancedAIPlayer(unsigned char playerId, const GameWorldBase& 
             handleShipNote(eventManager_, n);
     });
     // RoadNote wird derzeit nur passiv verarbeitet (Polling baut Wege neu).
-    subRoad_ = notes.subscribe<RoadNote>([](const RoadNote&) {});
+    subRoad_ = notes.subscribe<RoadNote>([](const RoadNote&) noexcept {});
 }
 
 // ===========================================================================
@@ -191,6 +204,8 @@ void AdvancedAIPlayer::RunGF(unsigned gf, bool gfisnwf)
         runSea();
     if((gf + off) % P.settingsInterval == 0)
         adjustSettings();
+    else if((gf + off) % kHubInterval == 0 && P.promotionHub != 0)
+        managePromotionHub();
     if((gf + off) % P.roadOptInterval == 0)
         runRoadOptimize();
 
@@ -888,6 +903,15 @@ int AdvancedAIPlayer::mineableSpots(AIResource res) const
     return mineableSpots_[res];
 }
 
+int AdvancedAIPlayer::goldMinesForPrivates() const
+{
+    // Viele Gefreite auf Lager (viele Startwaren): Generäle entscheiden die ersten Kämpfe
+    const AIParams& P = AIParams::get();
+    if(P.promotionHub == 0 || P.privatesPerGoldMine <= 0 || ggs.GetMaxMilitaryRank() == 0)
+        return 0;
+    return std::min(2, stock(Job::Private) / P.privatesPerGoldMine);
+}
+
 int AdvancedAIPlayer::wantedCount(BuildingType bt) const
 {
     const int mil = numMilitary();
@@ -1014,7 +1038,8 @@ int AdvancedAIPlayer::wantedCount(BuildingType bt) const
                       enoughCoal ? ironWanted : std::max(1, (total(BuildingType::CoalMine) + 1) / 2);
                     return std::min({ironWanted, coalLimited, total(bt) + mineableSpots(AIResource::Ironore)});
                 }
-                return std::min(1 + mil / 15 + profile_.extraGoldMines, total(bt) + mineableSpots(AIResource::Gold));
+                return std::min(1 + mil / 15 + profile_.extraGoldMines + goldMinesForPrivates(),
+                                total(bt) + mineableSpots(AIResource::Gold));
             }
             if(bt == BuildingType::CoalMine)
                 return std::min(2 + mil / 4 + profile_.extraOreMines, mineableSpots(AIResource::Coal));
@@ -2177,7 +2202,8 @@ void AdvancedAIPlayer::retireSafeInlandMilitary()
 
     for(const nobMilitary* mb : aii.GetMilitaryBuildings())
     {
-        if(upgradeBldPos_.isValid() && mb->GetPos() == upgradeBldPos_)
+        if((upgradeBldPos_.isValid() && mb->GetPos() == upgradeBldPos_)
+           || (promotionHubPos_.isValid() && mb->GetPos() == promotionHubPos_))
             continue;
         if(!mb->IsUseless())
             continue;
@@ -2310,6 +2336,19 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
         return value;
     };
 
+    // Ohne Goldbergwerk keine Generäle: Liegt noch kein Gold im eigenen Land, dorthin ausbreiten.
+    const int goldWeight =
+      goldMinesForPrivates() > 0 && total(BuildingType::GoldMine) == 0 && mineableSpots(AIResource::Gold) == 0 ?
+        AIParams::get().goldLandWeight :
+        0;
+    auto goldValue = [&](MapPoint p, unsigned radius) {
+        int fields = 0;
+        for(MapPoint n : collectPoints(p, radius))
+            if(gwb.GetNode(n).owner == 0 && aii.GetResourceRating(n, AIResource::Gold) > 0)
+                ++fields;
+        return fields * goldWeight;
+    };
+
     // RICHTUNGS-BALANCE: Ohne GegenmaÃŸnahme verstÃ¤rkt sich eine zufÃ¤llige
     // Anfangsrichtung (Expansion folgt bestehenden MilitÃ¤rgebÃ¤uden) -> Wachstum
     // nur in EINE Richtung (z.B. links/oben). Wir teilen die Umgebung des HQ in
@@ -2390,7 +2429,8 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
                 // ALLE Richtungen expandieren statt sich in eine zu verbeiÃŸen).
                 const int sectorPenalty = hqPos.isValid() ? sectorMil[sectorOf(pt)] * 15 : 0;
                 const int indirectPenalty = frontDist > 2 ? 18 : 0;
-                const int landValue = scarce ? neutralLandValue(pt, claimR) : 0;
+                const int landValue =
+                  (scarce ? neutralLandValue(pt, claimR) : 0) + (goldWeight > 0 ? goldValue(pt, claimR) : 0);
                 cands.emplace_back(frontier * 8 - dist - sectorPenalty - indirectPenalty + landValue, pt);
             }
         }
@@ -2497,10 +2537,11 @@ bool AdvancedAIPlayer::attackBestTarget(std::vector<const nobBaseMilitary*>& use
     unsigned bestRatio = 0;
     unsigned bestAttackers = 0;
     std::vector<const nobBaseMilitary*> bestSources;
+    const unsigned limit = static_cast<unsigned>(std::max(1, soldiersAvailable() * P.attackFractionPct / 100
+                                                               * static_cast<int>(profile_.attackFractionPct) / 100));
     for(const nobBaseMilitary* target : targets)
     {
-        unsigned attackers = 0;
-        unsigned strength = 0;
+        std::vector<unsigned> attackerStrengths;
         std::vector<const nobBaseMilitary*> sources;
         for(const nobBaseMilitary* own : gwb.LookForMilitaryBuildings(target->GetPos(), 2))
         {
@@ -2511,19 +2552,28 @@ bool AdvancedAIPlayer::attackBestTarget(std::vector<const nobBaseMilitary*>& use
             // sieht das Gebäude noch voll besetzt aus.
             if(std::find(usedBuildings.begin(), usedBuildings.end(), own) != usedBuildings.end())
                 continue;
-            unsigned count = 0;
-            strength += static_cast<const nobMilitary*>(own)->GetSoldiersStrengthForAttack(target->GetPos(), count);
-            attackers += count;
-            if(count > 0)
+            const auto* ownMilitary = static_cast<const nobMilitary*>(own);
+            const std::vector<nofPassiveSoldier*> soldiers = ownMilitary->GetSoldiersForAttack(target->GetPos());
+            for(const nofPassiveSoldier* soldier : soldiers)
+                attackerStrengths.push_back(soldierStrength(soldier->GetRank()));
+            if(!soldiers.empty())
                 sources.push_back(own);
         }
-        if(attackers == 0)
+        if(attackerStrengths.empty())
             continue;
+        // Es ziehen die stärksten los, aber höchstens so viele, wie der Angriff umfassen darf
+        const unsigned attackers = std::min<unsigned>(attackerStrengths.size(), limit);
+        std::sort(attackerStrengths.begin(), attackerStrengths.end(), std::greater<>());
+        const unsigned strength = std::accumulate(attackerStrengths.begin(), attackerStrengths.begin() + attackers, 0u);
         // Hauptquartier und Hafen: Besatzung ist nicht sichtbar, nur ob jemand verteidigt.
         unsigned defence = 1;
         if(BuildingProperties::IsMilitary(target->GetBuildingType()))
-            defence = std::max(1u, static_cast<const nobMilitary*>(target)->GetSoldiersStrength());
-        else if(target->DefendersAvailable())
+        {
+            unsigned garrison = 0;
+            for(const nofPassiveSoldier& soldier : static_cast<const nobMilitary*>(target)->GetTroops())
+                garrison += soldierStrength(soldier.GetRank());
+            defence = std::max(1u, garrison);
+        } else if(target->DefendersAvailable())
             defence = std::max(1u, strength / 2);
         const unsigned ratio = strength * 100 / defence;
         if(ratio >= static_cast<unsigned>(std::max(0, P.attackStrengthPct)) && ratio > bestRatio)
@@ -2536,9 +2586,7 @@ bool AdvancedAIPlayer::attackBestTarget(std::vector<const nobBaseMilitary*>& use
     }
     if(!best)
         return false;
-    const int limit = std::max(1, soldiersAvailable() * P.attackFractionPct / 100
-                                    * static_cast<int>(profile_.attackFractionPct) / 100);
-    if(!aii.Attack(best->GetPos(), std::min(bestAttackers, static_cast<unsigned>(limit)), true))
+    if(!aii.Attack(best->GetPos(), bestAttackers, true))
         return false;
     usedBuildings.insert(usedBuildings.end(), bestSources.begin(), bestSources.end());
     return true;
@@ -2673,25 +2721,7 @@ void AdvancedAIPlayer::foundColonyAt(MapPoint pos)
 // ===========================================================================
 void AdvancedAIPlayer::adjustSettings()
 {
-    // --- MilitÃ¤reinstellungen (8 Schieberegler, vgl. SettingsTypes.h) ---
-    // Tendenz: Grenze voll besetzen, Inland leeren, moderat rekrutieren.
-    // Hinweis: Die Skala ist enginedefiniert; die Engine begrenzt die Werte.
-    // Werte aus AIParams (tunebar): 0=Rekrut, 1=VerteidigerstÃ¤rke, 2=aktive
-    // Verteidiger, 3=AngriffsstÃ¤rke, 4..7=Besatzung Inland/Mittel/Hafen/Grenze.
-    const AIParams& P = AIParams::get();
-    MilitarySettings ms{};
-    for(unsigned i = 0; i < 8; ++i)
-        ms[i] = static_cast<uint8_t>(std::clamp<int>(P.milSettings[i] + profile_.milSettingsBonus[i], 0, MILITARY_SETTINGS_SCALE[i]));
-    // Knappe Soldaten nicht im Hinterland horten, solange anderswo Gebäude leer stehen.
-    if(soldiersScarce())
-        ms[4] = 0;
-    // Besatzung nach Frontentfernung (mil4=Inland .. mil7=Grenze) kommt jetzt aus
-    // AIParams und ist damit OPTIMIERBAR. Default {â€¦,4,6,8,8}: Inland klein, Front
-    // voll -> die Engine schiebt Ã¼berzÃ¤hlige Inland-Soldaten fortlaufend an die
-    // Grenze (sicher, da die FrontnÃ¤he jeden Tick neu bewertet wird; ein per-
-    // GebÃ¤ude-Limit hÃ¤tte eine ~1000-GF-LÃ¼cke -> GebÃ¤udeverluste). Das +1-
-    // Grundlevel hÃ¤lt Inland-Bauten besetzt, das BefÃ¶rderungs-GebÃ¤ude behÃ¤lt genug.
-    aii.ChangeMilitary(ms);
+    adjustMilitarySettings();
     // Hinweis: Warenverteilung NICHT Ã¼berschreiben â€“ die Engine-Defaults geben der
     // MÃ¼nzprÃ¤gerei bereits die hÃ¶chste Kohle-PrioritÃ¤t (Coal->Mint=10 vs Armory=8,
     // Ironsmelter=7). Ein eigenes ChangeDistribution verschlechterte alles.
@@ -2703,6 +2733,34 @@ void AdvancedAIPlayer::adjustSettings()
     // --- Gold-Kette: BefÃ¶rderung von Soldaten sicherstellen ---
     ensureUpgradeBuilding();
     manageMilitaryGold();
+}
+
+void AdvancedAIPlayer::adjustMilitarySettings()
+{
+    // --- MilitÃ¤reinstellungen (8 Schieberegler, vgl. SettingsTypes.h) ---
+    // Tendenz: Grenze voll besetzen, Inland leeren, moderat rekrutieren.
+    // Hinweis: Die Skala ist enginedefiniert; die Engine begrenzt die Werte.
+    // Werte aus AIParams (tunebar): 0=Rekrut, 1=VerteidigerstÃ¤rke, 2=aktive
+    // Verteidiger, 3=AngriffsstÃ¤rke, 4..7=Besatzung Inland/Mittel/Hafen/Grenze.
+    const AIParams& P = AIParams::get();
+    MilitarySettings ms{};
+    for(unsigned i = 0; i < 8; ++i)
+        ms[i] = static_cast<uint8_t>(std::clamp<int>(P.milSettings[i] + profile_.milSettingsBonus[i], 0, MILITARY_SETTINGS_SCALE[i]));
+    // Soldaten im Hinterland fehlen als Reserve für die Front. Mit Kaserne begrenzt
+    // managePromotionHub die übrigen Gebäude, der Regler muss dafür ganz offen sein.
+    if(P.promotionHub != 0 && promotionHubPos_.isValid())
+        ms[4] = MILITARY_SETTINGS_SCALE[4];
+    else if(soldiersScarce())
+        ms[4] = 0;
+    else if(P.inlandReserve >= 0)
+        ms[4] = static_cast<uint8_t>(std::min<int>(P.inlandReserve, MILITARY_SETTINGS_SCALE[4]));
+    // Besatzung nach Frontentfernung (mil4=Inland .. mil7=Grenze) kommt jetzt aus
+    // AIParams und ist damit OPTIMIERBAR. Default {â€¦,4,6,8,8}: Inland klein, Front
+    // voll -> die Engine schiebt Ã¼berzÃ¤hlige Inland-Soldaten fortlaufend an die
+    // Grenze (sicher, da die FrontnÃ¤he jeden Tick neu bewertet wird; ein per-
+    // GebÃ¤ude-Limit hÃ¤tte eine ~1000-GF-LÃ¼cke -> GebÃ¤udeverluste). Das +1-
+    // Grundlevel hÃ¤lt Inland-Bauten besetzt, das BefÃ¶rderungs-GebÃ¤ude behÃ¤lt genug.
+    aii.ChangeMilitary(ms);
 }
 
 void AdvancedAIPlayer::manageRecruitWarehouse()
@@ -2900,6 +2958,11 @@ void AdvancedAIPlayer::manageMilitaryGold()
 
     const unsigned maxRank = gwb.GetGGS().GetMaxMilitaryRank();
 
+    if(AIParams::get().promotionHub != 0)
+    {
+        managePromotionHub();
+        return;
+    }
     if(AIParams::get().goldSpread != 0)
     {
         // Jede Münze befördert je Dienstgrad einen Soldaten. In einem einzigen Gebäude
@@ -2982,6 +3045,74 @@ void AdvancedAIPlayer::manageMilitaryGold()
             aii.SetCoinsAllowed(mb, false); // Gold woanders aus -> konzentrieren
         }
     }
+}
+
+const nobMilitary* AdvancedAIPlayer::findPromotionHub() const
+{
+    if(ggs.GetMaxMilitaryRank() == 0 || stock(Job::Private) < AIParams::get().hubMinPrivates)
+        return nullptr;
+    if(stock(GoodType::Coins) == 0 && (aii.GetBuildings(BuildingType::Mint).empty() || stock(GoodType::Gold) == 0))
+        return nullptr;
+
+    const nobMilitary* best = nullptr;
+    int bestScore = INT_MIN;
+    for(const nobMilitary* mb : aii.GetMilitaryBuildings())
+    {
+        const BuildingType bt = mb->GetBuildingType();
+        if((bt != BuildingType::Watchtower && bt != BuildingType::Fortress) || mb->IsNewBuilt()
+           || mb->GetFrontierDistance() != FrontierDistance::Far || !isFlagConnected(mb->GetFlag()->GetPos()))
+            continue;
+        unsigned distance = UINT_MAX;
+        for(const nobBaseWarehouse* wh : aii.GetStorehouses())
+            distance = std::min(distance, gwb.CalcDistance(mb->GetPos(), wh->GetPos()));
+        if(distance == UINT_MAX)
+            continue;
+        // Kurze Wege für Münzen und Soldaten. Ein Wechsel kostet Zeit und Münzen im alten Gebäude.
+        const int score = (mb->GetPos() == promotionHubPos_ ? 30 : 0) - static_cast<int>(distance);
+        if(score > bestScore)
+        {
+            bestScore = score;
+            best = mb;
+        }
+    }
+    return best;
+}
+
+void AdvancedAIPlayer::managePromotionHub()
+{
+    const unsigned maxRank = ggs.GetMaxMilitaryRank();
+    const nobMilitary* hub = findPromotionHub();
+    const bool hadHub = promotionHubPos_.isValid();
+    promotionHubPos_ = hub ? hub->GetPos() : MapPoint::Invalid();
+
+    const auto setLimits = [&](const nobMilitary& mb, auto&& limitOfRank) {
+        for(unsigned rank = 0; rank < NUM_SOLDIER_RANKS; ++rank)
+        {
+            const unsigned limit = limitOfRank(rank);
+            if(mb.GetTroopLimit(rank) != limit)
+                aii.SetTroopLimit(mb.GetPos(), rank, limit);
+        }
+    };
+
+    // Bleiben Münzen liegen, bekommen auch die übrigen Gebäude welche.
+    constexpr int kSpareCoins = 10;
+    const bool spareCoins = hub && stock(GoodType::Coins) >= kSpareCoins;
+    for(const nobMilitary* mb : aii.GetMilitaryBuildings())
+    {
+        const unsigned capacity = mb->GetMaxTroopsCt();
+        if(mb == hub)
+            setLimits(*mb, [&](unsigned rank) { return rank == 0 ? capacity : (rank < maxRank ? 1u : 0u); });
+        else if(hub && mb->GetFrontierDistance() == FrontierDistance::Far && !mb->IsNewBuilt())
+            setLimits(*mb, [](unsigned rank) { return rank == 0 ? 1u : 0u; });
+        else
+            setLimits(*mb, [&](unsigned) { return capacity; });
+
+        const bool wantCoins = !hub || mb == hub || (spareCoins && mb->GetFrontierDistance() != FrontierDistance::Far);
+        if(mb->IsGoldDisabled() == wantCoins)
+            aii.SetCoinsAllowed(mb, wantCoins);
+    }
+    if(hadHub != promotionHubPos_.isValid())
+        adjustMilitarySettings();
 }
 
 // ===========================================================================
