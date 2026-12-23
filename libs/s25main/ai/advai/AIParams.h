@@ -8,6 +8,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
+#include "gameData/MaxPlayers.h"
 #include <array>
 #include <cstdlib>
 #include <fstream>
@@ -47,6 +48,12 @@ struct AIParams
     // Platzierungs-Scoring
     int placeResourceWeight = 15; // optimiert
     int placeDistanceBase = 253;  // optimiert
+
+    // Grundtaktik (s. Tactics.h): 0 = nach Lage wählen (Default), 1 = Dauerdruck,
+    // 2 = Fläche und Elite, 3 = Sicherer Aufbau, -1 = keine (Grundverhalten, für A/B-Messung).
+    // "tactic0", "tactic1", ... legen sie für einen einzelnen Spieler fest.
+    int tactic = 0;
+    std::array<int, MAX_PLAYERS> playerTactic = {};
 
     // Holz-Ökonomie (karten-skalierter Ausbau der Holzkette).
     // Vor dem ersten Bau wird die verfügbare Waldfläche geprüft (surveyWoodResources);
@@ -163,6 +170,10 @@ private:
         getI("attackMinSoldiers", p.attackMinSoldiers);
         getI("attackFractionPct", p.attackFractionPct);
         getI("minExpansionLandGain", p.minExpansionLandGain);
+        getI("tactic", p.tactic);
+        p.playerTactic.fill(p.tactic);
+        for(unsigned i = 0; i < p.playerTactic.size(); ++i)
+            getI(("tactic" + std::to_string(i)).c_str(), p.playerTactic[i]);
         getI("placeResourceWeight", p.placeResourceWeight);
         getI("placeDistanceBase", p.placeDistanceBase);
         getI("woodChainScaling", p.woodChainScaling);
