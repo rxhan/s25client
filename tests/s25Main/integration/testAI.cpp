@@ -395,10 +395,9 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsOnlyMilitaryItCanOccupy, LargeWorldWithG
         ai.RunGF(em.GetCurrentGF(), true);
         for(gc::GameCommandPtr& gc : ai.FetchGameCommands())
             gc->Execute(world, curPlayer);
-        const auto numSites =
-          helpers::count_if(blds.GetBuildingSites(), [](const noBuildingSite* site) {
-              return BuildingProperties::IsMilitary(site->GetBuildingType());
-          });
+        const auto numSites = helpers::count_if(blds.GetBuildingSites(), [](const noBuildingSite* site) {
+            return BuildingProperties::IsMilitary(site->GetBuildingType());
+        });
         maxMilitary = std::max<unsigned>(maxMilitary, blds.GetMilitaryBuildings().size() + numSites);
     }
     BOOST_TEST(maxMilitary >= numSoldiers);

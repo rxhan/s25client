@@ -74,11 +74,11 @@ struct AIParams
     unsigned milSpacingSurplus = 2;
 
     // Spiel nach der ersten Stunde, je 1 = an (Default), 0 = altes Verhalten (für A/B-Messung).
-    int miningPlan = 1;    // Bergwerke nach Erzvorrat im Umkreis setzen, doppelt so viel Kohle wie Eisen
-    int soldierBudget = 1; // Militärgebäude nur, wenn sie sich besetzen lassen, dann nach Landgewinn
-    int attackPlan = 1;    // Angriffsziel nach Kräfteverhältnis wählen statt das erstbeste
-    int goldSpread = 1;    // Münzen an alle Militärgebäude statt nur an ein Beförderungs-Gebäude
-    int graniteMines = 1;  // Granitbergwerke, wenn die Steinbrüche nicht mehr reichen
+    int miningPlan = 1;          // Bergwerke nach Erzvorrat im Umkreis setzen, doppelt so viel Kohle wie Eisen
+    int soldierBudget = 1;       // Militärgebäude nur, wenn sie sich besetzen lassen, dann nach Landgewinn
+    int attackPlan = 1;          // Angriffsziel nach Kräfteverhältnis wählen statt das erstbeste
+    int goldSpread = 1;          // Münzen an alle Militärgebäude statt nur an ein Beförderungs-Gebäude
+    int graniteMines = 1;        // Granitbergwerke, wenn die Steinbrüche nicht mehr reichen
     int attackStrengthPct = 130; // so stark müssen die Angreifer im Vergleich zu den Verteidigern sein
 
     // Militär-Schieberegler (8 Werte). Maxima lt. MILITARY_SETTINGS_SCALE:

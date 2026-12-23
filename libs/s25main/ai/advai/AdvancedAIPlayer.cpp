@@ -428,13 +428,12 @@ void AdvancedAIPlayer::runEconomy()
     // MilitÃ¤rgÃ¼ter. Der Deadlock-Schutz steckt in den Bedingungen von
     // desiredCount() (Werkzeug/Nahrung/Bretter werden bei Mangel hochgezogen).
     static const BuildingType order[] = {
-      BuildingType::Woodcutter,  BuildingType::Forester,   BuildingType::Sawmill,
-      BuildingType::Quarry,      BuildingType::Well,        BuildingType::Farm,
-      BuildingType::Mill,        BuildingType::Bakery,      BuildingType::Fishery,
-      BuildingType::Hunter,      BuildingType::Ironsmelter, BuildingType::Metalworks,
-      BuildingType::CoalMine,    BuildingType::IronMine,    BuildingType::GraniteMine, BuildingType::Brewery,
-      BuildingType::Armory,      BuildingType::GoldMine,    BuildingType::Mint,
-      BuildingType::DonkeyBreeder, BuildingType::Storehouse,
+      BuildingType::Woodcutter, BuildingType::Forester, BuildingType::Sawmill,     BuildingType::Quarry,
+      BuildingType::Well,       BuildingType::Farm,     BuildingType::Mill,        BuildingType::Bakery,
+      BuildingType::Fishery,    BuildingType::Hunter,   BuildingType::Ironsmelter, BuildingType::Metalworks,
+      BuildingType::CoalMine,   BuildingType::IronMine, BuildingType::GraniteMine, BuildingType::Brewery,
+      BuildingType::Armory,     BuildingType::GoldMine, BuildingType::Mint,        BuildingType::DonkeyBreeder,
+      BuildingType::Storehouse,
     };
 
     // Bis zu mehreren Bauvorhaben pro Tick (Wirtschaft schneller hochfahren).
@@ -842,7 +841,8 @@ int AdvancedAIPlayer::wantedCount(BuildingType bt) const
                 }
                 if(bt == BuildingType::IronMine)
                 {
-                    const int coalLimited = enoughCoal ? ironWanted : std::max(1, (total(BuildingType::CoalMine) + 1) / 2);
+                    const int coalLimited =
+                      enoughCoal ? ironWanted : std::max(1, (total(BuildingType::CoalMine) + 1) / 2);
                     return std::min({ironWanted, coalLimited, total(bt) + mineableSpots(AIResource::Ironore)});
                 }
                 return std::min(1 + mil / 15, total(bt) + mineableSpots(AIResource::Gold));
@@ -898,8 +898,15 @@ int AdvancedAIPlayer::wantedCount(BuildingType bt) const
         case BuildingType::Mint:
         {
             const int goldMines = total(BuildingType::GoldMine);
-            // Eine Münzprägerei verarbeitet das Gold von etwa zwei Bergwerken.
-            return AIParams::get().miningPlan != 0 ? (goldMines + 1) / 2 : std::min(1, goldMines);
+            if(AIParams::get().miningPlan == 0)
+                return std::min(1, goldMines);
+            // Eine Münzprägerei verarbeitet das Gold von etwa zwei Bergwerken. Bleibt
+            // trotzdem Gold liegen, kommt eine dazu.
+            constexpr int kUnusedGold = 10;
+            const int wanted = (goldMines + 1) / 2;
+            if(stock(GoodType::Gold) >= kUnusedGold && countSites(bt) == 0)
+                return std::max(wanted, std::min(goldMines, countBuildings(bt) + 1));
+            return wanted;
         }
         // Eselzucht: Esel beschleunigen den Warentransport auf stark genutzten
         // Wegen (EselstraÃŸen). In der Regel genÃ¼gt EINE; bei groÃŸem Reich (viel
@@ -1157,9 +1164,8 @@ int AdvancedAIPlayer::minableOre(BuildingType bt, MapPoint pt) const
     {
         if(aii.GetResourceRating(cur, res) <= 0)
             continue;
-        const auto sharing = std::count_if(neighbours.begin(), neighbours.end(), [&](MapPoint pos) {
-            return gwb.CalcDistance(cur, pos) <= MINER_RADIUS;
-        });
+        const auto sharing = std::count_if(neighbours.begin(), neighbours.end(),
+                                           [&](MapPoint pos) { return gwb.CalcDistance(cur, pos) <= MINER_RADIUS; });
         ore += static_cast<double>(gwb.GetNode(cur).resources.getAmount()) / (1 + sharing);
     }
     return static_cast<int>(ore);
@@ -2124,8 +2130,7 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
 
     // Wert des Landes, das ein Gebäude hier wirklich einnimmt: Feindliches Land gehört
     // dem Gegner, solange seine Gebäude stehen. Erz zählt extra, solange Bergwerke fehlen.
-    const bool needOre =
-      scarce && (total(BuildingType::CoalMine) < 2 || total(BuildingType::IronMine) < 1);
+    const bool needOre = scarce && (total(BuildingType::CoalMine) < 2 || total(BuildingType::IronMine) < 1);
     auto neutralLandValue = [&](MapPoint p, unsigned radius) {
         int value = 0;
         for(MapPoint n : collectPoints(p, radius))
