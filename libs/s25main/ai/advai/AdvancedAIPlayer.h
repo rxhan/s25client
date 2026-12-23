@@ -58,6 +58,7 @@ private:
     void runMilitary();
     void runScouting();
     void adjustSettings();
+    void adjustMilitarySettings();
     /// Bedarfsgerechte Werkzeugproduktion: produziert/bestellt nur Werkzeuge, für
     /// die offene Arbeitsplätze fehlen; sonst 0 (Produktion aus -> Eisen frei für
     /// die Schmiede). Nutzt Direkt-Bestellung, wenn das Addon TOOL_ORDERING aktiv ist.
@@ -82,6 +83,8 @@ private:
     /// Arbeitet den Eröffnungsplan in Reihenfolge ab. true, solange noch bezahlt
     /// werden muss (dann baut die übrige Wirtschaft nichts).
     bool runOpening();
+    /// Reißt ein Bergwerk ab, wenn sein Erz ungenutzt herumliegt und für das andere Erz Bergleute fehlen.
+    void balanceMines();
     /// Reicht das Material für ein weiteres Gebäude? Zieht ab, was offene Baustellen
     /// noch brauchen und was für den Eröffnungsplan zurückgelegt ist. Verhindert, dass
     /// sich wenige Bretter auf viele Baustellen verteilen und keine fertig wird.
@@ -104,6 +107,8 @@ private:
     int desiredCount(BuildingType bt) const;
     /// Gewünschte Gebäudezahl ohne Rücksicht auf fehlendes Werkzeug.
     int wantedCount(BuildingType bt) const;
+    /// Zusätzliche Goldbergwerke, wenn viele Soldaten auf ihre Beförderung warten.
+    int goldMinesForPrivates() const;
     /// Prüft die verfügbaren Holz-Ressourcen (Wald/Pflanzfläche) im eigenen
     /// Territorium und leitet daraus die karten-skalierte Holzketten-Größe ab
     /// (woodUnits_). Läuft vor dem ersten Bau (runInit) und vor jeder Ökonomie-
@@ -186,6 +191,13 @@ private:
     /// Wachturm in Münznähe, falls kein geeignetes Inland-Gebäude existiert.
     void manageMilitaryGold();
     bool ensureUpgradeBuilding();
+    /// Kaserne im Hinterland: Eine Münze befördert je Dienstgrad einen Soldaten. Liegt in einem
+    /// Gebäude von jedem Rang einer, bringt sie vier Beförderungen statt einer. Dorthin gehen alle
+    /// Münzen, Generäle verlassen das Gebäude und Gefreite rücken nach. Die übrigen Gebäude im
+    /// Hinterland behalten je einen Soldaten.
+    void managePromotionHub();
+    /// Am besten geeignetes Gebäude für die Kaserne oder nullptr, wenn sich keine lohnt.
+    const nobMilitary* findPromotionHub() const;
 
     // ---- See & Expeditionen ----
     void runSea();
@@ -252,6 +264,7 @@ private:
     mutable unsigned mineableSpotsGF_ = std::numeric_limits<unsigned>::max(); ///< Stand von mineableSpots_
     mutable helpers::EnumArray<int, AIResource> mineableSpots_{};
     std::unordered_map<unsigned, unsigned> unreachableSites_; ///< Kartenpunkt -> GF des letzten Fehlversuchs
+    unsigned nextMineBalanceGF_ = 0;
     TacticSelector tacticSelector_;
     TacticProfile profile_;
     std::vector<unsigned> walkDistances_; ///< je Feld, UINT_MAX = zu Fuß nicht erreichbar
@@ -267,6 +280,8 @@ private:
     int woodUnits_ = 1;         ///< unterstützte Holzketten-Einheiten (1 Säge + 2 Holzfäller + 1 Förster)
     /// Aktuelles Beförderungs-Gebäude (Gold-Upgrade). Invalid = keines.
     MapPoint upgradeBldPos_ = MapPoint::Invalid();
+    /// Kaserne, s. managePromotionHub
+    MapPoint promotionHubPos_ = MapPoint::Invalid();
     /// Orte erschöpfter Fischgründe (Fische regenerieren sich nicht!). Hier bzw. in
     /// Arbeitsradius-Nähe wird KEINE neue Fischerhütte mehr gebaut.
     std::vector<MapPoint> depletedFishSpots_;
