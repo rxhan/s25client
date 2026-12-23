@@ -356,7 +356,7 @@ private:
     std::unordered_map<unsigned, unsigned> unreachableSites_; ///< Kartenpunkt -> GF des letzten Fehlversuchs
     unsigned nextMineBalanceGF_ = 0;
     unsigned nextRelocationGF_ = 0;
-    unsigned lastAttackGF_ = 0;
+    unsigned lastContactGF_ = 0; // zuletzt ein Angriffsziel in Reichweite eigener Soldaten
     TacticSelector tacticSelector_;
     TacticProfile profile_;
     boost::optional<Distributions> distribution_; // zuletzt eingestellte Verteilung

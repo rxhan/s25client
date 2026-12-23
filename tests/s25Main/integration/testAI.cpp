@@ -762,8 +762,8 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIStopsSpreadingItsSoldiers, ManyMilitaryBuildin
 // If no enemy is in range even the strongest army needs new buildings first
 BOOST_FIXTURE_TEST_CASE(AdvancedAIAdvancesWithIdleArmy, ManyMilitaryBuildingsFixture)
 {
-    addSoldiers(Job::Private, numBuildings - 8);
-    addSoldiers(Job::General, 12);
+    addSoldiers(Job::Private, 2);
+    addSoldiers(Job::General, numBuildings);
     BOOST_TEST(!addsMilitary(5000));
     BOOST_TEST(addsMilitary(3000));
 }
