@@ -198,6 +198,8 @@ private:
     /// Grenze: das entbehrlichste im Hinterland abreißen. So wächst das Land auch ohne Waffen
     /// weiter, bis zu den fehlenden Erzen.
     void relocateSoldiers();
+    /// Many buildings with few soldiers each are weak and leave nobody for promotions
+    bool spreadsSoldiersTooThin() const;
     /// Land, das ohne dieses Gebäude verloren ginge. Leer: Es stehen eigene Gebäude darauf
     /// oder andere hängen an einem Weg, der dort entlangführt.
     boost::optional<int> landLostWithout(const nobMilitary& building) const;
@@ -354,6 +356,7 @@ private:
     std::unordered_map<unsigned, unsigned> unreachableSites_; ///< Kartenpunkt -> GF des letzten Fehlversuchs
     unsigned nextMineBalanceGF_ = 0;
     unsigned nextRelocationGF_ = 0;
+    unsigned lastAttackGF_ = 0;
     TacticSelector tacticSelector_;
     TacticProfile profile_;
     boost::optional<Distributions> distribution_; // zuletzt eingestellte Verteilung

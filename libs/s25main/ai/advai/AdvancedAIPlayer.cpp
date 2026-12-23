@@ -2424,6 +2424,19 @@ void AdvancedAIPlayer::relocateSoldiers()
     nextRelocationGF_ = currentGF_ + kWaitGF;
 }
 
+bool AdvancedAIPlayer::spreadsSoldiersTooThin() const
+{
+    const AIParams& P = AIParams::get();
+    const int numBuildings = totalMilitary();
+    if(P.denseFrom == 0 || numBuildings < P.denseFrom
+       || soldiersAvailable() >= P.denseFrom + P.denseSoldiers * (numBuildings - P.denseFrom))
+        return false;
+    // Reicht kein Gebäude an den Gegner heran, braucht auch die stärkste Armee erst neue Gebäude
+    constexpr int kStrongArmy = 10;
+    const bool isIdle = P.idleArmyGF > 0 && currentGF_ - lastAttackGF_ > static_cast<unsigned>(P.idleArmyGF);
+    return !isIdle || stock(Job::General) < kStrongArmy;
+}
+
 bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
 {
     // GebÃ¤udewahl nach verfÃ¼gbarem Stein: stark bauen, aber auf kleinere
@@ -2436,13 +2449,10 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
     const bool scarce = !isOpeningBuilding && soldiersScarce();
     if(scarce && totalMilitary() >= soldiersAvailable() + kUnmannedReserve)
         return false;
-    const int denseFrom = AIParams::get().denseFrom;
     // Reicht am Brückenkopf kein Angriff mehr bis zum Gegner, geht es nur mit neuen Militärgebäuden weiter
     const bool advanceOverseas =
       !isOpeningBuilding && AIParams::get().bridgeheadHarbor != 0 && numLandTargets_ == 0 && hasBridgeheadHarbor();
-    const bool denseEnough =
-      !isOpeningBuilding && denseFrom > 0 && totalMilitary() >= denseFrom
-      && soldiersAvailable() < denseFrom + AIParams::get().denseSoldiers * (totalMilitary() - denseFrom);
+    const bool denseEnough = !isOpeningBuilding && spreadsSoldiersTooThin();
     if(denseEnough && !advanceOverseas)
         return false;
     const bool wantBarracks = total(BuildingType::Barracks) == 0
@@ -2816,7 +2826,10 @@ bool AdvancedAIPlayer::attackBestTarget()
     }
     if(!best)
         return false;
-    return aii.Attack(best->GetPos(), bestAttackers, true);
+    if(!aii.Attack(best->GetPos(), bestAttackers, true))
+        return false;
+    lastAttackGF_ = currentGF_;
+    return true;
 }
 
 // ===========================================================================
