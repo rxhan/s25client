@@ -85,16 +85,17 @@ struct AIParams
     unsigned milSpacingSurplus = 2;
 
     // Spiel nach der ersten Stunde, je 1 = an (Default), 0 = altes Verhalten (für A/B-Messung).
-    int miningPlan = 1;    // Bergwerke nach Erzvorrat im Umkreis setzen, doppelt so viel Kohle wie Eisen
-    int soldierBudget = 1; // Militärgebäude nur, wenn sie sich besetzen lassen, dann nach Landgewinn
-    int attackPlan = 1;    // Angriffsziel nach Kräfteverhältnis wählen statt das erstbeste
-    int goldSpread = 1;    // ohne Kaserne: Münzen an alle Militärgebäude statt nur an ein Beförderungs-Gebäude
-    int promotionHub = 1;  // Kaserne: Münzen dort bündeln, wo jede bis zu vier Soldaten befördert
-    int hubSupply = 1;     // Fehlen der Kaserne Gefreite, schicken die übrigen Gebäude ihre dorthin
-    int denseFrom = 20;    // ab so vielen Militärgebäuden braucht jedes weitere mehrere Soldaten, 0 = aus
-    int denseSoldiers = 3; // so viele sind es dann je weiterem Gebäude
-    int idleArmyGF = 6000; // kämpft eine starke Armee so lange nicht, rückt sie trotzdem weiter vor, 0 = aus
-    int idleSoldiers = 10; // ab so vielen untätigen Soldaten in den Lagern rückt die Armee vor, 0 = aus
+    int miningPlan = 1;        // Bergwerke nach Erzvorrat im Umkreis setzen, doppelt so viel Kohle wie Eisen
+    int soldierBudget = 1;     // Militärgebäude nur, wenn sie sich besetzen lassen, dann nach Landgewinn
+    int attackPlan = 1;        // Angriffsziel nach Kräfteverhältnis wählen statt das erstbeste
+    int goldSpread = 1;        // ohne Kaserne: Münzen an alle Militärgebäude statt nur an ein Beförderungs-Gebäude
+    int promotionHub = 1;      // Kaserne: Münzen dort bündeln, wo jede bis zu vier Soldaten befördert
+    int hubSupply = 1;         // Fehlen der Kaserne Gefreite, schicken die übrigen Gebäude ihre dorthin
+    int denseFrom = 20;        // ab so vielen Militärgebäuden braucht jedes weitere mehrere Soldaten, 0 = aus
+    int denseSoldiers = 3;     // so viele sind es dann je weiterem Gebäude
+    int idleArmyGF = 6000;     // erreicht eine starke Armee so lange keinen Gegner, rückt sie trotzdem vor, 0 = aus
+    int idleGeneralsPct = 100; // stark heißt: so viele Generäle je 100 Militärgebäude
+    int idleSoldiers = 10;     // ab so vielen untätigen Soldaten in den Lagern rückt die Armee vor, 0 = aus
     int advanceStrengthPct = 130;  // und nur, wenn sie im Vergleich zum stärksten Gegner so stark ist
     int concentrateSoldiers = 1;   // bei Übermacht entbehrliche Gebäude an der Front aufgeben
     int dominantStrengthPct = 300; // ab dieser Übermacht genügt für Angriffe dominantAttackPct, 0 = aus
@@ -262,6 +263,7 @@ private:
         getI("denseFrom", p.denseFrom);
         getI("denseSoldiers", p.denseSoldiers);
         getI("idleArmyGF", p.idleArmyGF);
+        getI("idleGeneralsPct", p.idleGeneralsPct);
         getI("idleSoldiers", p.idleSoldiers);
         getI("advanceStrengthPct", p.advanceStrengthPct);
         getI("concentrateSoldiers", p.concentrateSoldiers);

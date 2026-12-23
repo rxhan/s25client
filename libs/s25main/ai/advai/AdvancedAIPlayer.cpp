@@ -2651,8 +2651,8 @@ bool AdvancedAIPlayer::spreadsSoldiersTooThin() const
        || soldiersAvailable() >= P.denseFrom + P.denseSoldiers * (numBuildings - P.denseFrom))
         return false;
     // Reicht kein Gebäude an den Gegner heran, braucht auch die stärkste Armee erst neue Gebäude
-    const bool isIdle = P.idleArmyGF > 0 && currentGF_ - lastAttackGF_ > static_cast<unsigned>(P.idleArmyGF);
-    return !isIdle || stock(Job::General) < kStrongArmy;
+    const bool isIdle = P.idleArmyGF > 0 && currentGF_ - lastContactGF_ > static_cast<unsigned>(P.idleArmyGF);
+    return !isIdle || stock(Job::General) * 100 < P.idleGeneralsPct * numBuildings;
 }
 
 bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
@@ -3026,6 +3026,7 @@ bool AdvancedAIPlayer::attackBestTarget()
         }
         if(attackerStrengths.empty())
             continue;
+        lastContactGF_ = currentGF_;
         // Es ziehen die stärksten los, aber höchstens so viele, wie der Angriff umfassen darf
         const unsigned attackers = std::min<unsigned>(attackerStrengths.size(), limit);
         std::sort(attackerStrengths.begin(), attackerStrengths.end(), std::greater<>());
