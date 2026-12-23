@@ -1067,9 +1067,7 @@ int AdvancedAIPlayer::wantedCount(BuildingType bt) const
         case BuildingType::Storehouse:
         {
             const int stores = static_cast<int>(aii.GetStorehouses().size());
-            int blds = mil;
-            for(const BuildingType bldType : helpers::enumRange<BuildingType>())
-                blds += static_cast<int>(aii.GetBuildings(bldType).size());
+            const int blds = mil + numEconomy();
             if(stores < 2 && ((mil >= 10 && blds >= 26) || mil >= 14))
                 return 1;
             if(stores < 3 && ((mil >= 18 && blds >= 42) || mil >= 24))
@@ -1097,8 +1095,7 @@ bool AdvancedAIPlayer::buildBuilding(BuildingType bt)
             centers.push_back(mb->GetPos());
         for(const BuildingType bldType : helpers::enumRange<BuildingType>())
         {
-            if(bldType == BuildingType::Headquarters || bldType == BuildingType::Storehouse
-               || bldType == BuildingType::HarborBuilding)
+            if(!BuildingProperties::IsUsual(bldType))
                 continue;
             for(const nobUsual* bld : aii.GetBuildings(bldType))
                 centers.push_back(bld->GetPos());
@@ -1310,7 +1307,7 @@ int AdvancedAIPlayer::countNearbyBuildings(MapPoint pt, unsigned radius) const
     int n = 0;
     for(const BuildingType bt : helpers::enumRange<BuildingType>())
     {
-        if(bt == BuildingType::Headquarters || bt == BuildingType::Storehouse || bt == BuildingType::HarborBuilding)
+        if(!BuildingProperties::IsUsual(bt))
             continue;
         for(const nobUsual* bld : aii.GetBuildings(bt))
             if(gwb.CalcDistance(pt, bld->GetPos()) <= radius)
@@ -1699,10 +1696,9 @@ void AdvancedAIPlayer::reconnectOrphanedBuildings()
             consider(mb->GetPos());
     // WirtschaftsgebÃ¤ude (Produktion) immer â€“ ein abgetrenntes SÃ¤gewerk/Bergwerk
     // soll wieder ans Netz (genau der gemeldete Fall).
-    for(unsigned i = 0; i < 40; ++i)
+    for(const BuildingType b : helpers::enumRange<BuildingType>())
     {
-        const BuildingType b = BuildingType(i);
-        if(BuildingProperties::IsMilitary(b) || BuildingProperties::IsWareHouse(b))
+        if(!BuildingProperties::IsUsual(b))
             continue;
         for(const nobUsual* u : aii.GetBuildings(b))
             consider(u->GetPos());
@@ -1774,10 +1770,9 @@ void AdvancedAIPlayer::runRoadOptimize()
         addFlag(wh->GetPos());
     for(const nobMilitary* mb : aii.GetMilitaryBuildings())
         addFlag(mb->GetPos());
-    for(unsigned i = 0; i < 40; ++i)
+    for(const BuildingType b : helpers::enumRange<BuildingType>())
     {
-        const BuildingType b = BuildingType(i);
-        if(BuildingProperties::IsMilitary(b) || BuildingProperties::IsWareHouse(b))
+        if(!BuildingProperties::IsUsual(b))
             continue;
         for(const nobUsual* u : aii.GetBuildings(b))
             addFlag(u->GetPos());
@@ -3018,7 +3013,10 @@ int AdvancedAIPlayer::numEconomy() const
 {
     int n = 0;
     for(const BuildingType bt : helpers::enumRange<BuildingType>())
-        n += static_cast<int>(aii.GetBuildings(bt).size());
+    {
+        if(BuildingProperties::IsUsual(bt))
+            n += static_cast<int>(aii.GetBuildings(bt).size());
+    }
     return n;
 }
 

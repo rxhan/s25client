@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "EventManager.h"
 #include "FileChecksum.h"
 #include "GamePlayer.h"
 #include "PointOutput.h"
@@ -16,6 +17,8 @@
 #include "worldFixtures/terrainHelpers.h"
 #include "world/MapLoader.h"
 #include "nodeObjs/noBase.h"
+#include "nodeObjs/noSign.h"
+#include "nodeObjs/noSkeleton.h"
 #include "gameTypes/GameTypesOutput.h"
 #include "libsiedler2/ArchivItem_Map.h"
 #include "libsiedler2/ArchivItem_Map_Header.h"
@@ -260,6 +263,23 @@ BOOST_FIXTURE_TEST_CASE(NONothingOnEmptyNode, WorldFixtureEmpty1P)
     BOOST_TEST_REQUIRE(world.GetNO(emptySpot));
     BOOST_TEST(world.GetNO(emptySpot)->GetGOT() == GO_Type::Nothing);
     BOOST_TEST(world.GetGOT(emptySpot) == GO_Type::Nothing);
+}
+
+// A soldier may die on a spot where a geologist sign disappears in the same GF
+BOOST_FIXTURE_TEST_CASE(ReplaceObjectScheduledForDestruction, WorldFixtureEmpty1P)
+{
+    const MapPoint pt(1, 1);
+    BOOST_TEST_REQUIRE((world.GetNO(pt)->GetType() == NodalObjectType::Nothing));
+    auto* sign = new noSign(pt, Resource(ResourceType::Coal, 5));
+    world.SetNO(pt, sign);
+    em.AddToKillList(sign);
+    BOOST_TEST_REQUIRE(em.IsObjectInKillList(*sign));
+
+    world.DestroyNO(pt);
+    auto* skeleton = new noSkeleton(pt);
+    world.SetNO(pt, skeleton);
+    em.ExecuteNextGF();
+    BOOST_TEST(world.GetNO(pt) == skeleton);
 }
 
 BOOST_FIXTURE_TEST_CASE(LoadLua, WorldFixture<UninitializedWorldCreator>)

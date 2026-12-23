@@ -40,6 +40,8 @@ public:
     /// Add an object to be destroyed after current GF
     void AddToKillList(GameObject* obj);
     void AddToKillList(std::unique_ptr<GameObject> obj);
+    /// Remove an object from the kill list (if it is in there), e.g. because it is destroyed earlier than planned
+    void RemoveFromKillList(const GameObject& obj);
 
     void Serialize(SerializedGameData& sgd) const;
     void Deserialize(SerializedGameData& sgd);
