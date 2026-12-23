@@ -99,6 +99,12 @@ struct AIParams
     int mineBalance = 1;          // Bergleute zwischen Kohle und Eisen umverteilen, wenn eines davon liegen bleibt
     int relocateSoldiers = 1;     // ohne Waffen Soldaten aus dem Hinterland an die Grenze umziehen lassen
     int oreLandWeight = 8;        // Zuschlag je Feld mit Kohle oder Eisen, solange dafür Bergwerke fehlen
+    int toolPlan = 1;             // Werkzeug nach Dringlichkeit, Schlosserei ohne Bedarf aus, Schmieden laufen weiter
+    int ordersPerMetalworks = 3;  // so viele offene Werkzeugbestellungen je Schlosserei (nur mit Addon)
+    int minersBeforeWeapons = 0;  // bis zu so vielen Bergleuten geht das Eisen zuerst in Spitzhacken
+    int maxMetalworks = 1;        // so viele Schlossereien, solange Spitzhacken fehlen
+    int quarriesBeforeMines = 4;  // ab so vielen Steinbrüchen gehen Spitzhacken zuerst an Bergleute, 0 = aus
+    int armoryIronPlan = 1;       // Schmieden nach dem Eisen, das sie wirklich brauchen (halbe Kosten per Addon)
     int graniteMines = 1;         // Granitbergwerke, wenn die Steinbrüche nicht mehr reichen
     int attackStrengthPct = 130;  // so stark müssen die Angreifer im Vergleich zu den Verteidigern sein
 
@@ -224,6 +230,12 @@ private:
         getI("inlandReserve", p.inlandReserve);
         getI("duelStrength", p.duelStrength);
         getI("graniteMines", p.graniteMines);
+        getI("toolPlan", p.toolPlan);
+        getI("ordersPerMetalworks", p.ordersPerMetalworks);
+        getI("minersBeforeWeapons", p.minersBeforeWeapons);
+        getI("maxMetalworks", p.maxMetalworks);
+        getI("armoryIronPlan", p.armoryIronPlan);
+        getI("quarriesBeforeMines", p.quarriesBeforeMines);
         getI("attackStrengthPct", p.attackStrengthPct);
         for(int i = 0; i < 8; ++i)
             getI(("mil" + std::to_string(i)).c_str(), p.milSettings[i]);

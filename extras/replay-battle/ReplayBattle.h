@@ -15,10 +15,12 @@
 #include <array>
 #include <map>
 #include <memory>
+#include <ostream>
 #include <string>
 #include <vector>
 
 class GameInterface;
+class GamePlayer;
 
 /// Replay which also accepts files of the next version, whose format is the same
 class LenientReplay : public Replay
@@ -65,6 +67,8 @@ private:
     void CountProducedGoods();
     void TrackMilitaryBuildings();
     void TakeSnapshot();
+    /// Buildings, stock and miners which limit the production of weapons
+    static void WriteWeaponChain(std::ostream& os, const GamePlayer& player);
 
     ReplayBattleOptions options_;
     LenientReplay replay_;
