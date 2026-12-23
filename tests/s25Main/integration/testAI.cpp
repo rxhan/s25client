@@ -18,6 +18,7 @@
 #include "factories/AIFactory.h"
 #include "factories/BuildingFactory.h"
 #include "figures/nofPassiveSoldier.h"
+#include "helpers/EnumRange.h"
 #include "helpers/containerUtils.h"
 #include "network/GameMessage_Chat.h"
 #include "notifications/NodeNote.h"
@@ -31,6 +32,7 @@
 #include "gameData/BuildingProperties.h"
 #include "gameData/MilitaryConsts.h"
 #include "gameData/TerrainDesc.h"
+#include "gameData/ToolConsts.h"
 #include "gameData/WorldDescription.h"
 #include "rttr/test/random.hpp"
 #include <boost/test/unit_test.hpp>
@@ -373,6 +375,104 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIReenablesArmory, BiggerWorldWithGCExecution)
         BOOST_TEST_REQUIRE(world.GetSpecObj<nobUsual>(armoryPos) == armory);
     }
     BOOST_TEST(!armory->IsProductionDisabled());
+}
+
+// Tools are ordered once and not again and again until the metalworks is busy for hours
+BOOST_FIXTURE_TEST_CASE(AdvancedAIDoesNotRepeatToolOrders, BiggerWorldWithGCExecution)
+{
+    ggs.setSelection(AddonId::TOOL_ORDERING, 1);
+    const MapPoint metalworksPos = world.MakeMapPoint(hqPos + Position(4, 0));
+    BOOST_TEST_REQUIRE(
+      BuildingFactory::CreateBuilding(world, BuildingType::Metalworks, metalworksPos, curPlayer, Nation::Romans));
+
+    const GamePlayer& player = world.GetPlayer(curPlayer);
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    unsigned maxOrders = 0;
+    // Without iron no tool is produced, so all orders stay open
+    for(unsigned gf = 0; gf < 6000; gf++)
+    {
+        em.ExecuteNextGF();
+        ai.RunGF(em.GetCurrentGF(), true);
+        for(gc::GameCommandPtr& gc : ai.FetchGameCommands())
+            gc->Execute(world, curPlayer);
+        unsigned orders = 0;
+        for(const Tool tool : helpers::enumRange<Tool>())
+            orders += player.GetToolsOrdered(tool);
+        maxOrders = std::max(maxOrders, orders);
+    }
+    BOOST_TEST(maxOrders > 0u);
+    BOOST_TEST(maxOrders <= 6u);
+}
+
+// The iron is kept for weapons if no tool is missing
+BOOST_FIXTURE_TEST_CASE(AdvancedAIStopsMetalworksWithoutToolDemand, BiggerWorldWithGCExecution)
+{
+    ggs.setSelection(AddonId::TOOL_ORDERING, 1);
+    auto* hq = world.GetSpecObj<nobBaseWarehouse>(hqPos);
+    BOOST_TEST_REQUIRE(hq);
+    const MapPoint metalworksPos = world.MakeMapPoint(hqPos + Position(4, 0));
+    auto* metalworks = dynamic_cast<nobUsual*>(
+      BuildingFactory::CreateBuilding(world, BuildingType::Metalworks, metalworksPos, curPlayer, Nation::Romans));
+    BOOST_TEST_REQUIRE(metalworks);
+
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    const auto runUntilDisabledIs = [&](const bool disabled) {
+        for(unsigned gf = 0; gf < 3000 && metalworks->IsProductionDisabled() != disabled; gf++)
+        {
+            em.ExecuteNextGF();
+            ai.RunGF(em.GetCurrentGF(), true);
+            for(gc::GameCommandPtr& gc : ai.FetchGameCommands())
+                gc->Execute(world, curPlayer);
+        }
+        return metalworks->IsProductionDisabled() == disabled;
+    };
+
+    // Tools are missing at the start
+    this->SetProductionEnabled(metalworksPos, false);
+    BOOST_TEST(runUntilDisabledIs(false));
+
+    GoodsAndPeopleCounts goods;
+    for(const Tool tool : helpers::enumRange<Tool>())
+        goods.goods[TOOL_TO_GOOD[tool]] = 50;
+    hq->AddToInventory(goods, true);
+    BOOST_TEST(runUntilDisabledIs(true));
+}
+
+// Without miners there is neither iron nor gold, so the first iron is used for pickaxes
+BOOST_FIXTURE_TEST_CASE(AdvancedAIPausesArmoryForFirstMiners, BiggerWorldWithGCExecution)
+{
+    auto* hq = world.GetSpecObj<nobBaseWarehouse>(hqPos);
+    BOOST_TEST_REQUIRE(hq);
+    const MapPoint armoryPos = world.MakeMapPoint(hqPos + Position(4, 0));
+    const auto* armory = dynamic_cast<nobUsual*>(
+      BuildingFactory::CreateBuilding(world, BuildingType::Armory, armoryPos, curPlayer, Nation::Romans));
+    BOOST_TEST_REQUIRE(armory);
+    const MapPoint metalworksPos = world.MakeMapPoint(hqPos - Position(4, 0));
+    BOOST_TEST_REQUIRE(
+      BuildingFactory::CreateBuilding(world, BuildingType::Metalworks, metalworksPos, curPlayer, Nation::Romans));
+    // Only pickaxes are missing
+    GoodsAndPeopleCounts goods;
+    for(const Tool tool : helpers::enumRange<Tool>())
+        goods.goods[TOOL_TO_GOOD[tool]] = tool == Tool::PickAxe ? 0 : 50;
+    hq->AddToInventory(goods, true);
+
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    const auto runUntilDisabledIs = [&](const bool disabled) {
+        for(unsigned gf = 0; gf < 3000 && armory->IsProductionDisabled() != disabled; gf++)
+        {
+            em.ExecuteNextGF();
+            ai.RunGF(em.GetCurrentGF(), true);
+            for(gc::GameCommandPtr& gc : ai.FetchGameCommands())
+                gc->Execute(world, curPlayer);
+        }
+        return armory->IsProductionDisabled() == disabled;
+    };
+    BOOST_TEST(runUntilDisabledIs(true));
+
+    GoodsAndPeopleCounts miners;
+    miners.people[Job::Miner] = 10;
+    hq->AddToInventory(miners, true);
+    BOOST_TEST(runUntilDisabledIs(false));
 }
 
 // Military buildings without soldiers don't gain any land

@@ -820,11 +820,21 @@ helpers::EnumArray<int, Tool> AdvancedAIPlayer::calculateToolDemand() const
         demand[Tool::PickAxe] =
           std::max(demand[Tool::PickAxe], 2 - stock(GoodType::PickAxe) - stock(Job::Stonemason));
 
-    const int constructionSites = static_cast<int>(aii.GetBuildingSites().size());
+    int constructionSites = static_cast<int>(aii.GetBuildingSites().size());
+    // Bauarbeiter ziehen von Baustelle zu Baustelle, Planierer sind je Baustelle nur kurz beschäftigt.
+    // Ein Werkzeug für jede Baustelle kostet das Eisen, das für Spitzhacken und Waffen fehlt.
+    const bool toolPlan = AIParams::get().toolPlan != 0;
+    int sitesPerPlaner = 1;
+    if(toolPlan)
+    {
+        constexpr int kSitesPerPlaner = 4;
+        sitesPerPlaner = kSitesPerPlaner;
+        constructionSites = std::min(constructionSites, stock(Job::Builder) + 1);
+    }
     demand[Tool::Hammer] =
       std::max(demand[Tool::Hammer], constructionSites - stock(Job::Builder) - stock(GoodType::Hammer));
     demand[Tool::Shovel] =
-      std::max(demand[Tool::Shovel], constructionSites - stock(Job::Planer) - stock(GoodType::Shovel));
+      std::max(demand[Tool::Shovel], constructionSites / sitesPerPlaner - stock(Job::Planer) - stock(GoodType::Shovel));
 
     if(stock(GoodType::Hammer) == 0)
         demand[Tool::Hammer] = std::max(demand[Tool::Hammer], 1);
@@ -873,7 +883,7 @@ int AdvancedAIPlayer::totalToolPressure() const
     {
         int queued = 0;
         if(ggs.isEnabled(AddonId::TOOL_ORDERING))
-            queued = static_cast<int>(player.GetToolsOrderedVisual(t));
+            queued = static_cast<int>(player.GetToolsOrdered(t));
         pressure += std::max(demand[t], queued);
     }
     return pressure;
@@ -976,7 +986,17 @@ int AdvancedAIPlayer::wantedCount(BuildingType bt) const
             return std::min(foresterSpots_, std::max(1, (wc + 1) / 2));
         case BuildingType::Sawmill: return std::max(1, (wc + 1) / 2);            // 1 SÃ¤ge : 2 HolzfÃ¤ller
 
-        case BuildingType::Quarry: return 2 + mil / 3; // Steine (Platzierung an Steinvorkommen gebunden)
+        case BuildingType::Quarry: // Steine (Platzierung an Steinvorkommen gebunden)
+        {
+            const int wanted = 2 + mil / 3;
+            // Steinmetz und Bergmann brauchen beide eine Spitzhacke: Fehlen Bergleute, gehen neue
+            // Spitzhacken in den Bergbau, solange genug Steinbrüche laufen.
+            const int enough = AIParams::get().quarriesBeforeMines;
+            if(enough > 0 && mines && total(bt) >= enough
+               && staffableCount(BuildingType::CoalMine) < wantedCount(BuildingType::CoalMine))
+                return std::min(wanted, total(bt));
+            return wanted;
+        }
 
         // ====== NAHRUNG / GETREIDE (Wurzel: Farm) ======
         case BuildingType::Farm:
@@ -1082,7 +1102,9 @@ int AdvancedAIPlayer::wantedCount(BuildingType bt) const
             if(pressure <= 0 || (smelters == 0 && stock(GoodType::Iron) < 8))
                 return 0;
             const int ironLimited = smelters > 0 ? std::max(1, (smelters + 1) / 2) : 1;
-            const int queueLimited = pressure >= 8 ? 1 + (pressure - 8) / 8 : 1;
+            int queueLimited = pressure >= 8 ? 1 + (pressure - 8) / 8 : 1;
+            if(AIParams::get().toolPlan != 0)
+                queueLimited = calculateToolDemand()[Tool::PickAxe] > 0 ? AIParams::get().maxMetalworks : 1;
             return std::min(ironLimited, queueLimited);
         }
         case BuildingType::Armory: // Waffenschmiede
@@ -1090,7 +1112,11 @@ int AdvancedAIPlayer::wantedCount(BuildingType bt) const
             const int smelters = total(BuildingType::Ironsmelter);
             if(smelters == 0)
                 return 0;
-            const int wanted = std::max(1, smelters * static_cast<int>(profile_.armoriesPer100Smelters) / 100);
+            int wanted = std::max(1, smelters * static_cast<int>(profile_.armoriesPer100Smelters) / 100);
+            // Mit halben Kosten macht eine Schmiede aus einem Eisen Schwert und Schild, für
+            // dieselbe Menge Eisen braucht es doppelt so viele.
+            if(AIParams::get().armoryIronPlan != 0 && ggs.isEnabled(AddonId::HALF_COST_MIL_EQUIP))
+                wanted = std::max(wanted, smelters * 2 * static_cast<int>(profile_.armoriesPer100Smelters) / 100);
             // Bleibt Eisen liegen, schmieden zu wenige daran.
             constexpr int kUnusedIron = 20;
             if(AIParams::get().miningPlan != 0 && stock(GoodType::Iron) >= kUnusedIron && countSites(bt) == 0)
@@ -2936,6 +2962,51 @@ void AdvancedAIPlayer::manageRecruitWarehouse()
     }
 }
 
+bool AdvancedAIPlayer::mintNeedsCrucible() const
+{
+    if(AIParams::get().mintBeforeWeapons == 0 || total(BuildingType::GoldMine) == 0
+       || stock(GoodType::Crucible) + stock(Job::Minter) > 0)
+        return false;
+    // Der Tiegel braucht Zeit, deshalb schon bestellen, wenn das Goldbergwerk fertig ist
+    return countBuildings(BuildingType::GoldMine) > 0 || total(BuildingType::Mint) > 0;
+}
+
+void AdvancedAIPlayer::limitToolDemand(helpers::EnumArray<int, Tool>& demand) const
+{
+    if(!ggs.isEnabled(AddonId::TOOL_ORDERING))
+        return;
+    // Die Schlosserei wählt unter allen Bestellungen zufällig: Nur das Dringendste bestellen, sonst
+    // kommen Spitzhacken erst nach Bögen und Angeln. Holz und Bretter zuerst, dann der Bergbau.
+    std::array<Tool, helpers::NumEnumValues_v<Tool>> urgency = {
+      Tool::Saw,        Tool::Axe,    Tool::PickAxe,    Tool::Crucible, Tool::Tongs,  Tool::Scythe,
+      Tool::Rollingpin, Tool::Hammer, Tool::RodAndLine, Tool::Bow,      Tool::Shovel, Tool::Cleaver};
+    // Liegen Bretter auf Lager, hat die Holzkette Zeit
+    if(uncommittedMaterial().boards >= AIParams::get().surplusBoards)
+        std::rotate(urgency.begin(), urgency.begin() + 2, urgency.end());
+    // Bleibt Erz liegen, bringt eine weitere Schmelze sofort mehr Eisen
+    constexpr int kUnusedOre = 6;
+    if(mintNeedsCrucible() || (stock(GoodType::IronOre) >= kUnusedOre && stock(GoodType::Coal) >= kUnusedOre))
+    {
+        const auto it = std::find(urgency.begin(), urgency.end(), Tool::Crucible);
+        std::rotate(urgency.begin(), it, it + 1);
+    }
+    int free = AIParams::get().ordersPerMetalworks * std::max(1, countBuildings(BuildingType::Metalworks));
+    // Erst von jedem Werkzeug eines, damit kein Bedarf auf Dauer leer ausgeht
+    helpers::EnumArray<int, Tool> limited{};
+    for(int count = 1; free > 0 && count <= 2; ++count)
+    {
+        for(const Tool t : urgency)
+        {
+            if(free > 0 && demand[t] >= count)
+            {
+                ++limited[t];
+                --free;
+            }
+        }
+    }
+    demand = limited;
+}
+
 void AdvancedAIPlayer::adjustToolProduction()
 {
     // Die WIRTSCHAFTLICH ESSENZIELLEN Werkzeuge (fÃ¼r Holz/Bretter/Stein/Nahrung/Bau).
@@ -2944,14 +3015,21 @@ void AdvancedAIPlayer::adjustToolProduction()
     helpers::EnumArray<int8_t, Tool> orderDelta{};
     bool anyOrder = false;
 
-    const auto demand = calculateToolDemand();
+    const AIParams& P = AIParams::get();
+    auto demand = calculateToolDemand();
+    const int staffableMiners = maxWorkers(aii.GetInventory(), Job::Miner);
+    const bool crucibleFirst = P.toolPlan != 0 && mintNeedsCrucible();
+    if(crucibleFirst)
+        demand[Tool::Crucible] = std::max(demand[Tool::Crucible], 1);
+    if(P.toolPlan != 0)
+        limitToolDemand(demand);
     int toolPressure = 0;
     int basicToolPressure = 0;
     for(const Tool t : helpers::enumRange<Tool>())
     {
         int queued = 0;
         if(ggs.isEnabled(AddonId::TOOL_ORDERING))
-            queued = static_cast<int>(player.GetToolsOrderedVisual(t));
+            queued = static_cast<int>(player.GetToolsOrdered(t));
         const int pressure = std::max(demand[t], queued);
         toolPressure += pressure;
         if(t == Tool::Saw || t == Tool::Axe || t == Tool::PickAxe || t == Tool::Hammer || t == Tool::Shovel
@@ -2960,14 +3038,26 @@ void AdvancedAIPlayer::adjustToolProduction()
     }
 
     const bool canProduceToolsSoon = total(BuildingType::Metalworks) > 0 || desiredCount(BuildingType::Metalworks) > 0;
-    const bool pauseArmoriesForTools =
-      canProduceToolsSoon && toolPressure >= 8 && basicToolPressure >= 4 && stock(GoodType::Iron) < 8;
+    const bool toolsBeforeWeapons =
+      P.toolPlan != 0 ? crucibleFirst || (demand[Tool::PickAxe] > 0 && staffableMiners < P.minersBeforeWeapons) :
+                        toolPressure >= 8 && basicToolPressure >= 4;
+    const bool pauseArmoriesForTools = canProduceToolsSoon && toolsBeforeWeapons && stock(GoodType::Iron) < 8;
     for(const nobUsual* armory : aii.GetBuildings(BuildingType::Armory))
     {
         const bool disabled = armory->IsProductionDisabled();
         if(disabled == pauseArmoriesForTools)
             continue;
         aii.SetProductionEnabled(armory->GetPos(), !pauseArmoriesForTools);
+    }
+
+    if(P.toolPlan != 0)
+    {
+        // Ohne Bestellung und mit allen Reglern auf 0 stellt die Schlosserei je nach Addon
+        // beliebige Werkzeuge her -> ohne Bedarf abschalten, dann bleibt das Eisen für Waffen.
+        const bool needTools = std::any_of(demand.begin(), demand.end(), [](int count) { return count > 0; });
+        for(const nobUsual* metalworks : aii.GetBuildings(BuildingType::Metalworks))
+            if(metalworks->IsProductionDisabled() == needTools)
+                aii.SetProductionEnabled(metalworks->GetPos(), needTools);
     }
 
     if(ggs.isEnabled(AddonId::TOOL_ORDERING))
@@ -2979,7 +3069,7 @@ void AdvancedAIPlayer::adjustToolProduction()
         // Verhalten (gezielter Werkzeug-Nachschub statt Dauerproduktion).
         for(const Tool t : helpers::enumRange<Tool>())
         {
-            int d = demand[t] - static_cast<int>(player.GetToolsOrderedVisual(t));
+            int d = demand[t] - static_cast<int>(player.GetToolsOrdered(t));
             d = std::max(-100, std::min(100, d));
             if(d != 0)
             {
@@ -2987,7 +3077,12 @@ void AdvancedAIPlayer::adjustToolProduction()
                 anyOrder = true;
             }
         }
-        // ts bleibt 0 -> reine Bestellsteuerung.
+        // ts bleibt 0 -> reine Bestellsteuerung. Der Regler gewichtet auch die Bestellungen:
+        // Spitzhacken zuerst.
+        if(P.toolPlan != 0 && demand[Tool::PickAxe] > 0)
+            ts[Tool::PickAxe] = 5;
+        if(crucibleFirst)
+            ts[Tool::Crucible] = 10;
     } else
     {
         // OHNE Addon: bewÃ¤hrte STETIGE Grundwerkzeug-Produktion. Wichtiger Befund
@@ -3005,6 +3100,8 @@ void AdvancedAIPlayer::adjustToolProduction()
             for(const Tool t : helpers::enumRange<Tool>())
                 ts[t] = t == Tool::PickAxe ? 10 : std::min(ts[t], kOtherTools);
         }
+        if(crucibleFirst)
+            ts[Tool::Crucible] = 10;
     }
 
     // Nur senden, wenn sich Einstellungen ODER Bestellungen Ã¤ndern (kein GC-Spam).

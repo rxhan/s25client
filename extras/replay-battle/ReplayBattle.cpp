@@ -10,13 +10,16 @@
 #include "ILocalGameState.h"
 #include "PlayerInfo.h"
 #include "ai/random.h"
+#include "buildings/noBuildingSite.h"
 #include "buildings/nobMilitary.h"
+#include "buildings/nobUsual.h"
 #include "factories/AIFactory.h"
 #include "factories/GameCommandFactory.h"
 #include "random/Random.h"
 #include "variant.h"
 #include "world/GameWorld.h"
 #include "world/MapLoader.h"
+#include "gameTypes/Inventory.h"
 #include "gameTypes/MapInfo.h"
 #include "s25util/tmpFile.h"
 #include <boost/filesystem/operations.hpp>
@@ -25,6 +28,7 @@
 #include <numeric>
 #include <sstream>
 #include <stdexcept>
+#include <utility>
 
 namespace bfs = boost::filesystem;
 
@@ -273,6 +277,46 @@ void ReplayBattle::TrackMilitaryBuildings()
     militaryBuildings_ = std::move(buildings);
 }
 
+void ReplayBattle::WriteWeaponChain(std::ostream& os, const GamePlayer& player)
+{
+    // For each building: finished, under construction, sum of the productivity in percent
+    constexpr std::array<std::pair<BuildingType, const char*>, 14> chain = {{{BuildingType::Farm, "farm"},
+                                                                             {BuildingType::Mill, "mill"},
+                                                                             {BuildingType::Bakery, "bakery"},
+                                                                             {BuildingType::Fishery, "fishery"},
+                                                                             {BuildingType::Hunter, "hunter"},
+                                                                             {BuildingType::Brewery, "brewery"},
+                                                                             {BuildingType::CoalMine, "coal_mine"},
+                                                                             {BuildingType::IronMine, "iron_mine"},
+                                                                             {BuildingType::GoldMine, "gold_mine"},
+                                                                             {BuildingType::Ironsmelter, "smelter"},
+                                                                             {BuildingType::Mint, "mint"},
+                                                                             {BuildingType::Metalworks, "metalworks"},
+                                                                             {BuildingType::Armory, "armory"},
+                                                                             {BuildingType::Sawmill, "sawmill"}}};
+    const BuildingRegister& buildings = player.GetBuildingRegister();
+    os << "\"chain\":{";
+    for(const auto& entry : chain)
+    {
+        unsigned productivity = 0;
+        for(const nobUsual* building : buildings.GetBuildings(entry.first))
+            productivity += building->GetProductivity();
+        const auto& sites = buildings.GetBuildingSites();
+        const auto numSites = std::count_if(sites.begin(), sites.end(), [&entry](const noBuildingSite* site) {
+            return site->GetBuildingType() == entry.first;
+        });
+        os << "\"" << entry.second << "\":[" << buildings.GetBuildings(entry.first).size() << "," << numSites << ","
+           << productivity << "],";
+    }
+    const Inventory& inventory = player.GetInventory();
+    os << "\"stock\":{\"boards\":" << inventory[GoodType::Boards] << ",\"stones\":" << inventory[GoodType::Stones]
+       << ",\"coal\":" << inventory[GoodType::Coal] << ",\"iron_ore\":" << inventory[GoodType::IronOre]
+       << ",\"iron\":" << inventory[GoodType::Iron] << ",\"gold\":" << inventory[GoodType::Gold]
+       << ",\"food\":" << inventory[GoodType::Fish] + inventory[GoodType::Meat] + inventory[GoodType::Bread]
+       << ",\"beer\":" << inventory[GoodType::Beer] << ",\"swords\":" << inventory[GoodType::Sword]
+       << ",\"pickaxes\":" << inventory[GoodType::PickAxe] << "},\"miners\":" << inventory[Job::Miner] << "}";
+}
+
 void ReplayBattle::TakeSnapshot()
 {
     std::ostringstream ss;
@@ -301,7 +345,9 @@ void ReplayBattle::TakeSnapshot()
            << ",\"coins\":" << produced[MERCHANDISE_COINS] << ",\"captured\":[";
         for(unsigned i = 0; i < captured_[playerId].size(); ++i)
             ss << (i ? "," : "") << captured_[playerId][i];
-        ss << "]}";
+        ss << "],";
+        WriteWeaponChain(ss, player);
+        ss << "}";
     }
     ss << "]}";
     snapshots_.push_back(ss.str());
