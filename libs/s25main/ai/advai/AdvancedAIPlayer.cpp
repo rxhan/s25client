@@ -689,6 +689,37 @@ int AdvancedAIPlayer::totalToolPressure() const
     return pressure;
 }
 
+int AdvancedAIPlayer::mineableSpots(AIResource res) const
+{
+    // Wird je Planungslauf dutzendfach gefragt: alle Erze in einem Durchgang zählen
+    // und das Ergebnis für diesen Spielschritt behalten.
+    if(mineableSpotsGF_ != currentGF_)
+    {
+        mineableSpotsGF_ = currentGF_;
+        mineableSpots_ = {};
+        std::vector<char> seen(static_cast<std::size_t>(gwb.GetWidth()) * gwb.GetHeight(), 0);
+        std::vector<MapPoint> centers = warehousePositions();
+        for(const nobMilitary* mb : aii.GetMilitaryBuildings())
+            centers.push_back(mb->GetPos());
+        for(MapPoint center : centers)
+        {
+            for(MapPoint pt : collectPoints(center, kSearchRadius + 8))
+            {
+                char& alreadySeen = seen[gwb.GetIdx(pt)];
+                if(alreadySeen)
+                    continue;
+                alreadySeen = 1;
+                if(!aii.IsOwnTerritory(pt) || !canUseBq(aii.GetBuildingQuality(pt), BuildingQuality::Mine))
+                    continue;
+                for(const AIResource r : {AIResource::Coal, AIResource::Ironore, AIResource::Gold, AIResource::Granite})
+                    if(aii.GetResourceRating(pt, r) > 0)
+                        ++mineableSpots_[r];
+            }
+        }
+    }
+    return mineableSpots_[res];
+}
+
 int AdvancedAIPlayer::wantedCount(BuildingType bt) const
 {
     const int mil = numMilitary();
@@ -700,30 +731,6 @@ int AdvancedAIPlayer::wantedCount(BuildingType bt) const
         for(const nobUsual* b : aii.GetBuildings(prodBt))
             pct += b->GetProductivity();
         return pct;
-    };
-    auto mineableSpots = [&](AIResource res) {
-        std::vector<bool> seen(gwb.GetWidth() * gwb.GetHeight());
-        std::vector<MapPoint> centers = warehousePositions();
-        for(const nobMilitary* mb : aii.GetMilitaryBuildings())
-            centers.push_back(mb->GetPos());
-        int n = 0;
-        for(MapPoint center : centers)
-        {
-            for(MapPoint pt : collectPoints(center, kSearchRadius + 8))
-            {
-                if(seen[gwb.GetIdx(pt)])
-                    continue;
-                seen[gwb.GetIdx(pt)] = true;
-                if(!aii.IsOwnTerritory(pt))
-                    continue;
-                if(!canUseBq(aii.GetBuildingQuality(pt), BuildingQuality::Mine))
-                    continue;
-                if(aii.GetResourceRating(pt, res) <= 0)
-                    continue;
-                ++n;
-            }
-        }
-        return n;
     };
     auto plannedBreweries = [&]() {
         if(total(BuildingType::Armory) == 0)
@@ -822,13 +829,22 @@ int AdvancedAIPlayer::wantedCount(BuildingType bt) const
                 // Schmelze, Schmiede und Münzprägerei brauchen je eine Kohle: Für jedes
                 // Eisenbergwerk sind also zwei Kohlebergwerke nötig, je Goldbergwerk eins.
                 // mineableSpots zählt nur freie Plätze, die bestehenden kommen dazu.
+                // Liegt genug Kohle auf Lager, zählt nur noch das Erz.
+                constexpr int kEnoughCoal = 40;
+                const bool enoughCoal = stock(GoodType::Coal) >= kEnoughCoal;
                 const int ironWanted = 1 + mil / 6;
                 if(bt == BuildingType::CoalMine)
+                {
+                    if(enoughCoal)
+                        return total(bt);
                     return std::min(2 * ironWanted + total(BuildingType::GoldMine),
                                     total(bt) + mineableSpots(AIResource::Coal));
+                }
                 if(bt == BuildingType::IronMine)
-                    return std::min({ironWanted, (total(BuildingType::CoalMine) + 1) / 2,
-                                     total(bt) + mineableSpots(AIResource::Ironore)});
+                {
+                    const int coalLimited = enoughCoal ? ironWanted : std::max(1, (total(BuildingType::CoalMine) + 1) / 2);
+                    return std::min({ironWanted, coalLimited, total(bt) + mineableSpots(AIResource::Ironore)});
+                }
                 return std::min(1 + mil / 15, total(bt) + mineableSpots(AIResource::Gold));
             }
             if(bt == BuildingType::CoalMine)
@@ -868,8 +884,23 @@ int AdvancedAIPlayer::wantedCount(BuildingType bt) const
             return std::min(ironLimited, queueLimited);
         }
         case BuildingType::Armory: // Waffenschmiede
-            return total(BuildingType::Ironsmelter) > 0 ? std::max(1, total(BuildingType::Ironsmelter) / 2) : 0;
-        case BuildingType::Mint: return total(BuildingType::GoldMine) > 0 ? 1 : 0;
+        {
+            const int smelters = total(BuildingType::Ironsmelter);
+            if(smelters == 0)
+                return 0;
+            const int wanted = std::max(1, smelters / 2);
+            // Bleibt Eisen liegen, schmieden zu wenige daran.
+            constexpr int kUnusedIron = 20;
+            if(AIParams::get().miningPlan != 0 && stock(GoodType::Iron) >= kUnusedIron && countSites(bt) == 0)
+                return std::max(wanted, std::min(smelters, countBuildings(bt) + 1));
+            return wanted;
+        }
+        case BuildingType::Mint:
+        {
+            const int goldMines = total(BuildingType::GoldMine);
+            // Eine Münzprägerei verarbeitet das Gold von etwa zwei Bergwerken.
+            return AIParams::get().miningPlan != 0 ? (goldMines + 1) / 2 : std::min(1, goldMines);
+        }
         // Eselzucht: Esel beschleunigen den Warentransport auf stark genutzten
         // Wegen (EselstraÃŸen). In der Regel genÃ¼gt EINE; bei groÃŸem Reich (viel
         // FlÃ¤che ~ viele MilitÃ¤rgebÃ¤ude) sind ZWEI ok. Erst wenn die Nahrungskette
@@ -1000,42 +1031,53 @@ bool AdvancedAIPlayer::placeNear(BuildingType bt, const std::vector<MapPoint>& c
     // sortieren und der Reihe nach versuchen, bis die StraÃŸenanbindung klappt.
     // (Der beste Platz ist oft nicht anbindbar -> sonst scheitert die Platzierung.)
     std::vector<std::pair<int, MapPoint>> cands;
-    const bool dedupeCandidates = bt == BuildingType::Storehouse;
-    const MapExtent mapSize = gwb.GetSize();
-    std::vector<char> seen;
-    if(dedupeCandidates)
-        seen.assign(static_cast<std::size_t>(mapSize.x) * mapSize.y, 0);
-    auto toIdx = [&](MapPoint p) { return static_cast<std::size_t>(p.x) + static_cast<std::size_t>(p.y) * mapSize.x; };
+    // Die Suchgebiete überlappen stark. Jeden Platz nur einmal bewerten, und zwar vom
+    // nächsten Zentrum aus (das ergibt immer die beste Wertung).
+    struct Spot
+    {
+        MapPoint pt, center;
+        unsigned dist;
+    };
+    std::vector<Spot> spots;
+    std::vector<int> spotIdx(static_cast<std::size_t>(gwb.GetWidth()) * gwb.GetHeight(), -1);
     for(MapPoint center : centers)
     {
         for(MapPoint pt : collectPoints(center, radius))
         {
-            if(dedupeCandidates)
-            {
-                const std::size_t idx = toIdx(pt);
-                if(seen[idx])
-                    continue;
-                seen[idx] = 1;
-            }
             if(!aii.IsOwnTerritory(pt))
                 continue;
-            if(!canUseBq(aii.GetBuildingQuality(pt), ci.size))
-                continue;
-            if(isNearPendingSite(pt) || !placementAllowed(bt, pt))
-                continue; // typ-spezifischer Freiraum/Abstand (z.B. Bauernhof)
-            if(minDistToWarehouse > 0)
+            const unsigned dist = gwb.CalcDistance(pt, center);
+            int& idx = spotIdx[gwb.GetIdx(pt)];
+            if(idx < 0)
             {
-                unsigned dWh = UINT_MAX;
-                for(const nobBaseWarehouse* wh : aii.GetStorehouses())
-                    dWh = std::min(dWh, gwb.CalcDistance(pt, wh->GetPos()));
-                if(dWh < minDistToWarehouse)
-                    continue; // zu nah am bestehenden Netz -> kein neuer Knoten
+                idx = static_cast<int>(spots.size());
+                spots.push_back({pt, center, dist});
+            } else if(dist < spots[idx].dist)
+            {
+                spots[idx].center = center;
+                spots[idx].dist = dist;
             }
-            const int score = scorePlacement(bt, pt, center);
-            if(score == INT_MIN)
-                continue; // Ressource fehlt (nur Minen)
-            cands.emplace_back(score, pt);
         }
+    }
+    for(const Spot& spot : spots)
+    {
+        const MapPoint pt = spot.pt;
+        if(!canUseBq(aii.GetBuildingQuality(pt), ci.size))
+            continue;
+        if(isNearPendingSite(pt) || !placementAllowed(bt, pt))
+            continue; // typ-spezifischer Freiraum/Abstand (z.B. Bauernhof)
+        if(minDistToWarehouse > 0)
+        {
+            unsigned dWh = UINT_MAX;
+            for(const nobBaseWarehouse* wh : aii.GetStorehouses())
+                dWh = std::min(dWh, gwb.CalcDistance(pt, wh->GetPos()));
+            if(dWh < minDistToWarehouse)
+                continue; // zu nah am bestehenden Netz -> kein neuer Knoten
+        }
+        const int score = scorePlacement(bt, pt, spot.center);
+        if(score == INT_MIN)
+            continue; // Ressource fehlt (nur Minen)
+        cands.emplace_back(score, pt);
     }
     if(std::getenv("RTTR_AI_DEBUG"))
     {
@@ -2141,11 +2183,18 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
         // Kandidaten sammeln, nach Score sortieren, der Reihe nach versuchen, bis
         // die Anbindung klappt (analog placeNear).
         std::vector<std::pair<int, MapPoint>> cands;
+        // Die Suchgebiete überlappen: Jeden Platz nur einmal eintragen, sonst gehen alle
+        // Versuche unten für dieselben, womöglich nicht anbindbaren Plätze drauf.
+        std::vector<char> seen(frontierDistances.size(), 0);
         for(MapPoint center : milPos)
         {
             for(MapPoint pt : collectPoints(center, kSearchRadius))
             {
-                if(!aii.IsOwnTerritory(pt))
+                char& alreadySeen = seen[gwb.GetIdx(pt)];
+                if(alreadySeen)
+                    continue;
+                alreadySeen = 1;
+                if(!aii.IsOwnTerritory(pt) || isKnownUnreachable(pt))
                     continue;
                 if(!canUseBq(aii.GetBuildingQuality(pt), ci.size))
                     continue;
@@ -2185,6 +2234,7 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
                 placed = true;
                 break;
             }
+            unreachableSites_[gwb.GetIdx(c.second)] = currentGF_;
             if(++tries >= 15)
                 break;
         }
@@ -2778,6 +2828,13 @@ int AdvancedAIPlayer::countPendingSites(BuildingType bt) const
 {
     return static_cast<int>(std::count_if(pendingSites_.begin(), pendingSites_.end(),
                                           [bt](const PendingSite& site) { return site.type == bt; }));
+}
+
+bool AdvancedAIPlayer::isKnownUnreachable(MapPoint pt) const
+{
+    constexpr unsigned kRetryAfter = 6000; // bis dahin kann das Wegenetz näher gerückt sein
+    const auto it = unreachableSites_.find(gwb.GetIdx(pt));
+    return it != unreachableSites_.end() && currentGF_ - it->second < kRetryAfter;
 }
 
 bool AdvancedAIPlayer::isNearPendingSite(MapPoint pt) const

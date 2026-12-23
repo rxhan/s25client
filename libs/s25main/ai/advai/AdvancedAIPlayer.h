@@ -14,6 +14,7 @@
 #include "OpeningPlan.h"
 #include "ai/AIEventManager.h"
 #include "ai/AIPlayer.h"
+#include "ai/AIResource.h"
 #include "helpers/EnumArray.h"
 #include "notifications/Subscription.h"
 #include "gameTypes/AIInfo.h"
@@ -23,7 +24,9 @@
 #include "gameTypes/GoodTypes.h"
 #include "gameTypes/JobTypes.h"
 #include "gameTypes/MapCoordinates.h"
+#include <limits>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 class GameWorldBase;
@@ -122,6 +125,8 @@ private:
     /// Erz, das ein Bergwerk dieses Typs an pt noch fördern kann. Was benachbarte
     /// Bergwerke gleichen Typs mit abbauen, zählt nur anteilig.
     int minableOre(BuildingType bt, MapPoint pt) const;
+    /// Freie eigene Bergbauplätze, unter denen dieses Erz liegt
+    int mineableSpots(AIResource res) const;
     unsigned estimateWarehouseRoadDistance(MapPoint bldPos) const;
     int countNearbyBuildings(MapPoint pt, unsigned radius) const;
     int countNearbyOwnTerritory(MapPoint pt, unsigned radius) const;
@@ -190,6 +195,8 @@ private:
     int countPendingSites(BuildingType bt) const;
     bool isNearPendingSite(MapPoint pt) const;
     void forgetExecutedSites();
+    /// Ließ sich dieser Platz für ein Militärgebäude vor Kurzem nicht anbinden?
+    bool isKnownUnreachable(MapPoint pt) const;
     int numMilitary() const;
     int numEconomy() const; ///< fertige Wirtschaftsgebäude (ohne Lager und Militär)
     int stock(GoodType g) const;
@@ -229,6 +236,9 @@ private:
         unsigned orderedGF;
     };
     std::vector<PendingSite> pendingSites_;
+    mutable unsigned mineableSpotsGF_ = std::numeric_limits<unsigned>::max(); ///< Stand von mineableSpots_
+    mutable helpers::EnumArray<int, AIResource> mineableSpots_{};
+    std::unordered_map<unsigned, unsigned> unreachableSites_; ///< Kartenpunkt -> GF des letzten Fehlversuchs
     OpeningPlan openingPlan_;
     helpers::EnumArray<int, BuildingType> openingFails_{}; ///< vergebliche Platzsuchen je Gebäudetyp
     bool openingPlaced_ = false; ///< alle Gebäude des Eröffnungsplans gesetzt (oder nicht setzbar)
