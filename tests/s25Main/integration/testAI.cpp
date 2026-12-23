@@ -704,30 +704,37 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIPromotesSoldiersInOneBuilding, LargeWorldWithG
     }));
 }
 
-// Many buildings with a single soldier each leave nobody who could be promoted or defend them
-BOOST_FIXTURE_TEST_CASE(AdvancedAIStopsSpreadingItsSoldiers, LargeWorldWithGCExecution)
+// 24 military buildings waiting for soldiers which are far away from any enemy
+struct ManyMilitaryBuildingsFixture : LargeWorldWithGCExecution
 {
-    constexpr unsigned numBuildings = 24;
-    GamePlayer& player = world.GetPlayer(curPlayer);
-    auto* hq = world.GetSpecObj<nobBaseWarehouse>(hqPos);
-    BOOST_TEST_REQUIRE(hq);
-    GoodsAndPeopleCounts goods;
-    goods.goods[GoodType::Boards] = 200;
-    goods.goods[GoodType::Stones] = 200;
-    goods.people[Job::Helper] = 50;
-    goods.people[Job::Private] = numBuildings + 4;
-    hq->AddToInventory(goods, true);
-    for(unsigned i = 0; i < numBuildings; i++)
-    {
-        const MapPoint pos = world.MakeMapPoint(hqPos + Position(24 + (i % 4) * 4, (i / 4) * 4 - 10));
-        BOOST_TEST_REQUIRE(
-          BuildingFactory::CreateBuilding(world, BuildingType::Barracks, pos, curPlayer, Nation::Romans));
-    }
+    static constexpr unsigned numBuildings = 24;
+    std::unique_ptr<AIPlayer> ai;
 
-    const BuildingRegister& blds = player.GetBuildingRegister();
-    auto ai = AIFactory::Create(AI::Info(AI::Type::Advanced, AI::Level::Hard), curPlayer, world);
-    const auto addsMilitary = [&]() {
-        for(unsigned gf = 0; gf < 3000; ++gf)
+    ManyMilitaryBuildingsFixture()
+    {
+        GoodsAndPeopleCounts goods;
+        goods.goods[GoodType::Boards] = 200;
+        goods.goods[GoodType::Stones] = 200;
+        goods.people[Job::Helper] = 50;
+        world.GetSpecObj<nobBaseWarehouse>(hqPos)->AddToInventory(goods, true);
+        for(unsigned i = 0; i < numBuildings; i++)
+        {
+            const MapPoint pos = world.MakeMapPoint(hqPos + Position(24 + (i % 4) * 4, (i / 4) * 4 - 10));
+            BOOST_TEST_REQUIRE(
+              BuildingFactory::CreateBuilding(world, BuildingType::Barracks, pos, curPlayer, Nation::Romans));
+        }
+        ai = AIFactory::Create(AI::Info(AI::Type::Advanced, AI::Level::Hard), curPlayer, world);
+    }
+    void addSoldiers(Job job, unsigned count)
+    {
+        GoodsAndPeopleCounts soldiers;
+        soldiers.people[job] = count;
+        world.GetSpecObj<nobBaseWarehouse>(hqPos)->AddToInventory(soldiers, true);
+    }
+    bool addsMilitary(unsigned numGFs)
+    {
+        const BuildingRegister& blds = world.GetPlayer(curPlayer).GetBuildingRegister();
+        for(unsigned gf = 0; gf < numGFs; ++gf)
         {
             em.ExecuteNextGF();
             ai->RunGF(em.GetCurrentGF(), true);
@@ -739,13 +746,26 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIStopsSpreadingItsSoldiers, LargeWorldWithGCExe
                 return true;
         }
         return false;
-    };
+    }
+};
+
+// Many buildings with a single soldier each leave nobody who could be promoted or defend them
+BOOST_FIXTURE_TEST_CASE(AdvancedAIStopsSpreadingItsSoldiers, ManyMilitaryBuildingsFixture)
+{
     // There would be a soldier for each new building but no second one for any of them
-    BOOST_TEST(!addsMilitary());
-    GoodsAndPeopleCounts reinforcements;
-    reinforcements.people[Job::Private] = 20;
-    hq->AddToInventory(reinforcements, true);
-    BOOST_TEST(addsMilitary());
+    addSoldiers(Job::Private, numBuildings + 4);
+    BOOST_TEST(!addsMilitary(8000));
+    addSoldiers(Job::Private, 20);
+    BOOST_TEST(addsMilitary(3000));
+}
+
+// If no enemy is in range even the strongest army needs new buildings first
+BOOST_FIXTURE_TEST_CASE(AdvancedAIAdvancesWithIdleArmy, ManyMilitaryBuildingsFixture)
+{
+    addSoldiers(Job::Private, numBuildings - 8);
+    addSoldiers(Job::General, 12);
+    BOOST_TEST(!addsMilitary(5000));
+    BOOST_TEST(addsMilitary(3000));
 }
 
 // New soldiers always go to the front first, so nobody would be left to be promoted
