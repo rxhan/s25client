@@ -87,6 +87,8 @@ struct AIParams
     int goldSpread = 1;          // ohne Kaserne: Münzen an alle Militärgebäude statt nur an ein Beförderungs-Gebäude
     int promotionHub = 1;        // Kaserne: Münzen dort bündeln, wo jede bis zu vier Soldaten befördert
     int hubMinPrivates = 10;     // so viele Gefreite braucht es, damit sich eine Kaserne lohnt
+    int privatesPerGoldMine = 40; // je so viele unbeförderte Soldaten ein Goldbergwerk mehr, 0 = aus
+    int goldLandWeight = 3;      // Zuschlag je Goldfeld beim Expandieren, solange ein Goldbergwerk fehlt
     int inlandReserve = 0;       // Besatzung im Hinterland ohne Kaserne (0 = je ein Soldat), -1 = Regler mil4
     int duelStrength = 1;        // Kampfstärke nach Zweikampf-Chancen statt nach Trefferpunkten
     int wellPlan = 1;            // ein Brunnen je Bäckerei, Brauerei und Eselzucht statt einer für zwei
@@ -203,6 +205,8 @@ private:
         getI("mineBalance", p.mineBalance);
         getI("promotionHub", p.promotionHub);
         getI("hubMinPrivates", p.hubMinPrivates);
+        getI("privatesPerGoldMine", p.privatesPerGoldMine);
+        getI("goldLandWeight", p.goldLandWeight);
         getI("inlandReserve", p.inlandReserve);
         getI("duelStrength", p.duelStrength);
         getI("graniteMines", p.graniteMines);

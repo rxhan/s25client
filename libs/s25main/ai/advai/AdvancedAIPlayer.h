@@ -107,6 +107,8 @@ private:
     int desiredCount(BuildingType bt) const;
     /// Gewünschte Gebäudezahl ohne Rücksicht auf fehlendes Werkzeug.
     int wantedCount(BuildingType bt) const;
+    /// Zusätzliche Goldbergwerke, wenn viele Soldaten auf ihre Beförderung warten.
+    int goldMinesForPrivates() const;
     /// Prüft die verfügbaren Holz-Ressourcen (Wald/Pflanzfläche) im eigenen
     /// Territorium und leitet daraus die karten-skalierte Holzketten-Größe ab
     /// (woodUnits_). Läuft vor dem ersten Bau (runInit) und vor jeder Ökonomie-

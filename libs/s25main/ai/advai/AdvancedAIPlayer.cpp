@@ -902,6 +902,15 @@ int AdvancedAIPlayer::mineableSpots(AIResource res) const
     return mineableSpots_[res];
 }
 
+int AdvancedAIPlayer::goldMinesForPrivates() const
+{
+    // Viele Gefreite auf Lager (viele Startwaren): Generäle entscheiden die ersten Kämpfe
+    const AIParams& P = AIParams::get();
+    if(P.promotionHub == 0 || P.privatesPerGoldMine <= 0 || ggs.GetMaxMilitaryRank() == 0)
+        return 0;
+    return std::min(2, stock(Job::Private) / P.privatesPerGoldMine);
+}
+
 int AdvancedAIPlayer::wantedCount(BuildingType bt) const
 {
     const int mil = numMilitary();
@@ -1028,7 +1037,8 @@ int AdvancedAIPlayer::wantedCount(BuildingType bt) const
                       enoughCoal ? ironWanted : std::max(1, (total(BuildingType::CoalMine) + 1) / 2);
                     return std::min({ironWanted, coalLimited, total(bt) + mineableSpots(AIResource::Ironore)});
                 }
-                return std::min(1 + mil / 15 + profile_.extraGoldMines, total(bt) + mineableSpots(AIResource::Gold));
+                return std::min(1 + mil / 15 + profile_.extraGoldMines + goldMinesForPrivates(),
+                                total(bt) + mineableSpots(AIResource::Gold));
             }
             if(bt == BuildingType::CoalMine)
                 return std::min(2 + mil / 4 + profile_.extraOreMines, mineableSpots(AIResource::Coal));
@@ -2325,6 +2335,19 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
         return value;
     };
 
+    // Ohne Goldbergwerk keine Generäle: Liegt noch kein Gold im eigenen Land, dorthin ausbreiten.
+    const int goldWeight = goldMinesForPrivates() > 0 && total(BuildingType::GoldMine) == 0
+                               && mineableSpots(AIResource::Gold) == 0 ?
+                             AIParams::get().goldLandWeight :
+                             0;
+    auto goldValue = [&](MapPoint p, unsigned radius) {
+        int fields = 0;
+        for(MapPoint n : collectPoints(p, radius))
+            if(gwb.GetNode(n).owner == 0 && aii.GetResourceRating(n, AIResource::Gold) > 0)
+                ++fields;
+        return fields * goldWeight;
+    };
+
     // RICHTUNGS-BALANCE: Ohne GegenmaÃŸnahme verstÃ¤rkt sich eine zufÃ¤llige
     // Anfangsrichtung (Expansion folgt bestehenden MilitÃ¤rgebÃ¤uden) -> Wachstum
     // nur in EINE Richtung (z.B. links/oben). Wir teilen die Umgebung des HQ in
@@ -2405,7 +2428,8 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
                 // ALLE Richtungen expandieren statt sich in eine zu verbeiÃŸen).
                 const int sectorPenalty = hqPos.isValid() ? sectorMil[sectorOf(pt)] * 15 : 0;
                 const int indirectPenalty = frontDist > 2 ? 18 : 0;
-                const int landValue = scarce ? neutralLandValue(pt, claimR) : 0;
+                const int landValue =
+                  (scarce ? neutralLandValue(pt, claimR) : 0) + (goldWeight > 0 ? goldValue(pt, claimR) : 0);
                 cands.emplace_back(frontier * 8 - dist - sectorPenalty - indirectPenalty + landValue, pt);
             }
         }
