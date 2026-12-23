@@ -2527,6 +2527,31 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
         return fields * goldWeight;
     };
 
+    // Ohne Kohle keine Waffen: Reicht sie im eigenen Land nicht mehr lange, zum nächsten Vorkommen
+    // ausbreiten. Es liegt oft weiter weg, als ein Militärgebäude reicht, deshalb zählt die Entfernung.
+    const int coalWeight =
+      total(BuildingType::CoalMine) > 0
+          && total(BuildingType::CoalMine) + mineableSpots(AIResource::Coal) < AIParams::get().coalSpotsWanted ?
+        AIParams::get().coalLandWeight :
+        0;
+    std::vector<MapPoint> freeCoal;
+    if(coalWeight > 0)
+    {
+        RTTR_FOREACH_PT(MapPoint, gwb.GetSize())
+        {
+            if(gwb.GetNode(pt).owner == 0 && aii.GetBuildingQualityAnyOwner(pt) == BuildingQuality::Mine
+               && aii.GetResourceRating(pt, AIResource::Coal) > 0 && walkDistances_[gwb.GetIdx(pt)] != UINT_MAX)
+                freeCoal.push_back(pt);
+        }
+    }
+    auto coalValue = [&](MapPoint p) {
+        constexpr unsigned kMaxDistance = 30;
+        unsigned distance = kMaxDistance;
+        for(const MapPoint coal : freeCoal)
+            distance = std::min(distance, gwb.CalcDistance(p, coal));
+        return static_cast<int>(kMaxDistance - distance) * coalWeight;
+    };
+
     // RICHTUNGS-BALANCE: Ohne GegenmaÃŸnahme verstÃ¤rkt sich eine zufÃ¤llige
     // Anfangsrichtung (Expansion folgt bestehenden MilitÃ¤rgebÃ¤uden) -> Wachstum
     // nur in EINE Richtung (z.B. links/oben). Wir teilen die Umgebung des HQ in
@@ -2623,10 +2648,10 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
                 // ALLE Richtungen expandieren statt sich in eine zu verbeiÃŸen).
                 const int sectorPenalty = hqPos.isValid() && !onlyRuleSpacing ? sectorMil[sectorOf(pt)] * 15 : 0;
                 const int indirectPenalty = frontDist > 2 && !claimsHarborSpot ? 18 : 0;
-                const int landValue = (scarce ? neutralLandValue(pt, claimR) : 0)
-                                      + (goldWeight > 0 ? goldValue(pt, claimR) : 0)
-                                      + (claimsHarborSpot ? AIParams::get().harborSpotWeight : 0)
-                                      + (inColony ? AIParams::get().colonyWeight : 0);
+                const int landValue =
+                  (scarce ? neutralLandValue(pt, claimR) : 0) + (goldWeight > 0 ? goldValue(pt, claimR) : 0)
+                  + (freeCoal.empty() ? 0 : coalValue(pt)) + (claimsHarborSpot ? AIParams::get().harborSpotWeight : 0)
+                  + (inColony ? AIParams::get().colonyWeight : 0);
                 cands.emplace_back(frontier * 8 - dist - sectorPenalty - indirectPenalty + landValue, pt);
             }
         }

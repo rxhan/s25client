@@ -93,6 +93,8 @@ struct AIParams
     int hubMinPrivates = 10; // so viele Gefreite braucht es, damit sich eine Kaserne lohnt
     int privatesPerGoldMine = 40; // je so viele unbeförderte Soldaten ein Goldbergwerk mehr, 0 = aus
     int goldLandWeight = 3;       // Zuschlag je Goldfeld beim Expandieren, solange ein Goldbergwerk fehlt
+    int coalLandWeight = 0;       // Zuschlag je Feld Nähe zu freier Kohle, 0 = aus (Versuch: 5, Wirkung noch unklar)
+    int coalSpotsWanted = 25;     // ... solange Kohlebergwerke und freie Plätze dafür zusammen weniger sind
     int inlandReserve = 0;        // Besatzung im Hinterland ohne Kaserne (0 = je ein Soldat), -1 = Regler mil4
     int duelStrength = 1;         // Kampfstärke nach Zweikampf-Chancen statt nach Trefferpunkten
     int wellPlan = 1;             // ein Brunnen je Bäckerei, Brauerei und Eselzucht statt einer für zwei
@@ -237,6 +239,8 @@ private:
         getI("hubMinPrivates", p.hubMinPrivates);
         getI("privatesPerGoldMine", p.privatesPerGoldMine);
         getI("goldLandWeight", p.goldLandWeight);
+        getI("coalLandWeight", p.coalLandWeight);
+        getI("coalSpotsWanted", p.coalSpotsWanted);
         getI("inlandReserve", p.inlandReserve);
         getI("duelStrength", p.duelStrength);
         getI("graniteMines", p.graniteMines);
