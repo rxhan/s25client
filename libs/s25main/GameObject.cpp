@@ -36,7 +36,13 @@ GameObject::GameObject(const GameObject& go) : objId(go.objId)
     ++objCounter_;
 }
 
-void GameObject::Destroy() {}
+void GameObject::Destroy()
+{
+    // The object may already be scheduled for destruction in the current GF,
+    // e.g. a geologist sign which disappears in the same GF as a soldier dies on that spot.
+    if(world)
+        GetEvMgr().RemoveFromKillList(*this);
+}
 
 GameObject::~GameObject()
 {

@@ -271,3 +271,8 @@ void EventManager::AddToKillList(std::unique_ptr<GameObject> obj)
 {
     AddToKillList(obj.release());
 }
+
+void EventManager::RemoveFromKillList(const GameObject& obj)
+{
+    killList.remove_if([&obj](const GameObject* other) { return other == &obj; });
+}
