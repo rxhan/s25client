@@ -46,11 +46,13 @@
 #include "addons/const_addons.h"
 
 #include <algorithm>
+#include <array>
 #include <climits>
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
 #include <limits>
+#include <map>
 #include <memory>
 #include <utility>
 
@@ -2827,8 +2829,55 @@ std::vector<MapPoint> AdvancedAIPlayer::warehousePositions() const
 // Sammelt alle Knotenpunkte bis 'radius' um 'center' (BFS Ã¼ber die 6 Hexrichtungen).
 std::vector<MapPoint> AdvancedAIPlayer::collectPoints(MapPoint center, unsigned radius) const
 {
-    // Wird sehr oft mit kleinem Radius aufgerufen: Statt je Aufruf ein Feld in
-    // Kartengröße zu löschen, merkt sich jeder Punkt den letzten Aufruf.
+    const int width = gwb.GetWidth(), height = gwb.GetHeight();
+    const int diameter = 2 * static_cast<int>(radius) + 1;
+    if(diameter > width || diameter > height || height % 2 != 0)
+        return collectPointsWrapped(center, radius); // Umkreis überlappt sich über den Kartenrand
+
+    // Solange sich der Umkreis nicht selbst überlappt, hängen die Punkte und ihre
+    // Reihenfolge nur davon ab, ob die Zeile gerade ist: einmal suchen, dann verschieben.
+    thread_local std::map<unsigned, std::array<std::vector<Position>, 2>> offsetsPerRadius;
+    std::vector<Position>& offsets = offsetsPerRadius[radius][center.y % 2];
+    if(offsets.empty())
+    {
+        for(const MapPoint pt : collectPointsWrapped(center, radius))
+        {
+            Position offset = Position(pt) - Position(center);
+            if(offset.x > static_cast<int>(radius))
+                offset.x -= width;
+            else if(offset.x < -static_cast<int>(radius))
+                offset.x += width;
+            if(offset.y > static_cast<int>(radius))
+                offset.y -= height;
+            else if(offset.y < -static_cast<int>(radius))
+                offset.y += height;
+            offsets.push_back(offset);
+        }
+    }
+
+    std::vector<MapPoint> result;
+    result.reserve(offsets.size());
+    for(const Position& offset : offsets)
+    {
+        int x = center.x + offset.x;
+        int y = center.y + offset.y;
+        if(x < 0)
+            x += width;
+        else if(x >= width)
+            x -= width;
+        if(y < 0)
+            y += height;
+        else if(y >= height)
+            y -= height;
+        result.emplace_back(static_cast<MapCoord>(x), static_cast<MapCoord>(y));
+    }
+    return result;
+}
+
+std::vector<MapPoint> AdvancedAIPlayer::collectPointsWrapped(MapPoint center, unsigned radius) const
+{
+    // Statt je Aufruf ein Feld in Kartengröße zu löschen, merkt sich jeder Punkt
+    // den letzten Aufruf.
     thread_local std::vector<unsigned> lastVisit;
     thread_local unsigned visit = 0;
     const std::size_t numNodes = static_cast<std::size_t>(gwb.GetWidth()) * gwb.GetHeight();

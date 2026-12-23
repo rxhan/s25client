@@ -200,6 +200,8 @@ private:
     bool anyMine() const;
     std::vector<MapPoint> warehousePositions() const;
     std::vector<MapPoint> collectPoints(MapPoint center, unsigned radius) const;
+    /// Wie collectPoints, sucht aber jedes Mal neu und kommt mit beliebig kleinen Karten zurecht
+    std::vector<MapPoint> collectPointsWrapped(MapPoint center, unsigned radius) const;
 
     // ---- Reaktive Schicht: Ereignis-Queue + Notification-Abos ----
     AIEventManager eventManager_;
