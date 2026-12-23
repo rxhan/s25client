@@ -28,6 +28,8 @@
 #include "gameTypes/GameTypesOutput.h"
 #include "gameTypes/GoodsAndPeopleArray.h"
 #include "gameTypes/Inventory.h"
+#include "gameTypes/SettingsTypes.h"
+#include "gameTypes/VisualSettings.h"
 #include "gameData/BuildingConsts.h"
 #include "gameData/BuildingProperties.h"
 #include "gameData/MilitaryConsts.h"
@@ -473,6 +475,43 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIPausesArmoryForFirstMiners, BiggerWorldWithGCE
     miners.people[Job::Miner] = 10;
     hq->AddToInventory(miners, true);
     BOOST_TEST(runUntilDisabledIs(false));
+}
+
+// Iron ore is useless without coal, so the food goes to the coal mines if ore is piling up
+BOOST_FIXTURE_TEST_CASE(AdvancedAIFeedsCoalMinesIfOreIsLeft, BiggerWorldWithGCExecution)
+{
+    auto* hq = world.GetSpecObj<nobBaseWarehouse>(hqPos);
+    BOOST_TEST_REQUIRE(hq);
+    const GamePlayer& player = world.GetPlayer(curPlayer);
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    const auto getFoodShare = [&](const BuildingType mine) {
+        for(unsigned gf = 0; gf < 2000; gf++)
+        {
+            em.ExecuteNextGF();
+            ai.RunGF(em.GetCurrentGF(), true);
+            for(gc::GameCommandPtr& gc : ai.FetchGameCommands())
+                gc->Execute(world, curPlayer);
+        }
+        VisualSettings settings;
+        player.FillVisualSettings(settings);
+        for(unsigned i = 0; i < distributionMap.size(); i++)
+        {
+            if(std::get<0>(distributionMap[i]) == GoodType::Fish && std::get<1>(distributionMap[i]) == mine)
+                return static_cast<unsigned>(settings.distribution[i]);
+        }
+        return 0u;
+    };
+    BuildingFactory::CreateBuilding(world, BuildingType::CoalMine, world.MakeMapPoint(hqPos + Position(4, 0)),
+                                    curPlayer, Nation::Romans);
+    BuildingFactory::CreateBuilding(world, BuildingType::IronMine, world.MakeMapPoint(hqPos - Position(4, 0)),
+                                    curPlayer, Nation::Romans);
+    BOOST_TEST(getFoodShare(BuildingType::IronMine) == 10u);
+
+    GoodsAndPeopleCounts goods;
+    goods.goods[GoodType::IronOre] = 20;
+    hq->AddToInventory(goods, true);
+    BOOST_TEST(getFoodShare(BuildingType::IronMine) == 1u);
+    BOOST_TEST(getFoodShare(BuildingType::CoalMine) == 10u);
 }
 
 // Military buildings without soldiers don't gain any land

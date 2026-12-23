@@ -103,7 +103,10 @@ struct AIParams
     int ordersPerMetalworks = 3;  // so viele offene Werkzeugbestellungen je Schlosserei (nur mit Addon)
     int minersBeforeWeapons = 5;  // bis zu so vielen Bergleuten geht das Eisen zuerst in Spitzhacken, 0 = aus
     int mintBeforeWeapons = 1;    // Tiegel für eine unbesetzte Münzprägerei vor den Waffen
-    int maxMetalworks = 1;        // so viele Schlossereien, solange Spitzhacken fehlen
+    int foodPlan = 1;             // Nahrung an die Bergwerke verteilen, deren Erz gerade fehlt
+    int minMineProductivity = 60; // darunter fehlt Nahrung: erst Werkzeug für Nahrung, dann Spitzhacken, 0 = aus
+    int toolIronShare = 10;       // Anteil der Schlossereien am Eisen (Schmieden: 8), 0 = Voreinstellung des Spiels
+    int maxMetalworks = 2;        // so viele Schlossereien, solange mehrere Werkzeuge fehlen
     int quarriesBeforeMines = 4;  // ab so vielen Steinbrüchen gehen Spitzhacken zuerst an Bergleute, 0 = aus
     int armoryIronPlan = 1;       // Schmieden nach dem Eisen, das sie wirklich brauchen (halbe Kosten per Addon)
     int graniteMines = 1;         // Granitbergwerke, wenn die Steinbrüche nicht mehr reichen
@@ -235,6 +238,9 @@ private:
         getI("ordersPerMetalworks", p.ordersPerMetalworks);
         getI("minersBeforeWeapons", p.minersBeforeWeapons);
         getI("mintBeforeWeapons", p.mintBeforeWeapons);
+        getI("foodPlan", p.foodPlan);
+        getI("minMineProductivity", p.minMineProductivity);
+        getI("toolIronShare", p.toolIronShare);
         getI("maxMetalworks", p.maxMetalworks);
         getI("armoryIronPlan", p.armoryIronPlan);
         getI("quarriesBeforeMines", p.quarriesBeforeMines);

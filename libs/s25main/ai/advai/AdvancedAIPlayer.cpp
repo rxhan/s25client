@@ -1101,7 +1101,7 @@ int AdvancedAIPlayer::wantedCount(BuildingType bt) const
             const int ironLimited = smelters > 0 ? std::max(1, (smelters + 1) / 2) : 1;
             int queueLimited = pressure >= 8 ? 1 + (pressure - 8) / 8 : 1;
             if(AIParams::get().toolPlan != 0)
-                queueLimited = calculateToolDemand()[Tool::PickAxe] > 0 ? AIParams::get().maxMetalworks : 1;
+                queueLimited = pressure >= 4 ? AIParams::get().maxMetalworks : 1;
             return std::min(ironLimited, queueLimited);
         }
         case BuildingType::Armory: // Waffenschmiede
@@ -2874,9 +2874,9 @@ void AdvancedAIPlayer::foundColonyAt(MapPoint pos)
 void AdvancedAIPlayer::adjustSettings()
 {
     adjustMilitarySettings();
-    // Hinweis: Warenverteilung NICHT Ã¼berschreiben â€“ die Engine-Defaults geben der
-    // MÃ¼nzprÃ¤gerei bereits die hÃ¶chste Kohle-PrioritÃ¤t (Coal->Mint=10 vs Armory=8,
-    // Ironsmelter=7). Ein eigenes ChangeDistribution verschlechterte alles.
+    // Warenverteilung nur bei Nahrung und Eisen ändern. Bei Kohle passt die Voreinstellung:
+    // Die Münzprägerei hat dort schon den höchsten Anteil.
+    adjustDistribution();
 
     // --- Werkzeugproduktion: BEDARFSGERECHT (nicht mehr fix) ---
     adjustToolProduction();
@@ -2959,6 +2959,66 @@ void AdvancedAIPlayer::manageRecruitWarehouse()
     }
 }
 
+bool AdvancedAIPlayer::minersStarving() const
+{
+    const int minProductivity = AIParams::get().minMineProductivity;
+    int mines = 0, productivity = 0;
+    for(const BuildingType bt : {BuildingType::CoalMine, BuildingType::IronMine, BuildingType::GoldMine})
+    {
+        for(const nobUsual* mine : aii.GetBuildings(bt))
+        {
+            if(!mine->HasWorker())
+                continue;
+            ++mines;
+            productivity += mine->GetProductivity();
+        }
+    }
+    constexpr int kMinMines = 5; // vorher schwankt der Wert zu stark
+    if(mines < kMinMines || productivity >= mines * minProductivity)
+        return false;
+    // Neue Bergwerke arbeiten anfangs nur wenig, ohne dass Nahrung fehlt
+    const int foodStock = stock(GoodType::Fish) + stock(GoodType::Meat) + stock(GoodType::Bread);
+    return foodStock < 4 * mines;
+}
+
+void AdvancedAIPlayer::adjustDistribution()
+{
+    const AIParams& P = AIParams::get();
+    if(P.foodPlan == 0 && P.toolIronShare <= 0)
+        return;
+    // Voreingestellt bekommt Gold die meiste Nahrung und Kohle die wenigste. Schmelze, Schmiede und
+    // Prägerei brauchen aber je eine Kohle, sonst bleiben Eisenerz und Gold liegen.
+    constexpr int kMaxShare = 10;
+    constexpr int kUnusedOre = 8;
+    const int coalMines = std::max(1, countBuildings(BuildingType::CoalMine));
+    const auto share = [&](const BuildingType mine, const GoodType ore) {
+        if(stock(ore) >= kUnusedOre && stock(ore) > stock(GoodType::Coal))
+            return 1;
+        return std::clamp(countBuildings(mine) * kMaxShare / coalMines, 1, kMaxShare);
+    };
+    Distributions distribution;
+    bool changed = false;
+    for(unsigned i = 0; i < distribution.size(); ++i)
+    {
+        const auto& [good, building, standard] = distributionMap[i];
+        int value = standard;
+        if(good == GoodType::Fish && P.foodPlan != 0)
+        {
+            if(building == BuildingType::CoalMine)
+                value = kMaxShare;
+            else if(building == BuildingType::IronMine)
+                value = share(building, GoodType::IronOre);
+            else if(building == BuildingType::GoldMine)
+                value = share(building, GoodType::Gold);
+        } else if(good == GoodType::Iron && building == BuildingType::Metalworks && P.toolIronShare > 0)
+            value = std::min(P.toolIronShare, kMaxShare); // sonst kommen Sensen, Bögen und Angeln zu spät
+        distribution[i] = static_cast<uint8_t>(value);
+        changed |= !distribution_ || (*distribution_)[i] != distribution[i];
+    }
+    if(changed && aii.ChangeDistribution(distribution))
+        distribution_ = distribution;
+}
+
 bool AdvancedAIPlayer::mintNeedsCrucible() const
 {
     if(AIParams::get().mintBeforeWeapons == 0 || total(BuildingType::GoldMine) == 0
@@ -2980,6 +3040,14 @@ void AdvancedAIPlayer::limitToolDemand(helpers::EnumArray<int, Tool>& demand) co
     // Liegen Bretter auf Lager, hat die Holzkette Zeit
     if(uncommittedMaterial().boards >= AIParams::get().surplusBoards)
         std::rotate(urgency.begin(), urgency.begin() + 2, urgency.end());
+    // Hungern die Bergleute, bringen Bauern, Jäger und Fischer mehr als weitere Bergwerke
+    if(minersStarving())
+    {
+        std::stable_partition(urgency.begin(), urgency.end(), [](const Tool t) {
+            return t == Tool::Scythe || t == Tool::Bow || t == Tool::RodAndLine || t == Tool::Rollingpin;
+        });
+        demand[Tool::PickAxe] = 0;
+    }
     // Bleibt Erz liegen, bringt eine weitere Schmelze sofort mehr Eisen
     constexpr int kUnusedOre = 6;
     if(mintNeedsCrucible() || (stock(GoodType::IronOre) >= kUnusedOre && stock(GoodType::Coal) >= kUnusedOre))
