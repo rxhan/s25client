@@ -2,6 +2,8 @@
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "FindWhConditions.h"
+#include "GamePlayer.h"
 #include "PointOutput.h"
 #include "RttrForeachPt.h"
 #include "addons/const_addons.h"
@@ -406,6 +408,48 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsOnlyMilitaryItCanOccupy, LargeWorldWithG
     }
     BOOST_TEST(maxMilitary >= numSoldiers);
     BOOST_TEST(maxMilitary <= numSoldiers + 2u);
+}
+
+// Without ore there are no new soldiers, so the existing ones have to move on to claim more land
+BOOST_FIXTURE_TEST_CASE(AdvancedAIMovesSoldiersToTheBorder, LargeWorldWithGCExecution)
+{
+    constexpr unsigned numSoldiers = 8;
+    auto* hq = world.GetSpecObj<nobBaseWarehouse>(hqPos);
+    BOOST_TEST_REQUIRE(hq);
+    GoodsAndPeopleCounts goods;
+    goods.goods[GoodType::Boards] = 400;
+    goods.goods[GoodType::Stones] = 400;
+    goods.goods[GoodType::Hammer] = 10;
+    goods.people[Job::Helper] = 100;
+    goods.people[Job::Builder] = 15;
+    goods.people[Job::Planer] = 15;
+    goods.people[Job::Private] = numSoldiers;
+    hq->AddToInventory(goods, true);
+
+    const BuildingRegister& blds = world.GetPlayer(curPlayer).GetBuildingRegister();
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    std::set<unsigned> occupied;
+    for(unsigned gf = 0; gf < 40000; gf++)
+    {
+        em.ExecuteNextGF();
+        ai.RunGF(em.GetCurrentGF(), true);
+        for(gc::GameCommandPtr& gc : ai.FetchGameCommands())
+            gc->Execute(world, curPlayer);
+        for(const nobMilitary* bld : blds.GetMilitaryBuildings())
+        {
+            if(!bld->IsNewBuilt())
+                occupied.insert(world.GetIdx(bld->GetPos()));
+        }
+    }
+    BOOST_TEST(occupied.size() > numSoldiers);
+    // Every remaining building must still be connected to the HQ
+    for(const BuildingType type : helpers::enumRange<BuildingType>())
+    {
+        if(BuildingProperties::IsMilitary(type) || BuildingProperties::IsWareHouse(type))
+            continue;
+        for(const nobUsual* bld : blds.GetBuildings(type))
+            BOOST_TEST(world.GetPlayer(curPlayer).FindWarehouse(*bld, FW::NoCondition(), false, false) != nullptr);
+    }
 }
 
 // Without spare miners unused coal is worthless if the iron ore is missing

@@ -97,8 +97,10 @@ struct AIParams
     int duelStrength = 1;         // Kampfstärke nach Zweikampf-Chancen statt nach Trefferpunkten
     int wellPlan = 1;             // ein Brunnen je Bäckerei, Brauerei und Eselzucht statt einer für zwei
     int mineBalance = 1;          // Bergleute zwischen Kohle und Eisen umverteilen, wenn eines davon liegen bleibt
-    int graniteMines = 1;        // Granitbergwerke, wenn die Steinbrüche nicht mehr reichen
-    int attackStrengthPct = 130; // so stark müssen die Angreifer im Vergleich zu den Verteidigern sein
+    int relocateSoldiers = 1;     // ohne Waffen Soldaten aus dem Hinterland an die Grenze umziehen lassen
+    int oreLandWeight = 8;        // Zuschlag je Feld mit Kohle oder Eisen, solange dafür Bergwerke fehlen
+    int graniteMines = 1;         // Granitbergwerke, wenn die Steinbrüche nicht mehr reichen
+    int attackStrengthPct = 130;  // so stark müssen die Angreifer im Vergleich zu den Verteidigern sein
 
     // Militär-Schieberegler (8 Werte). Maxima lt. MILITARY_SETTINGS_SCALE:
     // {10,5,5,5,8,8,8,8}. Alle 8 optimiert; [4]=Inland klein (Auslagerung an Front),
@@ -213,6 +215,8 @@ private:
         getI("goldSpread", p.goldSpread);
         getI("wellPlan", p.wellPlan);
         getI("mineBalance", p.mineBalance);
+        getI("relocateSoldiers", p.relocateSoldiers);
+        getI("oreLandWeight", p.oreLandWeight);
         getI("promotionHub", p.promotionHub);
         getI("hubMinPrivates", p.hubMinPrivates);
         getI("privatesPerGoldMine", p.privatesPerGoldMine);

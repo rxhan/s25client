@@ -174,7 +174,6 @@ void applyProfileOverrides(TacticProfile& p, const std::map<std::string, int>& o
     apply("attackIntervalPct", p.attackIntervalPct);
     apply("attackMinSoldiersPct", p.attackMinSoldiersPct);
     apply("attackFractionPct", p.attackFractionPct);
-    apply("attackTargets", p.attackTargets);
     apply("expandPerTickBonus", p.expandPerTickBonus);
     apply("bigMilitaryEarlier", p.bigMilitaryEarlier);
     apply("extraOreMines", p.extraOreMines);

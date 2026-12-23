@@ -26,13 +26,15 @@
 #include "gameTypes/JobTypes.h"
 #include "gameTypes/MapCoordinates.h"
 #include <limits>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <vector>
 
 class GameWorldBase;
-class nobBaseMilitary;
+class nobMilitary;
 class noFlag;
+class noRoadNode;
 namespace AIEvent {
 class Base;
 }
@@ -178,14 +180,27 @@ private:
     // ---- Militär ----
     bool placeMilitary(bool isOpeningBuilding = false);
     void retireSafeInlandMilitary();
+    /// Fehlt ein Bergwerk für Kohle oder Eisen und ein Soldat für ein fertiges Gebäude an der
+    /// Grenze: das entbehrlichste im Hinterland abreißen. So wächst das Land auch ohne Waffen
+    /// weiter, bis zu den fehlenden Erzen.
+    void relocateSoldiers();
+    /// Land, das ohne dieses Gebäude verloren ginge. Leer: Es stehen eigene Gebäude darauf
+    /// oder andere hängen an einem Weg, der dort entlangführt.
+    boost::optional<int> landLostWithout(const nobMilitary& building) const;
+    /// Alle Fahnen, die über Wege mit einem Lager verbunden sind, ohne die Punkte in unusable
+    std::set<const noRoadNode*> connectedNodes(const std::set<unsigned>& unusable) const;
+    /// Wert des freien Landes, das ein Militärgebäude hier wirklich einnimmt: Feindliches Land
+    /// gehört dem Gegner, solange seine Gebäude stehen.
+    int neutralLandValue(MapPoint pt, unsigned radius) const;
+    /// Zuschlag für ein Feld mit Kohle oder Eisen, solange dafür Bergwerke fehlen
+    int missingOreBonus(MapPoint pt) const;
     /// Militärgebäude einschließlich Baustellen und beauftragter Bauten
     int totalMilitary() const;
     /// Reichen die Soldaten nicht mehr, um jedes Militärgebäude gut zu besetzen?
     bool soldiersScarce() const;
     bool tryAttack();
-    /// Greift das Ziel mit dem besten Kräfteverhältnis an, falls es eines gibt. Soldaten aus
-    /// usedBuildings zählen nicht mit, die Gebäude der Angreifer werden dort ergänzt.
-    bool attackBestTarget(std::vector<const nobBaseMilitary*>& usedBuildings);
+    /// Greift das Ziel mit dem besten Kräfteverhältnis an, falls es eines gibt.
+    bool attackBestTarget();
     /// Gold-Kette schließen: ein INLAND-Wachturm/-Burg nahe der Münzprägerei wird
     /// zum dedizierten "Beförderungs-Gebäude" – Gold dorthin (sonst aus), und per
     /// Truppenlimit werden Generäle (max. Rang) ausgelagert, damit ständig frische
@@ -267,6 +282,7 @@ private:
     mutable helpers::EnumArray<int, AIResource> mineableSpots_{};
     std::unordered_map<unsigned, unsigned> unreachableSites_; ///< Kartenpunkt -> GF des letzten Fehlversuchs
     unsigned nextMineBalanceGF_ = 0;
+    unsigned nextRelocationGF_ = 0;
     TacticSelector tacticSelector_;
     TacticProfile profile_;
     std::vector<unsigned> walkDistances_; ///< je Feld, UINT_MAX = zu Fuß nicht erreichbar

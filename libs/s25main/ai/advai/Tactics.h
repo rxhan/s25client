@@ -77,8 +77,6 @@ struct TacticProfile
     unsigned attackIntervalPct = 100;
     unsigned attackMinSoldiersPct = 100;
     unsigned attackFractionPct = 100;
-    /// Höchstens so viele Ziele gleichzeitig angreifen, jedes aus anderen Gebäuden
-    int attackTargets = 1;
 
     // --- Expansion ---
     int expandPerTickBonus = 0;
