@@ -119,6 +119,9 @@ private:
     void setFlagsAlongRoad(MapPoint startFlag, const std::vector<Direction>& route);
     int scorePlacement(BuildingType bt, MapPoint pt, MapPoint center) const;
     int scoreStorehousePlacement(MapPoint pt) const;
+    /// Erz, das ein Bergwerk dieses Typs an pt noch fördern kann. Was benachbarte
+    /// Bergwerke gleichen Typs mit abbauen, zählt nur anteilig.
+    int minableOre(BuildingType bt, MapPoint pt) const;
     unsigned estimateWarehouseRoadDistance(MapPoint bldPos) const;
     int countNearbyBuildings(MapPoint pt, unsigned radius) const;
     int countNearbyOwnTerritory(MapPoint pt, unsigned radius) const;
@@ -153,7 +156,13 @@ private:
     // ---- Militär ----
     bool placeMilitary(bool isOpeningBuilding = false);
     void retireSafeInlandMilitary();
+    /// Militärgebäude einschließlich Baustellen und beauftragter Bauten
+    int totalMilitary() const;
+    /// Reichen die Soldaten nicht mehr, um jedes Militärgebäude gut zu besetzen?
+    bool soldiersScarce() const;
     bool tryAttack();
+    /// Greift das Ziel mit dem besten Kräfteverhältnis an, falls es eines gibt.
+    bool attackBestTarget();
     /// Gold-Kette schließen: ein INLAND-Wachturm/-Burg nahe der Münzprägerei wird
     /// zum dedizierten "Beförderungs-Gebäude" – Gold dorthin (sonst aus), und per
     /// Truppenlimit werden Generäle (max. Rang) ausgelagert, damit ständig frische
