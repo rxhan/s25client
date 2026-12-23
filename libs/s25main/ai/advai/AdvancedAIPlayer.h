@@ -82,6 +82,8 @@ private:
     /// Arbeitet den Eröffnungsplan in Reihenfolge ab. true, solange noch bezahlt
     /// werden muss (dann baut die übrige Wirtschaft nichts).
     bool runOpening();
+    /// Reißt ein Bergwerk ab, wenn sein Erz ungenutzt herumliegt und für das andere Erz Bergleute fehlen.
+    void balanceMines();
     /// Reicht das Material für ein weiteres Gebäude? Zieht ab, was offene Baustellen
     /// noch brauchen und was für den Eröffnungsplan zurückgelegt ist. Verhindert, dass
     /// sich wenige Bretter auf viele Baustellen verteilen und keine fertig wird.
@@ -252,6 +254,7 @@ private:
     mutable unsigned mineableSpotsGF_ = std::numeric_limits<unsigned>::max(); ///< Stand von mineableSpots_
     mutable helpers::EnumArray<int, AIResource> mineableSpots_{};
     std::unordered_map<unsigned, unsigned> unreachableSites_; ///< Kartenpunkt -> GF des letzten Fehlversuchs
+    unsigned nextMineBalanceGF_ = 0;
     TacticSelector tacticSelector_;
     TacticProfile profile_;
     std::vector<unsigned> walkDistances_; ///< je Feld, UINT_MAX = zu Fuß nicht erreichbar
