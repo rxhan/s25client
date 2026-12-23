@@ -1794,6 +1794,9 @@ unsigned GameClient::GetLastReplayGF() const
 
 bool GameClient::AddGC(gc::GameCommandPtr gc)
 {
+    // Without a running game there is nobody to execute it, e.g. when only the world is simulated (replay-battle)
+    if(state != ClientState::Game)
+        return false;
     // Nicht in der Pause oder wenn er besiegt wurde
     if(framesinfo.isPaused || GetPlayer(GetPlayerId()).IsDefeated() || IsReplayModeOn())
         return false;
