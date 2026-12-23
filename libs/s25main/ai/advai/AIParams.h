@@ -101,7 +101,8 @@ struct AIParams
     int oreLandWeight = 8;        // Zuschlag je Feld mit Kohle oder Eisen, solange dafür Bergwerke fehlen
     int toolPlan = 1;             // Werkzeug nach Dringlichkeit, Schlosserei ohne Bedarf aus, Schmieden laufen weiter
     int ordersPerMetalworks = 3;  // so viele offene Werkzeugbestellungen je Schlosserei (nur mit Addon)
-    int minersBeforeWeapons = 0;  // bis zu so vielen Bergleuten geht das Eisen zuerst in Spitzhacken
+    int minersBeforeWeapons = 5;  // bis zu so vielen Bergleuten geht das Eisen zuerst in Spitzhacken, 0 = aus
+    int mintBeforeWeapons = 1;    // Tiegel für eine unbesetzte Münzprägerei vor den Waffen
     int maxMetalworks = 1;        // so viele Schlossereien, solange Spitzhacken fehlen
     int quarriesBeforeMines = 4;  // ab so vielen Steinbrüchen gehen Spitzhacken zuerst an Bergleute, 0 = aus
     int armoryIronPlan = 1;       // Schmieden nach dem Eisen, das sie wirklich brauchen (halbe Kosten per Addon)
@@ -233,6 +234,7 @@ private:
         getI("toolPlan", p.toolPlan);
         getI("ordersPerMetalworks", p.ordersPerMetalworks);
         getI("minersBeforeWeapons", p.minersBeforeWeapons);
+        getI("mintBeforeWeapons", p.mintBeforeWeapons);
         getI("maxMetalworks", p.maxMetalworks);
         getI("armoryIronPlan", p.armoryIronPlan);
         getI("quarriesBeforeMines", p.quarriesBeforeMines);

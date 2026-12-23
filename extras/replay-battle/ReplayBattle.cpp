@@ -280,7 +280,7 @@ void ReplayBattle::TrackMilitaryBuildings()
 void ReplayBattle::WriteWeaponChain(std::ostream& os, const GamePlayer& player)
 {
     // For each building: finished, under construction, sum of the productivity in percent
-    constexpr std::array<std::pair<BuildingType, const char*>, 13> chain = {{{BuildingType::Farm, "farm"},
+    constexpr std::array<std::pair<BuildingType, const char*>, 14> chain = {{{BuildingType::Farm, "farm"},
                                                                              {BuildingType::Mill, "mill"},
                                                                              {BuildingType::Bakery, "bakery"},
                                                                              {BuildingType::Fishery, "fishery"},
@@ -290,6 +290,7 @@ void ReplayBattle::WriteWeaponChain(std::ostream& os, const GamePlayer& player)
                                                                              {BuildingType::IronMine, "iron_mine"},
                                                                              {BuildingType::GoldMine, "gold_mine"},
                                                                              {BuildingType::Ironsmelter, "smelter"},
+                                                                             {BuildingType::Mint, "mint"},
                                                                              {BuildingType::Metalworks, "metalworks"},
                                                                              {BuildingType::Armory, "armory"},
                                                                              {BuildingType::Sawmill, "sawmill"}}};
@@ -310,7 +311,7 @@ void ReplayBattle::WriteWeaponChain(std::ostream& os, const GamePlayer& player)
     const Inventory& inventory = player.GetInventory();
     os << "\"stock\":{\"boards\":" << inventory[GoodType::Boards] << ",\"stones\":" << inventory[GoodType::Stones]
        << ",\"coal\":" << inventory[GoodType::Coal] << ",\"iron_ore\":" << inventory[GoodType::IronOre]
-       << ",\"iron\":" << inventory[GoodType::Iron]
+       << ",\"iron\":" << inventory[GoodType::Iron] << ",\"gold\":" << inventory[GoodType::Gold]
        << ",\"food\":" << inventory[GoodType::Fish] + inventory[GoodType::Meat] + inventory[GoodType::Bread]
        << ",\"beer\":" << inventory[GoodType::Beer] << ",\"swords\":" << inventory[GoodType::Sword]
        << ",\"pickaxes\":" << inventory[GoodType::PickAxe] << "},\"miners\":" << inventory[Job::Miner] << "}";

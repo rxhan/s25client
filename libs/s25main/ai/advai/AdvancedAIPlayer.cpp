@@ -2959,6 +2959,15 @@ void AdvancedAIPlayer::manageRecruitWarehouse()
     }
 }
 
+bool AdvancedAIPlayer::mintNeedsCrucible() const
+{
+    if(AIParams::get().mintBeforeWeapons == 0 || total(BuildingType::GoldMine) == 0
+       || stock(GoodType::Crucible) + stock(Job::Minter) > 0)
+        return false;
+    // Der Tiegel braucht Zeit, deshalb schon bestellen, wenn das Goldbergwerk fertig ist
+    return countBuildings(BuildingType::GoldMine) > 0 || total(BuildingType::Mint) > 0;
+}
+
 void AdvancedAIPlayer::limitToolDemand(helpers::EnumArray<int, Tool>& demand) const
 {
     if(!ggs.isEnabled(AddonId::TOOL_ORDERING))
@@ -2973,7 +2982,7 @@ void AdvancedAIPlayer::limitToolDemand(helpers::EnumArray<int, Tool>& demand) co
         std::rotate(urgency.begin(), urgency.begin() + 2, urgency.end());
     // Bleibt Erz liegen, bringt eine weitere Schmelze sofort mehr Eisen
     constexpr int kUnusedOre = 6;
-    if(stock(GoodType::IronOre) >= kUnusedOre && stock(GoodType::Coal) >= kUnusedOre)
+    if(mintNeedsCrucible() || (stock(GoodType::IronOre) >= kUnusedOre && stock(GoodType::Coal) >= kUnusedOre))
     {
         const auto it = std::find(urgency.begin(), urgency.end(), Tool::Crucible);
         std::rotate(urgency.begin(), it, it + 1);
@@ -3006,6 +3015,9 @@ void AdvancedAIPlayer::adjustToolProduction()
     const AIParams& P = AIParams::get();
     auto demand = calculateToolDemand();
     const int staffableMiners = maxWorkers(aii.GetInventory(), Job::Miner);
+    const bool crucibleFirst = P.toolPlan != 0 && mintNeedsCrucible();
+    if(crucibleFirst)
+        demand[Tool::Crucible] = std::max(demand[Tool::Crucible], 1);
     if(P.toolPlan != 0)
         limitToolDemand(demand);
     int toolPressure = 0;
@@ -3023,10 +3035,10 @@ void AdvancedAIPlayer::adjustToolProduction()
     }
 
     const bool canProduceToolsSoon = total(BuildingType::Metalworks) > 0 || desiredCount(BuildingType::Metalworks) > 0;
-    const bool pauseArmoriesForTools =
-      P.toolPlan != 0 ? canProduceToolsSoon && demand[Tool::PickAxe] > 0 && staffableMiners < P.minersBeforeWeapons
-                          && stock(GoodType::Iron) < 8 :
-                        canProduceToolsSoon && toolPressure >= 8 && basicToolPressure >= 4 && stock(GoodType::Iron) < 8;
+    const bool toolsBeforeWeapons =
+      P.toolPlan != 0 ? crucibleFirst || (demand[Tool::PickAxe] > 0 && staffableMiners < P.minersBeforeWeapons) :
+                        toolPressure >= 8 && basicToolPressure >= 4;
+    const bool pauseArmoriesForTools = canProduceToolsSoon && toolsBeforeWeapons && stock(GoodType::Iron) < 8;
     for(const nobUsual* armory : aii.GetBuildings(BuildingType::Armory))
     {
         const bool disabled = armory->IsProductionDisabled();
@@ -3066,6 +3078,8 @@ void AdvancedAIPlayer::adjustToolProduction()
         // Spitzhacken zuerst.
         if(P.toolPlan != 0 && demand[Tool::PickAxe] > 0)
             ts[Tool::PickAxe] = 5;
+        if(crucibleFirst)
+            ts[Tool::Crucible] = 10;
     } else
     {
         // OHNE Addon: bewÃ¤hrte STETIGE Grundwerkzeug-Produktion. Wichtiger Befund
@@ -3083,6 +3097,8 @@ void AdvancedAIPlayer::adjustToolProduction()
             for(const Tool t : helpers::enumRange<Tool>())
                 ts[t] = t == Tool::PickAxe ? 10 : std::min(ts[t], kOtherTools);
         }
+        if(crucibleFirst)
+            ts[Tool::Crucible] = 10;
     }
 
     // Nur senden, wenn sich Einstellungen ODER Bestellungen Ã¤ndern (kein GC-Spam).

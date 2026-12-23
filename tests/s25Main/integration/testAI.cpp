@@ -438,6 +438,43 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIStopsMetalworksWithoutToolDemand, BiggerWorldW
     BOOST_TEST(runUntilDisabledIs(true));
 }
 
+// Without miners there is neither iron nor gold, so the first iron is used for pickaxes
+BOOST_FIXTURE_TEST_CASE(AdvancedAIPausesArmoryForFirstMiners, BiggerWorldWithGCExecution)
+{
+    auto* hq = world.GetSpecObj<nobBaseWarehouse>(hqPos);
+    BOOST_TEST_REQUIRE(hq);
+    const MapPoint armoryPos = world.MakeMapPoint(hqPos + Position(4, 0));
+    const auto* armory = dynamic_cast<nobUsual*>(
+      BuildingFactory::CreateBuilding(world, BuildingType::Armory, armoryPos, curPlayer, Nation::Romans));
+    BOOST_TEST_REQUIRE(armory);
+    const MapPoint metalworksPos = world.MakeMapPoint(hqPos - Position(4, 0));
+    BOOST_TEST_REQUIRE(
+      BuildingFactory::CreateBuilding(world, BuildingType::Metalworks, metalworksPos, curPlayer, Nation::Romans));
+    // Only pickaxes are missing
+    GoodsAndPeopleCounts goods;
+    for(const Tool tool : helpers::enumRange<Tool>())
+        goods.goods[TOOL_TO_GOOD[tool]] = tool == Tool::PickAxe ? 0 : 50;
+    hq->AddToInventory(goods, true);
+
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    const auto runUntilDisabledIs = [&](const bool disabled) {
+        for(unsigned gf = 0; gf < 3000 && armory->IsProductionDisabled() != disabled; gf++)
+        {
+            em.ExecuteNextGF();
+            ai.RunGF(em.GetCurrentGF(), true);
+            for(gc::GameCommandPtr& gc : ai.FetchGameCommands())
+                gc->Execute(world, curPlayer);
+        }
+        return armory->IsProductionDisabled() == disabled;
+    };
+    BOOST_TEST(runUntilDisabledIs(true));
+
+    GoodsAndPeopleCounts miners;
+    miners.people[Job::Miner] = 10;
+    hq->AddToInventory(miners, true);
+    BOOST_TEST(runUntilDisabledIs(false));
+}
+
 // Military buildings without soldiers don't gain any land
 BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsOnlyMilitaryItCanOccupy, LargeWorldWithGCExecution)
 {
