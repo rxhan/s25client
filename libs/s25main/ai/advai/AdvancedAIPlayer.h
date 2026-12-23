@@ -77,6 +77,10 @@ private:
     Situation assessSituation() const;
     /// Laufwege vom eigenen Startplatz zu allen Feldern (nur Gelände, das ändert sich nicht)
     void calcWalkDistances();
+    /// Schritte zu Fuß von den Startpunkten zu jedem Feld, UINT_MAX = nicht erreichbar
+    std::vector<unsigned> walkDistancesFrom(std::vector<MapPoint> queue) const;
+    /// Schritte zum nächsten bekannten Land eines Gegners, sonst zu seinem Startplatz
+    std::vector<unsigned> walkDistancesToEnemy() const;
 
     // ---- Reaktive Schicht (AIEvents -> sofortige Reaktion) ----
     void drainEvents();
@@ -148,7 +152,7 @@ private:
     /// outTarget/outJunction (optional): Zielpunkt der Straße und ob dort eine
     /// neue Kreuzungsfahne (auf einer bestehenden Straße) gesetzt werden muss.
     bool planConnection(MapPoint bldFlag, std::vector<Direction>& outRoute, MapPoint* outTarget = nullptr,
-                        bool* outJunction = nullptr) const;
+                        bool* outJunction = nullptr, unsigned radius = kConnectRadius) const;
     /// Setzt Zwischenfahnen entlang einer frisch gebauten Straße (Abstand ~2).
     void setFlagsAlongRoad(MapPoint startFlag, const std::vector<Direction>& route);
     int scorePlacement(BuildingType bt, MapPoint pt, MapPoint center) const;
@@ -176,9 +180,12 @@ private:
     /// Bindet eigene Gebäude, die (durch Eroberung oder Gebietsverlust) vom
     /// Wegenetz getrennt sind, wieder an (ohne sie bei Misserfolg abzureißen).
     void reconnectOrphanedBuildings();
+    /// Soldaten und Waren kommen nur an die Front, wenn alle Lager an einem gemeinsamen Netz hängen
+    void joinRoadNetworks();
     void runConnect();
     /// Reißt eine Baustelle ab, die sich nicht anbinden lässt
     void giveUpSite(MapPoint pt);
+    static constexpr unsigned kConnectRadius = 11;
     bool isFlagConnected(MapPoint flagPos) const;
 
     /// Periodische Wegenetz-Optimierung: erkennt Staus (volle Fahnen) und baut
@@ -200,11 +207,27 @@ private:
     void relocateSoldiers();
     /// Many buildings with few soldiers each are weak and leave nobody for promotions
     bool spreadsSoldiersTooThin() const;
+    /// Own military strength compared to the strongest enemy
+    boost::optional<unsigned> strengthPercent() const;
+    bool isSuperior() const;
+    /// Gives up redundant buildings at the front when nobody is left to attack
+    void concentrateSoldiers();
+    unsigned nextConcentrationGF_ = 0;
+    /// Soldiers waiting in warehouses who could fight
+    int idleSoldiers() const;
+    /// Are there more soldiers than the current garrisons need?
+    bool hasIdleArmy() const;
+    void adjustMidGarrisons();
+    /// Enemy buildings can only be attacked when seen
+    void buildLookoutTower();
+    int extraMidGarrison_ = 0;
     /// Land, das ohne dieses Gebäude verloren ginge. Leer: Es stehen eigene Gebäude darauf
     /// oder andere hängen an einem Weg, der dort entlangführt.
     boost::optional<int> landLostWithout(const nobMilitary& building) const;
     /// Alle Fahnen, die über Wege mit einem Lager verbunden sind, ohne die Punkte in unusable
     std::set<const noRoadNode*> connectedNodes(const std::set<unsigned>& unusable) const;
+    std::set<const noRoadNode*> connectedNodes(const std::vector<const noRoadNode*>& starts,
+                                               const std::set<unsigned>& unusable) const;
     /// Wert des freien Landes, das ein Militärgebäude hier wirklich einnimmt: Feindliches Land
     /// gehört dem Gegner, solange seine Gebäude stehen.
     int neutralLandValue(MapPoint pt, unsigned radius) const;
@@ -320,9 +343,9 @@ private:
     struct PendingConnect
     {
         MapPoint flag;
-        int cooldown = 0;    // Ticks bis zur nächsten Bearbeitung
-        int fails = 0;       // Fehlversuche (-> irgendwann aufgeben/abreißen)
-        bool roadIssued = false; // Straße bereits beauftragt (auf Ausführung warten)
+        int cooldown = 0;         // Ticks bis zur nächsten Bearbeitung
+        int fails = 0;            // Fehlversuche (-> irgendwann aufgeben/abreißen)
+        bool roadIssued = false;  // Straße bereits beauftragt (auf Ausführung warten)
         bool allowDestroy = true; // bei Dauer-Misserfolg Gebäude abreißen? (Geisterbau
                                   // ja; WIEDER-Anbindung bestehender/eroberter Bauten nein)
     };
@@ -348,9 +371,9 @@ private:
     TacticSelector tacticSelector_;
     TacticProfile profile_;
     boost::optional<Distributions> distribution_; // zuletzt eingestellte Verteilung
-    std::vector<unsigned> walkDistances_; ///< je Feld, UINT_MAX = zu Fuß nicht erreichbar
-    std::vector<unsigned> landRegions_;   ///< je Feld Nummer des Landes, 0 = nicht begehbar
-    std::vector<HarborId> usefulHarbors_; ///< Hafenplätze, von denen Schiffe einen anderen erreichen
+    std::vector<unsigned> walkDistances_;         ///< je Feld, UINT_MAX = zu Fuß nicht erreichbar
+    std::vector<unsigned> landRegions_;           ///< je Feld Nummer des Landes, 0 = nicht begehbar
+    std::vector<HarborId> usefulHarbors_;         ///< Hafenplätze, von denen Schiffe einen anderen erreichen
     unsigned nextSeaAttackGF_ = 0;
     std::vector<MapPoint> startPositions_; ///< je Spieler, auch nach Verlust des HQ
     OpeningPlan openingPlan_;
@@ -358,10 +381,10 @@ private:
     bool openingPlaced_ = false; ///< alle Gebäude des Eröffnungsplans gesetzt (oder nicht setzbar)
     int openingBoardReserve_ = 0, openingStoneReserve_ = 0; ///< Material für noch nicht gesetzte Plangebäude
     // ---- Holz-Ressourcen-Survey (vor dem ersten Bau + jeden Ökonomie-Takt neu) ----
-    bool smallMap_ = false;     ///< sehr kleine Karte -> genügsame Holzkette (Wege-Engpass)
-    int woodcutterSpots_ = 0;   ///< baubare Hütten-Plätze mit Wald (Holzfäller-Kapazität)
-    int foresterSpots_ = 0;     ///< baubare Hütten-Plätze mit Pflanzfläche (Förster-Kapazität)
-    int woodUnits_ = 1;         ///< unterstützte Holzketten-Einheiten (1 Säge + 2 Holzfäller + 1 Förster)
+    bool smallMap_ = false;   ///< sehr kleine Karte -> genügsame Holzkette (Wege-Engpass)
+    int woodcutterSpots_ = 0; ///< baubare Hütten-Plätze mit Wald (Holzfäller-Kapazität)
+    int foresterSpots_ = 0;   ///< baubare Hütten-Plätze mit Pflanzfläche (Förster-Kapazität)
+    int woodUnits_ = 1;       ///< unterstützte Holzketten-Einheiten (1 Säge + 2 Holzfäller + 1 Förster)
     /// Aktuelles Beförderungs-Gebäude (Gold-Upgrade). Invalid = keines.
     MapPoint upgradeBldPos_ = MapPoint::Invalid();
     /// Kaserne, s. managePromotionHub
