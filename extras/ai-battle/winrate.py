@@ -292,6 +292,9 @@ def main():
                         if key(job) not in done:
                             jobs.append(job)
 
+    # Viele Startwaren bedeuten lange Partien: zuerst starten, damit am Ende keine Kerne warten
+    jobs.sort(key=lambda job: (args.seeds.index(job["seed"]), -WARES.index(job["wares"])))
+
     with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool, log.open("a") as file:
         futures = [pool.submit(play, binary, job, args.max_gf, args.timeout, args.sea_attack) for job in jobs]
         for i, future in enumerate(concurrent.futures.as_completed(futures), 1):
