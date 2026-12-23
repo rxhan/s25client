@@ -84,7 +84,11 @@ struct AIParams
     int miningPlan = 1;          // Bergwerke nach Erzvorrat im Umkreis setzen, doppelt so viel Kohle wie Eisen
     int soldierBudget = 1;       // Militärgebäude nur, wenn sie sich besetzen lassen, dann nach Landgewinn
     int attackPlan = 1;          // Angriffsziel nach Kräfteverhältnis wählen statt das erstbeste
-    int goldSpread = 1;          // Münzen an alle Militärgebäude statt nur an ein Beförderungs-Gebäude
+    int goldSpread = 1;          // ohne Kaserne: Münzen an alle Militärgebäude statt nur an ein Beförderungs-Gebäude
+    int promotionHub = 1;        // Kaserne: Münzen dort bündeln, wo jede bis zu vier Soldaten befördert
+    int hubMinPrivates = 10;     // so viele Gefreite braucht es, damit sich eine Kaserne lohnt
+    int inlandReserve = 0;       // Besatzung im Hinterland ohne Kaserne (0 = je ein Soldat), -1 = Regler mil4
+    int duelStrength = 1;        // Kampfstärke nach Zweikampf-Chancen statt nach Trefferpunkten
     int wellPlan = 1;            // ein Brunnen je Bäckerei, Brauerei und Eselzucht statt einer für zwei
     int mineBalance = 1;         // Bergleute zwischen Kohle und Eisen umverteilen, wenn eines davon liegen bleibt
     int graniteMines = 1;        // Granitbergwerke, wenn die Steinbrüche nicht mehr reichen
@@ -94,7 +98,7 @@ struct AIParams
     // {10,5,5,5,8,8,8,8}. Alle 8 optimiert; [4]=Inland klein (Auslagerung an Front),
     // [7]=Grenze voll. [0]Rekrut [1]VerteidStärke [2]aktiveVert [3]Angriff
     // [4]Inland [5]Mittel [6]Hafen [7]Grenze
-    std::array<int, 8> milSettings = {{8, 4, 3, 5, 5, 3, 7, 8}};
+    std::array<int, 8> milSettings = {{8, 5, 3, 5, 5, 3, 7, 8}};
 
     /// Einmalig (lazy) geladene Instanz.
     static const AIParams& get()
@@ -197,6 +201,10 @@ private:
         getI("goldSpread", p.goldSpread);
         getI("wellPlan", p.wellPlan);
         getI("mineBalance", p.mineBalance);
+        getI("promotionHub", p.promotionHub);
+        getI("hubMinPrivates", p.hubMinPrivates);
+        getI("inlandReserve", p.inlandReserve);
+        getI("duelStrength", p.duelStrength);
         getI("graniteMines", p.graniteMines);
         getI("attackStrengthPct", p.attackStrengthPct);
         for(int i = 0; i < 8; ++i)
