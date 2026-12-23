@@ -120,6 +120,10 @@ private:
     bool buildBuilding(BuildingType bt);
     helpers::EnumArray<int, Tool> calculateToolDemand() const;
     int totalToolPressure() const;
+    /// Liegt Gold bereit, das ohne Münzpräger niemand verarbeitet?
+    bool mintNeedsCrucible() const;
+    /// Behält vom Bedarf nur so viele der dringendsten Werkzeuge, wie die Schlosserei bald schafft.
+    void limitToolDemand(helpers::EnumArray<int, Tool>& demand) const;
     /// Zulieferer-Gebäudetypen einer Produktionsstufe (für räumliche Nähe):
     /// das Gebäude wird bevorzugt NAHE seiner Vorstufe platziert (kurze Wege).
     std::vector<BuildingType> supplierTypes(BuildingType bt) const;
