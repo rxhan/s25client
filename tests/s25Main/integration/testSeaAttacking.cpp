@@ -6,6 +6,7 @@
 #include "PointOutput.h"
 #include "RttrForeachPt.h"
 #include "addons/const_addons.h"
+#include "ai/advai/AdvancedAIPlayer.h"
 #include "buildings/nobBaseWarehouse.h"
 #include "buildings/nobHarborBuilding.h"
 #include "buildings/nobMilitary.h"
@@ -639,6 +640,44 @@ BOOST_FIXTURE_TEST_CASE(HarborBlocksSpots, SeaAttackFixture)
     // Harbor should be destroyed and the ship go back
     RTTR_EXEC_TILL(500, ship.IsMoving());
     BOOST_TEST_REQUIRE(world.GetNO(harborPos[1])->GetGOT() == GO_Type::Fire);
+}
+
+// Attack only if the addon allows it and there are enough soldiers for the visible defenders
+BOOST_FIXTURE_TEST_CASE(AdvancedAIAttacksViaSea, SeaAttackFixture)
+{
+    // Some soldiers so the AI doesn't save the last ones
+    world.GetSpecObj<nobBaseWarehouse>(hqPos[2])->AddToInventory(PeopleCounts::make(Job::Private, 20), true);
+    const auto countSeaAttacks = [&]() {
+        advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+        unsigned numAttacks = 0;
+        const unsigned numTroops = milBld2->GetNumTroops();
+        for(unsigned gf = 0; gf < 200; gf++)
+        {
+            em.ExecuteNextGF();
+            ai.RunGF(em.GetCurrentGF(), true);
+            const unsigned numTroopsBefore = milBld2->GetNumTroops();
+            for(gc::GameCommandPtr& gc : ai.FetchGameCommands())
+                gc->Execute(world, curPlayer);
+            if(milBld2->GetNumTroops() + 4u < numTroopsBefore)
+                ++numAttacks;
+        }
+        BOOST_TEST(milBld2->GetNumTroops() <= numTroops);
+        return numAttacks;
+    };
+
+    ggs.setSelection(AddonId::SEA_ATTACK, 2);
+    AddSoldiers(milBld1NearPos, 1, 0);
+    BOOST_TEST(countSeaAttacks() == 0u);
+
+    ggs.setSelection(AddonId::SEA_ATTACK, 0);
+    // The AI may only attack what it sees
+    RTTR_FOREACH_PT(MapPoint, world.GetSize())
+        world.SetVisibility(pt, 2, Visibility::FogOfWar);
+    BOOST_TEST(countSeaAttacks() == 0u);
+
+    RTTR_FOREACH_PT(MapPoint, world.GetSize())
+        world.SetVisibility(pt, 2, Visibility::Visible);
+    BOOST_TEST(countSeaAttacks() == 1u);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

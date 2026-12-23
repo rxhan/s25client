@@ -69,6 +69,9 @@ BOOST_AUTO_TEST_CASE(SafeBuildupOnlyWithoutPossibleAttacks)
     Situation island = defaultSituation();
     island.enemyDistance = boost::none;
     BOOST_TEST((choose(island) == Tactic::SafeBuildup));
+    // Ships can carry the soldiers to the enemy
+    island.enemyBySea = true;
+    BOOST_TEST((choose(island) != Tactic::SafeBuildup));
 
     Situation peaceful = defaultSituation();
     peaceful.attacksUseful = false;
