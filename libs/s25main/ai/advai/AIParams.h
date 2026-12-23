@@ -93,7 +93,8 @@ struct AIParams
     int hubSupply = 1;       // Fehlen der Kaserne Gefreite, schicken die übrigen Gebäude ihre dorthin
     int denseFrom = 20;      // ab so vielen Militärgebäuden braucht jedes weitere mehrere Soldaten, 0 = aus
     int denseSoldiers = 3;   // so viele sind es dann je weiterem Gebäude
-    int idleArmyGF = 6000;   // kämpft eine starke Armee so lange nicht, rückt sie trotzdem weiter vor, 0 = aus
+    int idleArmyGF = 6000;   // erreicht eine starke Armee so lange keinen Gegner, rückt sie trotzdem vor, 0 = aus
+    int idleGeneralsPct = 100; // stark heißt: so viele Generäle je 100 Militärgebäude
     int hubMinPrivates = 10; // so viele Gefreite braucht es, damit sich eine Kaserne lohnt
     int privatesPerGoldMine = 40; // je so viele unbeförderte Soldaten ein Goldbergwerk mehr, 0 = aus
     int goldLandWeight = 3;       // Zuschlag je Goldfeld beim Expandieren, solange ein Goldbergwerk fehlt
@@ -252,6 +253,7 @@ private:
         getI("denseFrom", p.denseFrom);
         getI("denseSoldiers", p.denseSoldiers);
         getI("idleArmyGF", p.idleArmyGF);
+        getI("idleGeneralsPct", p.idleGeneralsPct);
         getI("hubMinPrivates", p.hubMinPrivates);
         getI("privatesPerGoldMine", p.privatesPerGoldMine);
         getI("goldLandWeight", p.goldLandWeight);
