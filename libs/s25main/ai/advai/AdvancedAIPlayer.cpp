@@ -2437,8 +2437,13 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
     if(scarce && totalMilitary() >= soldiersAvailable() + kUnmannedReserve)
         return false;
     const int denseFrom = AIParams::get().denseFrom;
-    if(!isOpeningBuilding && denseFrom > 0 && totalMilitary() >= denseFrom
-       && soldiersAvailable() < denseFrom + AIParams::get().denseSoldiers * (totalMilitary() - denseFrom))
+    // Reicht am Brückenkopf kein Angriff mehr bis zum Gegner, geht es nur mit neuen Militärgebäuden weiter
+    const bool advanceOverseas =
+      !isOpeningBuilding && AIParams::get().bridgeheadHarbor != 0 && numLandTargets_ == 0 && hasBridgeheadHarbor();
+    const bool denseEnough =
+      !isOpeningBuilding && denseFrom > 0 && totalMilitary() >= denseFrom
+      && soldiersAvailable() < denseFrom + AIParams::get().denseSoldiers * (totalMilitary() - denseFrom);
+    if(denseEnough && !advanceOverseas)
         return false;
     const bool wantBarracks = total(BuildingType::Barracks) == 0
                               || total(BuildingType::Barracks) * 4 < std::max(4, numMilitary());
@@ -2586,6 +2591,15 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
         for(const nobMilitary* mb : aii.GetMilitaryBuildings())
             ++sectorMil[sectorOf(mb->GetPos())];
 
+    constexpr int kAdvanceBonus = 100;
+    const auto bordersEnemy = [&](MapPoint p, unsigned radius) {
+        const std::vector<MapPoint> pts = collectPoints(p, radius);
+        return std::any_of(pts.begin(), pts.end(), [&](MapPoint n) {
+            const unsigned char owner = gwb.GetNode(n).owner;
+            return owner != 0 && owner != playerId + 1 && aii.IsPlayerAttackable(owner - 1);
+        });
+    };
+
     bool placed = false;
     std::size_t debugCands = 0;
 
@@ -2628,6 +2642,8 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
                 for(MapPoint mp : milPos)
                     minD = std::min(minD, gwb.CalcDistance(pt, mp));
                 const bool inColony = !colonies.empty() && walkDistances_[gwb.GetIdx(pt)] == UINT_MAX;
+                if(denseEnough && !inColony)
+                    continue;
                 // Um den Hafenplatz freizubekommen, ist oft nur an einer Stelle Platz: Mindestabstand genügt
                 const bool onlyRuleSpacing = inColony || claimsHarborSpot;
                 if((minD < wantedSpacing && !claimsHarborSpot)
@@ -2656,7 +2672,8 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
                 const int landValue = (scarce ? neutralLandValue(pt, claimR) : 0)
                                       + (goldWeight > 0 ? goldValue(pt, claimR) : 0)
                                       + (claimsHarborSpot ? AIParams::get().harborSpotWeight : 0)
-                                      + (inColony ? AIParams::get().colonyWeight : 0);
+                                      + (inColony ? AIParams::get().colonyWeight : 0)
+                                      + (advanceOverseas && inColony && bordersEnemy(pt, claimR) ? kAdvanceBonus : 0);
                 cands.emplace_back(frontier * 8 - dist - sectorPenalty - indirectPenalty + landValue, pt);
             }
         }
@@ -2753,6 +2770,9 @@ bool AdvancedAIPlayer::attackBestTarget()
         }
     }
 
+    numLandTargets_ = targets.size();
+    if(!targets.empty())
+        lastLandTargetGF_ = currentGF_;
     const nobBaseMilitary* best = nullptr;
     unsigned bestRatio = 0;
     unsigned bestAttackers = 0;
@@ -2888,6 +2908,19 @@ void AdvancedAIPlayer::adjustMilitarySettings()
         ms[4] = 0;
     else if(P.inlandReserve >= 0)
         ms[4] = static_cast<uint8_t>(std::min<int>(P.inlandReserve, MILITARY_SETTINGS_SCALE[4]));
+    // Wird jenseits des Meers mit Nachschub gekämpft, fehlen dort die Soldaten, die sonst an den Häfen warten
+    constexpr unsigned kEnoughStoredSoldiers = 10;
+    // Gefreite bleiben sonst im Lager, bis die Kaserne sie befördert
+    if(P.maxHarborGarrison > 0 && numStoredSoldiers() >= 2 * kEnoughStoredSoldiers && hasEnemyOnlyBySea())
+        ms[6] = MILITARY_SETTINGS_SCALE[6];
+    // Gibt es dort gerade nichts anzugreifen, gehen sie besser wieder von den Häfen aus an andere Küsten
+    constexpr unsigned kLandFrontGF = 5000;
+    if(P.bridgeheadHarbor != 0 && currentGF_ < lastLandTargetGF_ + kLandFrontGF && hasBridgeheadHarbor())
+    {
+        ms[5] = MILITARY_SETTINGS_SCALE[5];
+        if(numStoredSoldiers() < kEnoughStoredSoldiers)
+            ms[6] = 0;
+    }
     // Besatzung nach Frontentfernung (mil4=Inland .. mil7=Grenze) kommt jetzt aus
     // AIParams und ist damit OPTIMIERBAR. Default {â€¦,4,6,8,8}: Inland klein, Front
     // voll -> die Engine schiebt Ã¼berzÃ¤hlige Inland-Soldaten fortlaufend an die

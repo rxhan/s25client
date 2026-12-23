@@ -8,10 +8,13 @@
 #include "ai/advai/AdvancedAIPlayer.h"
 #include "buildings/noBuildingSite.h"
 #include "buildings/nobHarborBuilding.h"
+#include "buildings/nobMilitary.h"
 #include "buildings/nobShipYard.h"
 #include "factories/BuildingFactory.h"
+#include "figures/nofPassiveSoldier.h"
 #include "helpers/IdRange.h"
 #include "helpers/Range.h"
+#include "helpers/containerUtils.h"
 #include "pathfinding/FindPathForRoad.h"
 #include "postSystem/PostBox.h"
 #include "postSystem/ShipPostMsg.h"
@@ -857,6 +860,55 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIFoundsColony, ShipAndHarborsReadyFixture<2>)
     }
     BOOST_TEST(buildings.GetHarbors().size() == 3u);
     BOOST_TEST(world.GetNode(islandPos).owner == curPlayer + 1u);
+}
+
+// Conquered buildings on the enemy's island are cut off, only a harbor there can bring reinforcements
+BOOST_FIXTURE_TEST_CASE(AdvancedAISuppliesBridgehead, ShipAndHarborsReadyFixture<2>)
+{
+    initGameRNG();
+    const MapPoint islandPos = world.GetPlayer(1).GetHQPos();
+    // Split the island: West is conquered, East belongs to the enemy
+    const auto occupy = [this](const MapPoint pos, const BuildingType type, const unsigned char player) {
+        auto* bld =
+          static_cast<nobMilitary*>(BuildingFactory::CreateBuilding(world, type, pos, player, Nation::Romans));
+        auto& soldier = world.AddFigure(pos, std::make_unique<nofPassiveSoldier>(pos, player, bld, bld, 0));
+        world.GetPlayer(player).IncreaseInventoryJob(soldier.GetJobType(), 1);
+        bld->AddPassiveSoldier(world.RemoveFigure(pos, soldier));
+        return bld;
+    };
+    occupy(world.MakeMapPoint(islandPos + Position(5, 0)), BuildingType::Barracks, 1);
+    destroyBldAndFire(world, islandPos);
+    const nobMilitary* bridgehead =
+      occupy(world.MakeMapPoint(islandPos - Position(4, 0)), BuildingType::Watchtower, curPlayer);
+    BOOST_TEST_REQUIRE(bridgehead->GetNumTroops() == 1u);
+    BOOST_TEST_REQUIRE(!world.GetPlayer(1).IsDefeated());
+
+    const GamePlayer& player = world.GetPlayer(curPlayer);
+    const BuildingRegister& buildings = player.GetBuildingRegister();
+    GoodsAndPeopleCounts goods;
+    goods[GoodType::Boards] = 200;
+    goods[GoodType::Stones] = 200;
+    goods[Job::Builder] = 5;
+    goods[Job::Helper] = 50;
+    goods[Job::Private] = 50;
+    for(nobHarborBuilding* harbor : buildings.GetHarbors())
+    {
+        harbor->AddToInventory(goods, true);
+        world.RecalcBQAroundPointBig(harbor->GetPos());
+    }
+
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    for(unsigned gf = 0; gf < 30000 && bridgehead->GetNumTroops() < 3u; gf++)
+    {
+        em.ExecuteNextGF();
+        ai.RunGF(em.GetCurrentGF(), true);
+        for(gc::GameCommandPtr& gc : ai.FetchGameCommands())
+            gc->Execute(world, curPlayer);
+    }
+    BOOST_TEST(helpers::contains_if(buildings.GetHarbors(), [&](const nobHarborBuilding* harbor) {
+        return world.CalcDistance(harbor->GetPos(), islandPos) <= 8u;
+    }));
+    BOOST_TEST(bridgehead->GetNumTroops() >= 3u);
 }
 
 BOOST_AUTO_TEST_SUITE_END()
