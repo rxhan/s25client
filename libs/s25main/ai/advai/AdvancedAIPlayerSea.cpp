@@ -688,7 +688,7 @@ bool AdvancedAIPlayer::trySeaAttack()
                   << " targets=" << targets.size() << " ratio=" << bestRatio << " attackers=" << bestAttackers << "\n";
     if(!best || !aii.SeaAttack(best->GetPos(), bestAttackers, true))
         return false;
-    lastAttackGF_ = currentGF_;
+    lastContactGF_ = currentGF_;
     // Bis die Soldaten übergesetzt haben, bringt ein zweiter Angriff auf dasselbe Ziel nur Nachzügler
     if(P.seaWaves != 0)
     {
