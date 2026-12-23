@@ -15,6 +15,7 @@
 #include "Tactics.h"
 #include "ai/AIEventManager.h"
 #include "ai/AIPlayer.h"
+#include "ai/AIResource.h"
 #include "helpers/EnumArray.h"
 #include "notifications/Subscription.h"
 #include "gameTypes/AIInfo.h"
@@ -24,7 +25,9 @@
 #include "gameTypes/GoodTypes.h"
 #include "gameTypes/JobTypes.h"
 #include "gameTypes/MapCoordinates.h"
+#include <limits>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 class GameWorldBase;
@@ -130,6 +133,11 @@ private:
     void setFlagsAlongRoad(MapPoint startFlag, const std::vector<Direction>& route);
     int scorePlacement(BuildingType bt, MapPoint pt, MapPoint center) const;
     int scoreStorehousePlacement(MapPoint pt) const;
+    /// Erz, das ein Bergwerk dieses Typs an pt noch fördern kann. Was benachbarte
+    /// Bergwerke gleichen Typs mit abbauen, zählt nur anteilig.
+    int minableOre(BuildingType bt, MapPoint pt) const;
+    /// Freie eigene Bergbauplätze, unter denen dieses Erz liegt
+    int mineableSpots(AIResource res) const;
     unsigned estimateWarehouseRoadDistance(MapPoint bldPos) const;
     int countNearbyBuildings(MapPoint pt, unsigned radius) const;
     int countNearbyOwnTerritory(MapPoint pt, unsigned radius) const;
@@ -164,7 +172,13 @@ private:
     // ---- Militär ----
     bool placeMilitary(bool isOpeningBuilding = false);
     void retireSafeInlandMilitary();
+    /// Militärgebäude einschließlich Baustellen und beauftragter Bauten
+    int totalMilitary() const;
+    /// Reichen die Soldaten nicht mehr, um jedes Militärgebäude gut zu besetzen?
+    bool soldiersScarce() const;
     bool tryAttack();
+    /// Greift das Ziel mit dem besten Kräfteverhältnis an, falls es eines gibt.
+    bool attackBestTarget();
     /// Gold-Kette schließen: ein INLAND-Wachturm/-Burg nahe der Münzprägerei wird
     /// zum dedizierten "Beförderungs-Gebäude" – Gold dorthin (sonst aus), und per
     /// Truppenlimit werden Generäle (max. Rang) ausgelagert, damit ständig frische
@@ -192,6 +206,8 @@ private:
     int countPendingSites(BuildingType bt) const;
     bool isNearPendingSite(MapPoint pt) const;
     void forgetExecutedSites();
+    /// Ließ sich dieser Platz für ein Militärgebäude vor Kurzem nicht anbinden?
+    bool isKnownUnreachable(MapPoint pt) const;
     int numMilitary() const;
     int numEconomy() const; ///< fertige Wirtschaftsgebäude (ohne Lager und Militär)
     int stock(GoodType g) const;
@@ -233,6 +249,9 @@ private:
         unsigned orderedGF;
     };
     std::vector<PendingSite> pendingSites_;
+    mutable unsigned mineableSpotsGF_ = std::numeric_limits<unsigned>::max(); ///< Stand von mineableSpots_
+    mutable helpers::EnumArray<int, AIResource> mineableSpots_{};
+    std::unordered_map<unsigned, unsigned> unreachableSites_; ///< Kartenpunkt -> GF des letzten Fehlversuchs
     TacticSelector tacticSelector_;
     TacticProfile profile_;
     std::vector<unsigned> walkDistances_; ///< je Feld, UINT_MAX = zu Fuß nicht erreichbar
