@@ -134,7 +134,7 @@ AdvancedAIPlayer::AdvancedAIPlayer(unsigned char playerId, const GameWorldBase& 
             handleShipNote(eventManager_, n);
     });
     // RoadNote wird derzeit nur passiv verarbeitet (Polling baut Wege neu).
-    subRoad_ = notes.subscribe<RoadNote>([](const RoadNote&) {});
+    subRoad_ = notes.subscribe<RoadNote>([](const RoadNote&) noexcept {});
 }
 
 // ===========================================================================
