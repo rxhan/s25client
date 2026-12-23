@@ -22,7 +22,10 @@
 #include "helpers/EnumRange.h"
 #include "helpers/IdRange.h"
 #include "helpers/containerUtils.h"
+#include "pathfinding/FreePathFinder.h"
+#include "pathfinding/FreePathFinderImpl.h"
 #include "pathfinding/PathConditionReachable.h"
+#include "pathfinding/PathConditionRoad.h"
 #include "world/GameWorldBase.h"
 #include "nodeObjs/noShip.h"
 #include "gameTypes/ShipDirection.h"
@@ -135,7 +138,7 @@ std::vector<MapPoint> AdvancedAIPlayer::harborSpotsToClaim() const
 {
     std::vector<MapPoint> spots;
     if(usefulHarbors_.empty() || !aii.GetHarbors().empty() || total(BuildingType::HarborBuilding) > 0
-       || !hasEnemyOnlyBySea())
+       || (!hasEnemyOnlyBySea() && static_cast<int>(numMilitary()) < AIParams::get().seaMinMilitaryLand))
         return spots;
     for(const HarborId harborId : usefulHarbors_)
     {
@@ -143,8 +146,13 @@ std::vector<MapPoint> AdvancedAIPlayer::harborSpotsToClaim() const
         if(!onSameLand(pt, startPositions_[playerId]))
             continue;
         if(aii.IsOwnTerritory(pt))
-            return {}; // einer reicht für den Anfang
-        if(gwb.GetNode(pt).owner == 0)
+        {
+            if(aii.GetBuildingQuality(pt) == BuildingQuality::Harbor)
+                return {}; // einer reicht für den Anfang
+            // Direkt an der Grenze lässt sich nichts bauen: Das eigene Land muss noch darüber hinaus
+            if(aii.GetBuildingQualityAnyOwner(pt) == BuildingQuality::Harbor)
+                spots.push_back(pt);
+        } else if(gwb.GetNode(pt).owner == 0)
             spots.push_back(pt);
     }
     return spots;
@@ -161,6 +169,19 @@ bool AdvancedAIPlayer::isReservedForHarbor(BuildingType bt, MapPoint pt) const
     });
 }
 
+bool AdvancedAIPlayer::isNeededForHarbor(MapPoint pt) const
+{
+    return std::any_of(usefulHarbors_.begin(), usefulHarbors_.end(), [&](const HarborId harborId) {
+        const MapPoint spot = gwb.GetHarborPoint(harborId);
+        if(gwb.CalcDistance(pt, spot) > 1 || !isFreeHarborSpot(harborId))
+            return false;
+        // Große Gebäude belegen auch die drei Punkte links und oben
+        return pt == spot || pt == gwb.GetNeighbour(spot, Direction::West)
+               || pt == gwb.GetNeighbour(spot, Direction::NorthWest)
+               || pt == gwb.GetNeighbour(spot, Direction::NorthEast);
+    });
+}
+
 bool AdvancedAIPlayer::blocksHarborSpot(MapPoint start, const std::vector<Direction>& route) const
 {
     if(usefulHarbors_.empty())
@@ -169,19 +190,27 @@ bool AdvancedAIPlayer::blocksHarborSpot(MapPoint start, const std::vector<Direct
     for(const Direction dir : route)
     {
         pt = gwb.GetNeighbour(pt, dir);
-        for(const HarborId harborId : usefulHarbors_)
-        {
-            const MapPoint spot = gwb.GetHarborPoint(harborId);
-            if(gwb.CalcDistance(pt, spot) > 1 || !isFreeHarborSpot(harborId))
-                continue;
-            // Große Gebäude belegen auch die drei Punkte links und oben
-            if(pt == spot || pt == gwb.GetNeighbour(spot, Direction::West)
-               || pt == gwb.GetNeighbour(spot, Direction::NorthWest)
-               || pt == gwb.GetNeighbour(spot, Direction::NorthEast))
-                return true;
-        }
+        if(isNeededForHarbor(pt))
+            return true;
     }
     return false;
+}
+
+bool AdvancedAIPlayer::findRoadAroundHarborSpots(MapPoint start, MapPoint target, std::vector<Direction>& route,
+                                                 unsigned& length) const
+{
+    struct Condition : PathConditionRoad<GameWorldBase>
+    {
+        const AdvancedAIPlayer& ai;
+        explicit Condition(const AdvancedAIPlayer& ai) : PathConditionRoad<GameWorldBase>(ai.gwb, false), ai(ai) {}
+        bool IsNodeOk(const MapPoint& pt) const
+        {
+            return PathConditionRoad<GameWorldBase>::IsNodeOk(pt) && !ai.isNeededForHarbor(pt);
+        }
+    };
+    route.clear();
+    return !isNeededForHarbor(target)
+           && gwb.GetFreePathFinder().FindPath(start, target, false, 100, &route, &length, nullptr, Condition(*this));
 }
 
 void AdvancedAIPlayer::runSea()
@@ -325,24 +354,51 @@ int AdvancedAIPlayer::colonyValue(HarborId harborId) const
     return value >= AIParams::get().minColonyValue ? value : 0;
 }
 
-int AdvancedAIPlayer::bestColonyValue(HarborId harborId) const
+AdvancedAIPlayer::ColonyTarget AdvancedAIPlayer::bestColony(HarborId start, MapPoint startPos) const
 {
-    int best = 0;
-    for(const HarborId other : harborsAcrossSea(harborId))
-        best = std::max(best, colonyValue(other));
+    // Ein Schiff fährt in einer Himmelsrichtung immer nur bis zum nächsten freien Hafenplatz. Ist der
+    // nichts wert, geht es von dort weiter
+    constexpr int kValuePerStop = 10;
+    struct Stop
+    {
+        HarborId harborId;
+        MapPoint pos;
+        ShipDirection firstDir;
+        int numStops;
+    };
+    ColonyTarget best;
+    std::vector<HarborId> seen(1, start);
+    std::vector<Stop> stops(1, Stop{start, startPos, ShipDirection::North, 0});
+    for(std::size_t i = 0; i < stops.size(); ++i)
+    {
+        const Stop from = stops[i];
+        for(const ShipDirection dir : helpers::enumRange<ShipDirection>())
+        {
+            const HarborId next = gwb.GetNextFreeHarborPoint(from.pos, from.harborId, dir, playerId);
+            if(!next || helpers::contains(seen, next))
+                continue;
+            seen.push_back(next);
+            const Stop stop{next, gwb.GetHarborPoint(next), i == 0 ? dir : from.firstDir, from.numStops + 1};
+            stops.push_back(stop);
+            const int value = colonyValue(next);
+            if(value > 0 && std::max(1, value - kValuePerStop * from.numStops) > best.value)
+                best = {std::max(1, value - kValuePerStop * from.numStops), stop.firstDir};
+        }
+    }
     return best;
 }
 
 void AdvancedAIPlayer::manageExpeditions()
 {
-    if(aii.GetNumShips() == 0)
+    // Schon vor dem ersten Schiff sammeln: Bretter und Steine sind knapp und brauchen ihre Zeit
+    if(aii.GetNumShips() == 0 && aii.GetBuildings(BuildingType::Shipyard).empty())
         return;
     // Eine nach der anderen: Jede bindet Baumaterial, einen Bauarbeiter und ein Schiff
     bool underWay = std::any_of(aii.GetShips().begin(), aii.GetShips().end(),
                                 [](const noShip* ship) { return ship->IsOnExpedition(); });
     for(const nobHarborBuilding* harbor : aii.GetHarbors())
     {
-        const bool worthwhile = !underWay && bestColonyValue(harbor->GetHarborPosID()) > 0;
+        const bool worthwhile = !underWay && bestColony(harbor->GetHarborPosID(), harbor->GetPos()).value > 0;
         if(harbor->IsExpeditionActive())
         {
             if(worthwhile)
@@ -369,20 +425,9 @@ void AdvancedAIPlayer::directWaitingShips()
             aii.FoundColony(*ship);
             continue;
         }
-        boost::optional<ShipDirection> bestDir;
-        int bestValue = 0;
-        for(const ShipDirection dir : helpers::enumRange<ShipDirection>())
-        {
-            const HarborId target = gwb.GetNextFreeHarborPoint(ship->GetPos(), current, dir, playerId);
-            const int value = target ? colonyValue(target) : 0;
-            if(value > bestValue)
-            {
-                bestValue = value;
-                bestDir = dir;
-            }
-        }
-        if(bestDir)
-            aii.TravelToNextSpot(*bestDir, *ship);
+        const ColonyTarget target = bestColony(current, ship->GetPos());
+        if(target.value > 0)
+            aii.TravelToNextSpot(target.firstDir, *ship);
         else
             aii.CancelExpedition(*ship);
     }

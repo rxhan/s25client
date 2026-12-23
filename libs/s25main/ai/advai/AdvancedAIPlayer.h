@@ -25,6 +25,7 @@
 #include "gameTypes/GoodTypes.h"
 #include "gameTypes/JobTypes.h"
 #include "gameTypes/MapCoordinates.h"
+#include "gameTypes/ShipDirection.h"
 #include <limits>
 #include <set>
 #include <string>
@@ -240,6 +241,11 @@ private:
     /// Würde dieses Gebäude den Bauplatz für einen eigenen Hafen verbauen?
     bool isReservedForHarbor(BuildingType bt, MapPoint pt) const;
     bool blocksHarborSpot(MapPoint start, const std::vector<Direction>& route) const;
+    /// Liegt der Punkt dort, wo ein Hafen auf einem noch freien Hafenplatz stehen würde?
+    bool isNeededForHarbor(MapPoint pt) const;
+    /// Weg, der freie Hafenplätze umgeht (auch den, den die zugehörige Baustelle gleich belegt)
+    bool findRoadAroundHarborSpots(MapPoint start, MapPoint target, std::vector<Direction>& route,
+                                   unsigned& length) const;
     /// Steht an diesem Hafenplatz weder ein Hafen noch dessen Baustelle?
     bool isFreeHarborSpot(HarborId harborId) const;
     bool buildOnHarborSpot();
@@ -254,8 +260,13 @@ private:
     void directWaitingShips();
     /// Nutzen einer Kolonie an diesem Hafenplatz, 0 = lohnt nicht
     int colonyValue(HarborId harborId) const;
-    /// Nutzen des lohnendsten freien Hafenplatzes jenseits des Meeres
-    int bestColonyValue(HarborId harborId) const;
+    struct ColonyTarget
+    {
+        int value = 0; // 0 = kein lohnender Hafenplatz erreichbar
+        ShipDirection firstDir = ShipDirection::North;
+    };
+    /// Lohnendster freier Hafenplatz, den ein Schiff von hier erreicht, auch über Zwischenstopps
+    ColonyTarget bestColony(HarborId start, MapPoint startPos) const;
     /// Erkundungsschiff losschicken: Angreifbar ist nur, was man sieht
     void scoutEnemyCoast();
     bool trySeaAttack();

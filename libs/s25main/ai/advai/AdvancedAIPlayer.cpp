@@ -2143,8 +2143,10 @@ bool AdvancedAIPlayer::planConnection(MapPoint bldFlag, std::vector<Direction>& 
         unsigned length = 0;
         if(!aii.FindFreePathForNewRoad(bldFlag, pt, &route, &length))
             continue;
+        if(blocksHarborSpot(bldFlag, route) && !findRoadAroundHarborSpots(bldFlag, pt, route, length))
+            continue;
         const unsigned maxNon = routeFlaggable(route);
-        if(maxNon > 2 || blocksHarborSpot(bldFlag, route))
+        if(maxNon > 2)
             continue;
         const unsigned cost = 10u * length + distance / 4u + 10u * maxNon;
         if(cost < bestCost)
@@ -2586,22 +2588,25 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
                 if(isNearPendingSite(pt) || isReservedForHarbor(bt, pt))
                     continue;
                 const unsigned frontDist = frontierDistance(pt);
-                if(frontDist == 0)
+                const bool claimsHarborSpot =
+                  std::any_of(wantedHarborSpots.begin(), wantedHarborSpots.end(),
+                              [&](MapPoint spot) { return gwb.CalcDistance(pt, spot) + 1 < claimR; });
+                if(frontDist == 0 && !claimsHarborSpot)
                     continue;
                 const unsigned wantedSpacing = frontDist <= 2 ? milSpacing : milSpacing + 3;
                 unsigned minD = UINT_MAX;
                 for(MapPoint mp : milPos)
                     minD = std::min(minD, gwb.CalcDistance(pt, mp));
                 const bool inColony = !colonies.empty() && walkDistances_[gwb.GetIdx(pt)] == UINT_MAX;
-                if(minD < wantedSpacing
-                   || ((inColony || AIParams::get().milRuleCheck != 0) && gwb.IsMilitaryBuildingNearNode(pt, playerId)))
+                // Um den Hafenplatz freizubekommen, ist oft nur an einer Stelle Platz: Mindestabstand genügt
+                const bool onlyRuleSpacing = inColony || claimsHarborSpot;
+                if((minD < wantedSpacing && !claimsHarborSpot)
+                   || ((onlyRuleSpacing || AIParams::get().milRuleCheck != 0)
+                       && gwb.IsMilitaryBuildingNearNode(pt, playerId)))
                     continue;
                 // LANDGEWINN-Gate: kein Expansions-Militärgebäude, wenn sein Radius
                 // kaum NUTZBARES neues Land abdeckt (z.B. am Wasser-/Gebirgsrand,
                 // wo nur Wasser/Felsspitzen "erobert" würden). minLandGain=0 -> aus.
-                const bool claimsHarborSpot =
-                  std::any_of(wantedHarborSpots.begin(), wantedHarborSpots.end(),
-                              [&](MapPoint spot) { return gwb.CalcDistance(pt, spot) < claimR; });
                 if(minLandGain > 0 && !claimsHarborSpot && usableLandGain(pt, claimR) < minLandGain)
                     continue;
                 const int frontier = frontierScore(pt);
@@ -2616,8 +2621,8 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
                     dist = static_cast<int>(gwb.CalcDistance(pt, hqPos));
                 // Sektoren mit weniger eigenem MilitÃ¤r bevorzugen (gleichmÃ¤ÃŸig in
                 // ALLE Richtungen expandieren statt sich in eine zu verbeiÃŸen).
-                const int sectorPenalty = hqPos.isValid() && !inColony ? sectorMil[sectorOf(pt)] * 15 : 0;
-                const int indirectPenalty = frontDist > 2 ? 18 : 0;
+                const int sectorPenalty = hqPos.isValid() && !onlyRuleSpacing ? sectorMil[sectorOf(pt)] * 15 : 0;
+                const int indirectPenalty = frontDist > 2 && !claimsHarborSpot ? 18 : 0;
                 const int landValue = (scarce ? neutralLandValue(pt, claimR) : 0)
                                       + (goldWeight > 0 ? goldValue(pt, claimR) : 0)
                                       + (claimsHarborSpot ? AIParams::get().harborSpotWeight : 0)
