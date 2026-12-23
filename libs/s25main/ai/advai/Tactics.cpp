@@ -140,6 +140,7 @@ TacticProfile getProfile(Tactic tactic)
             p.extraOreMines = 2;
             p.extraFarms = 1;
             p.armoriesPer100Smelters = 75;
+            p.pickaxesFirst = true;
             p.milSettingsBonus = {{2, 0, 0, 0, 0, 0, 0, 0}};
             break;
         case Tactic::LandElite:

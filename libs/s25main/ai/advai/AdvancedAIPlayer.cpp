@@ -569,6 +569,8 @@ void AdvancedAIPlayer::runEconomy()
       BuildingType::Storehouse,
     };
 
+    balanceMines();
+
     // Bis zu mehreren Bauvorhaben pro Tick (Wirtschaft schneller hochfahren).
     int built = 0;
     for(BuildingType bt : order)
@@ -579,6 +581,39 @@ void AdvancedAIPlayer::runEconomy()
                 break;
         }
     }
+}
+
+void AdvancedAIPlayer::balanceMines()
+{
+    if(AIParams::get().mineBalance == 0 || currentGF_ < nextMineBalanceGF_)
+        return;
+    // So viel liegt ungenutzt herum, während das andere fehlt
+    constexpr int kUnused = 30;
+    constexpr int kMissing = 8;
+    const int coal = stock(GoodType::Coal);
+    const int ore = stock(GoodType::IronOre);
+    BuildingType surplus, missing;
+    if(coal >= kUnused && ore < kMissing)
+    {
+        surplus = BuildingType::CoalMine;
+        missing = BuildingType::IronMine;
+    } else if(ore >= kUnused && coal < ore / 2)
+    {
+        surplus = BuildingType::IronMine;
+        missing = BuildingType::CoalMine;
+    } else
+        return;
+    // Nur, wenn es allein an Bergleuten liegt
+    if(countSites(missing) + countPendingSites(missing) > 0 || wantedCount(missing) <= total(missing)
+       || staffableCount(missing) > total(missing) || countBuildings(surplus) < 2)
+        return;
+    const auto& mines = aii.GetBuildings(surplus);
+    const nobUsual* worst = *std::min_element(mines.begin(), mines.end(), [](const nobUsual* a, const nobUsual* b) {
+        return a->GetProductivity() < b->GetProductivity();
+    });
+    aii.DestroyBuilding(worst->GetPos());
+    constexpr unsigned kWaitGF = 3000; // bis der Bergmann zurück ist und das neue Bergwerk steht
+    nextMineBalanceGF_ = currentGF_ + kWaitGF;
 }
 
 bool AdvancedAIPlayer::runOpening()
@@ -940,7 +975,7 @@ int AdvancedAIPlayer::wantedCount(BuildingType bt) const
                                        + std::max(total(BuildingType::Brewery), plannedBreweries())
                                        + plannedDonkeyBreeders();
             return (total(BuildingType::Farm) > 0 || mines) ?
-                     std::max(1, (waterConsumers + 1) / 2) :
+                     std::max(1, AIParams::get().wellPlan != 0 ? waterConsumers : (waterConsumers + 1) / 2) :
                      0;
         }
         case BuildingType::Fishery: return 1 + mil / 5 + (mines ? 1 : 0) + ((mines && foodStock == 0) ? 1 : 0);
@@ -2757,6 +2792,13 @@ void AdvancedAIPlayer::adjustToolProduction()
         // robuste Dauerproduktion; das Spar-Verhalten gibt es bewusst nur mit Addon.
         for(const Tool t : helpers::enumRange<Tool>())
             ts[t] = static_cast<uint8_t>(std::min(10, demand[t] > 0 ? 2 + demand[t] * 2 : 0));
+        // Fehlen Bergleute, geht das Eisen vor allem in Spitzhacken statt in Bauwerkzeug
+        if(profile_.pickaxesFirst && demand[Tool::PickAxe] > 0)
+        {
+            constexpr uint8_t kOtherTools = 3;
+            for(const Tool t : helpers::enumRange<Tool>())
+                ts[t] = t == Tool::PickAxe ? 10 : std::min(ts[t], kOtherTools);
+        }
     }
 
     // Nur senden, wenn sich Einstellungen ODER Bestellungen Ã¤ndern (kein GC-Spam).
