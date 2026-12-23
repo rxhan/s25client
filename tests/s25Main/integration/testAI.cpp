@@ -11,6 +11,7 @@
 #include "buildings/noBuildingSite.h"
 #include "buildings/nobBaseWarehouse.h"
 #include "buildings/nobMilitary.h"
+#include "buildings/nobUsual.h"
 #include "factories/AIFactory.h"
 #include "factories/BuildingFactory.h"
 #include "figures/nofPassiveSoldier.h"
@@ -21,6 +22,7 @@
 #include "nodeObjs/noFlag.h"
 #include "nodeObjs/noTree.h"
 #include "gameTypes/GameTypesOutput.h"
+#include "gameTypes/GoodsAndPeopleArray.h"
 #include "gameData/BuildingConsts.h"
 #include "gameData/BuildingProperties.h"
 #include "gameData/MilitaryConsts.h"
@@ -32,6 +34,7 @@
 namespace {
 // We need border land
 using BiggerWorldWithGCExecution = WorldWithGCExecution<1, 24, 22>;
+using LargeWorldWithGCExecution = WorldWithGCExecution<1, 60, 60>;
 using EmptyWorldFixture1P = WorldFixture<CreateEmptyWorld, 1>;
 using EmptyWorldFixture2P = WorldFixture<CreateEmptyWorld, 2>;
 
@@ -342,6 +345,64 @@ BOOST_FIXTURE_TEST_CASE(BuildWoodIndustry, WorldWithGCExecution<1>)
     BOOST_TEST(playerHasBld(player, BuildingType::Sawmill));
     BOOST_TEST(playerHasBld(player, BuildingType::Woodcutter));
     BOOST_TEST(playerHasBld(player, BuildingType::Forester));
+}
+
+// Armories are paused if tools are more important, but must continue afterwards
+BOOST_FIXTURE_TEST_CASE(AdvancedAIReenablesArmory, BiggerWorldWithGCExecution)
+{
+    const MapPoint armoryPos = world.MakeMapPoint(hqPos + Position(4, 0));
+    auto* armory = dynamic_cast<nobUsual*>(
+      BuildingFactory::CreateBuilding(world, BuildingType::Armory, armoryPos, curPlayer, Nation::Romans));
+    BOOST_TEST_REQUIRE(armory);
+    this->SetProductionEnabled(armoryPos, false);
+    BOOST_TEST_REQUIRE(armory->IsProductionDisabled());
+
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    for(unsigned gf = 0; gf < 2000 && armory->IsProductionDisabled(); gf++)
+    {
+        em.ExecuteNextGF();
+        ai.RunGF(em.GetCurrentGF(), true);
+        for(gc::GameCommandPtr& gc : ai.FetchGameCommands())
+            gc->Execute(world, curPlayer);
+        BOOST_TEST_REQUIRE(world.GetSpecObj<nobUsual>(armoryPos) == armory);
+    }
+    BOOST_TEST(!armory->IsProductionDisabled());
+}
+
+// Military buildings without soldiers don't gain any land
+BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsOnlyMilitaryItCanOccupy, LargeWorldWithGCExecution)
+{
+    constexpr unsigned numSoldiers = 3;
+    GamePlayer& player = world.GetPlayer(curPlayer);
+    auto* hq = world.GetSpecObj<nobBaseWarehouse>(hqPos);
+    BOOST_TEST_REQUIRE(hq);
+    GoodsAndPeopleCounts goods;
+    goods.goods[GoodType::Boards] = 200;
+    goods.goods[GoodType::Stones] = 200;
+    goods.goods[GoodType::Hammer] = 10;
+    goods.people[Job::Helper] = 50;
+    goods.people[Job::Builder] = 10;
+    goods.people[Job::Planer] = 10;
+    goods.people[Job::Private] = numSoldiers;
+    hq->AddToInventory(goods, true);
+
+    const BuildingRegister& blds = player.GetBuildingRegister();
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    unsigned maxMilitary = 0;
+    for(unsigned gf = 0; gf < 15000; gf++)
+    {
+        em.ExecuteNextGF();
+        ai.RunGF(em.GetCurrentGF(), true);
+        for(gc::GameCommandPtr& gc : ai.FetchGameCommands())
+            gc->Execute(world, curPlayer);
+        const auto numSites =
+          helpers::count_if(blds.GetBuildingSites(), [](const noBuildingSite* site) {
+              return BuildingProperties::IsMilitary(site->GetBuildingType());
+          });
+        maxMilitary = std::max<unsigned>(maxMilitary, blds.GetMilitaryBuildings().size() + numSites);
+    }
+    BOOST_TEST(maxMilitary >= numSoldiers);
+    BOOST_TEST(maxMilitary <= numSoldiers + 2u);
 }
 
 // With very few boards the AI must finish its first sawmill instead of spreading the boards over many sites
