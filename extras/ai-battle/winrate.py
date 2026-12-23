@@ -30,6 +30,7 @@ REPO = Path(__file__).resolve().parents[2]
 WARES = ["vlow", "low", "normal", "alot"]
 WARES_NAMES = {"vlow": "sehr wenig", "low": "wenig", "normal": "mittel", "alot": "viel"}
 GF_PER_MINUTE = 1200
+TACTIC_NAMES = {"pressure": "Dauerdruck", "land_elite": "Fläche und Elite", "safe_buildup": "Sicherer Aufbau"}
 # Kennzahlen je Zeitpunkt: (Schlüssel, Bezeichnung, Minute)
 MILESTONES = [
     ("boards", "Bretter produziert", 30),
@@ -165,12 +166,21 @@ def group(games, key):
     return list(result.items())
 
 
+def main_tactic(game):
+    """Taktik, die die AdvancedAI in dieser Partie am längsten gespielt hat"""
+    used = [p["tactic"] for p in (snap["players"][game["seat"]] for snap in game.get("snapshots", [])) if "tactic" in p]
+    return TACTIC_NAMES[statistics.mode(used)] if used else "ohne"
+
+
 def report_vs_jh(games):
     lines = ["## AdvancedAI gegen JH", ""]
     lines += table("Gesamt", [("alle", games)]) + [""]
     lines += table("Startwaren", [(WARES_NAMES[w], g) for w, g in group(games, lambda g: g["wares"])]) + [""]
     lines += table("Karte", group(games, lambda g: Path(g["map"]).stem)) + [""]
     lines += table("Startplatz", sorted(group(games, lambda g: f"Spieler {g['seat'] + 1}"))) + [""]
+    by_tactic = sorted(group(games, main_tactic))
+    if len(by_tactic) > 1:
+        lines += table("Überwiegende Taktik", by_tactic) + [""]
     return lines + report_milestones(games)
 
 

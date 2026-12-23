@@ -4,6 +4,7 @@
 
 #include "PointOutput.h"
 #include "RttrForeachPt.h"
+#include "addons/const_addons.h"
 #include "ai/AIPlayer.h"
 #include "ai/advai/AdvancedAIPlayer.h"
 #include "ai/aijh/AIPlayerJH.h"
@@ -380,6 +381,35 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIFinishesSawmillWithVeryLowWares, BiggerWorldWi
         BOOST_TEST_REQUIRE(boardsNeeded <= startBoards);
     }
     BOOST_TEST(!blds.GetBuildings(BuildingType::Sawmill).empty());
+}
+
+BOOST_FIXTURE_TEST_CASE(AdvancedAIChangesTacticWithSettingsAndPacts, WorldWithGCExecution2P)
+{
+    ggs.setSelection(AddonId::PEACEFULMODE, 1);
+    {
+        advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+        ai.RunGF(em.GetCurrentGF(), true);
+        BOOST_TEST_REQUIRE(ai.getTactic().has_value());
+        BOOST_TEST((*ai.getTactic() == advai::Tactic::SafeBuildup));
+    }
+    ggs.setSelection(AddonId::PEACEFULMODE, 0);
+
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    ai.RunGF(em.GetCurrentGF(), true);
+    BOOST_TEST_REQUIRE(ai.getTactic().has_value());
+    BOOST_TEST((*ai.getTactic() != advai::Tactic::SafeBuildup));
+
+    // Without attackable enemies the AI only builds up
+    for(unsigned i = 0; i < world.GetNumPlayers(); i++)
+        world.GetPlayer(i).team = Team::Team1;
+    for(unsigned i = 0; i < world.GetNumPlayers(); i++)
+        world.GetPlayer(i).MakeStartPacts();
+    for(unsigned i = 0; i < 1200; i++)
+    {
+        em.ExecuteNextGF();
+        ai.RunGF(em.GetCurrentGF(), false);
+    }
+    BOOST_TEST((*ai.getTactic() == advai::Tactic::SafeBuildup));
 }
 
 namespace {

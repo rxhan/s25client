@@ -12,6 +12,7 @@
 #pragma once
 
 #include "OpeningPlan.h"
+#include "Tactics.h"
 #include "ai/AIEventManager.h"
 #include "ai/AIPlayer.h"
 #include "helpers/EnumArray.h"
@@ -43,6 +44,9 @@ public:
     void RunGF(unsigned gf, bool gfisnwf) override;
     void OnChatMessage(unsigned /*sendPlayerId*/, ChatDestination, const std::string& /*msg*/) override {}
 
+    /// Aktuelle Grundtaktik. Leer, solange keine gewählt oder die Taktikwahl abgeschaltet ist.
+    const boost::optional<Tactic>& getTactic() const { return tacticSelector_.current(); }
+
 private:
     // ---- Schicht-Einstiegspunkte (amortisiert getaktet) ----
     void runInit();
@@ -56,6 +60,13 @@ private:
     /// die Schmiede). Nutzt Direkt-Bestellung, wenn das Addon TOOL_ORDERING aktiv ist.
     void adjustToolProduction();
     void manageRecruitWarehouse();
+
+    // ---- Grundtaktik (s. Tactics.h) ----
+    /// Bewertet die Lage neu und stellt das Verhalten um, wenn sich die Taktik ändert.
+    void updateTactic();
+    Situation assessSituation() const;
+    /// Laufwege vom eigenen Startplatz zu allen Feldern (nur Gelände, das ändert sich nicht)
+    void calcWalkDistances();
 
     // ---- Reaktive Schicht (AIEvents -> sofortige Reaktion) ----
     void drainEvents();
@@ -220,6 +231,10 @@ private:
         unsigned orderedGF;
     };
     std::vector<PendingSite> pendingSites_;
+    TacticSelector tacticSelector_;
+    TacticProfile profile_;
+    std::vector<unsigned> walkDistances_; ///< je Feld, UINT_MAX = zu Fuß nicht erreichbar
+    std::vector<MapPoint> startPositions_; ///< je Spieler, auch nach Verlust des HQ
     OpeningPlan openingPlan_;
     helpers::EnumArray<int, BuildingType> openingFails_{}; ///< vergebliche Platzsuchen je Gebäudetyp
     bool openingPlaced_ = false; ///< alle Gebäude des Eröffnungsplans gesetzt (oder nicht setzbar)
