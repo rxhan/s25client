@@ -9,6 +9,8 @@
 #include "gameTypes/GameSettingTypes.h"
 #include <boost/optional.hpp>
 #include <array>
+#include <map>
+#include <string>
 
 namespace advai {
 
@@ -94,5 +96,8 @@ struct TacticProfile
 };
 
 TacticProfile getProfile(Tactic tactic);
+
+/// Ersetzt einzelne Werte des Profils, um sie ohne Neubau zu messen (s. AIParams::profileOverrides).
+void applyProfileOverrides(TacticProfile& profile, const std::map<std::string, int>& overrides);
 
 } // namespace advai

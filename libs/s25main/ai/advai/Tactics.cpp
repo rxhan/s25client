@@ -3,6 +3,7 @@
 
 #include "Tactics.h"
 #include "helpers/EnumRange.h"
+#include <type_traits>
 
 namespace advai {
 
@@ -160,6 +161,28 @@ TacticProfile getProfile(Tactic tactic)
             break;
     }
     return p;
+}
+
+void applyProfileOverrides(TacticProfile& p, const std::map<std::string, int>& overrides)
+{
+    const auto apply = [&overrides](const char* name, auto& value) {
+        const auto it = overrides.find(name);
+        if(it != overrides.end())
+            value = static_cast<std::decay_t<decltype(value)>>(it->second);
+    };
+    apply("attack", p.attack);
+    apply("attackIntervalPct", p.attackIntervalPct);
+    apply("attackMinSoldiersPct", p.attackMinSoldiersPct);
+    apply("attackFractionPct", p.attackFractionPct);
+    apply("expandPerTickBonus", p.expandPerTickBonus);
+    apply("bigMilitaryEarlier", p.bigMilitaryEarlier);
+    apply("extraOreMines", p.extraOreMines);
+    apply("extraGoldMines", p.extraGoldMines);
+    apply("extraFarms", p.extraFarms);
+    apply("armoriesPer100Smelters", p.armoriesPer100Smelters);
+    apply("pickaxesFirst", p.pickaxesFirst);
+    for(unsigned i = 0; i < p.milSettingsBonus.size(); ++i)
+        apply(("mil" + std::to_string(i)).c_str(), p.milSettingsBonus[i]);
 }
 
 } // namespace advai
