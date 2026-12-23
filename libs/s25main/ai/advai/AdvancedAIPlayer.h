@@ -31,6 +31,7 @@
 #include <vector>
 
 class GameWorldBase;
+class nobBaseMilitary;
 class noFlag;
 namespace AIEvent {
 class Base;
@@ -179,8 +180,9 @@ private:
     /// Reichen die Soldaten nicht mehr, um jedes Militärgebäude gut zu besetzen?
     bool soldiersScarce() const;
     bool tryAttack();
-    /// Greift das Ziel mit dem besten Kräfteverhältnis an, falls es eines gibt.
-    bool attackBestTarget();
+    /// Greift das Ziel mit dem besten Kräfteverhältnis an, falls es eines gibt. Soldaten aus
+    /// usedBuildings zählen nicht mit, die Gebäude der Angreifer werden dort ergänzt.
+    bool attackBestTarget(std::vector<const nobBaseMilitary*>& usedBuildings);
     /// Gold-Kette schließen: ein INLAND-Wachturm/-Burg nahe der Münzprägerei wird
     /// zum dedizierten "Beförderungs-Gebäude" – Gold dorthin (sonst aus), und per
     /// Truppenlimit werden Generäle (max. Rang) ausgelagert, damit ständig frische

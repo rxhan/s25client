@@ -476,6 +476,7 @@ void AdvancedAIPlayer::updateTactic()
             return;
     }
     profile_ = getProfile(*tacticSelector_.current());
+    applyProfileOverrides(profile_, AIParams::get().profileOverrides);
     // Bei der ersten Wahl stellt runInit die Regler ein
     if(previous)
         adjustSettings();
@@ -2440,7 +2441,13 @@ bool AdvancedAIPlayer::tryAttack()
        || soldiersAvailable() < P.attackMinSoldiers * static_cast<int>(profile_.attackMinSoldiersPct) / 100)
         return false;
     if(P.attackPlan != 0)
-        return attackBestTarget();
+    {
+        std::vector<const nobBaseMilitary*> attackers;
+        int numAttacks = 0;
+        while(numAttacks < std::max(1, profile_.attackTargets) && attackBestTarget(attackers))
+            ++numAttacks;
+        return numAttacks > 0;
+    }
 
     for(const nobMilitary* mb : aii.GetMilitaryBuildings())
     {
@@ -2468,7 +2475,7 @@ bool AdvancedAIPlayer::tryAttack()
     return false;
 }
 
-bool AdvancedAIPlayer::attackBestTarget()
+bool AdvancedAIPlayer::attackBestTarget(std::vector<const nobBaseMilitary*>& usedBuildings)
 {
     const AIParams& P = AIParams::get();
     std::vector<const nobBaseMilitary*> targets;
@@ -2489,18 +2496,26 @@ bool AdvancedAIPlayer::attackBestTarget()
     const nobBaseMilitary* best = nullptr;
     unsigned bestRatio = 0;
     unsigned bestAttackers = 0;
+    std::vector<const nobBaseMilitary*> bestSources;
     for(const nobBaseMilitary* target : targets)
     {
         unsigned attackers = 0;
         unsigned strength = 0;
+        std::vector<const nobBaseMilitary*> sources;
         for(const nobBaseMilitary* own : gwb.LookForMilitaryBuildings(target->GetPos(), 2))
         {
             if(own->GetPlayer() != playerId || !BuildingProperties::IsMilitary(own->GetBuildingType())
                || own->IsUnderAttack())
                 continue;
+            // Soldaten nicht doppelt einplanen: Der Angriffsbefehl wirkt erst später, bis dahin
+            // sieht das Gebäude noch voll besetzt aus.
+            if(std::find(usedBuildings.begin(), usedBuildings.end(), own) != usedBuildings.end())
+                continue;
             unsigned count = 0;
             strength += static_cast<const nobMilitary*>(own)->GetSoldiersStrengthForAttack(target->GetPos(), count);
             attackers += count;
+            if(count > 0)
+                sources.push_back(own);
         }
         if(attackers == 0)
             continue;
@@ -2516,13 +2531,17 @@ bool AdvancedAIPlayer::attackBestTarget()
             best = target;
             bestRatio = ratio;
             bestAttackers = attackers;
+            bestSources = std::move(sources);
         }
     }
     if(!best)
         return false;
     const int limit = std::max(1, soldiersAvailable() * P.attackFractionPct / 100
                                     * static_cast<int>(profile_.attackFractionPct) / 100);
-    return aii.Attack(best->GetPos(), std::min(bestAttackers, static_cast<unsigned>(limit)), true);
+    if(!aii.Attack(best->GetPos(), std::min(bestAttackers, static_cast<unsigned>(limit)), true))
+        return false;
+    usedBuildings.insert(usedBuildings.end(), bestSources.begin(), bestSources.end());
+    return true;
 }
 
 // ===========================================================================

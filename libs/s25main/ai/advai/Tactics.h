@@ -9,6 +9,8 @@
 #include "gameTypes/GameSettingTypes.h"
 #include <boost/optional.hpp>
 #include <array>
+#include <map>
+#include <string>
 
 namespace advai {
 
@@ -75,6 +77,8 @@ struct TacticProfile
     unsigned attackIntervalPct = 100;
     unsigned attackMinSoldiersPct = 100;
     unsigned attackFractionPct = 100;
+    /// Höchstens so viele Ziele gleichzeitig angreifen, jedes aus anderen Gebäuden
+    int attackTargets = 1;
 
     // --- Expansion ---
     int expandPerTickBonus = 0;
@@ -94,5 +98,8 @@ struct TacticProfile
 };
 
 TacticProfile getProfile(Tactic tactic);
+
+/// Ersetzt einzelne Werte des Profils, um sie ohne Neubau zu messen (s. AIParams::profileOverrides).
+void applyProfileOverrides(TacticProfile& profile, const std::map<std::string, int>& overrides);
 
 } // namespace advai

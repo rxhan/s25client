@@ -12,6 +12,7 @@
 #include <array>
 #include <cstdlib>
 #include <fstream>
+#include <map>
 #include <string>
 #include <unordered_map>
 
@@ -54,6 +55,9 @@ struct AIParams
     // "tactic0", "tactic1", ... legen sie für einen einzelnen Spieler fest.
     int tactic = 0;
     std::array<int, MAX_PLAYERS> playerTactic = {};
+    /// Einträge "profile.NAME=Wert" ersetzen Werte im Profil der gewählten Taktik (Namen wie in
+    /// TacticProfile, Militärregler als mil0 bis mil7), für A/B-Messung.
+    std::map<std::string, int> profileOverrides;
 
     // Holz-Ökonomie (karten-skalierter Ausbau der Holzkette).
     // Vor dem ersten Bau wird die verfügbare Waldfläche geprüft (surveyWoodResources);
@@ -176,6 +180,12 @@ private:
         p.playerTactic.fill(p.tactic);
         for(unsigned i = 0; i < p.playerTactic.size(); ++i)
             getI(("tactic" + std::to_string(i)).c_str(), p.playerTactic[i]);
+        const std::string profilePrefix = "profile.";
+        for(const auto& entry : kv)
+        {
+            if(entry.first.compare(0, profilePrefix.size(), profilePrefix) == 0)
+                getI(entry.first.c_str(), p.profileOverrides[entry.first.substr(profilePrefix.size())]);
+        }
         getI("placeResourceWeight", p.placeResourceWeight);
         getI("placeDistanceBase", p.placeDistanceBase);
         getI("woodChainScaling", p.woodChainScaling);
