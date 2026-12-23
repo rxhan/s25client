@@ -7,6 +7,7 @@
 #include "GlobalGameSettings.h"
 #include "PlayerInfo.h"
 #include "Savegame.h"
+#include "ai/advai/AdvancedAIPlayer.h"
 #include "buildings/nobMilitary.h"
 #include "factories/AIFactory.h"
 #include "network/PlayerGameCommands.h"
@@ -216,7 +217,11 @@ void HeadlessGame::TakeSnapshot()
            << ",\"productivity\":" << player.GetStatisticCurrentValue(StatisticType::Productivity)
            << ",\"vanquished\":" << player.GetStatisticCurrentValue(StatisticType::Vanquished)
            << ",\"produced\":" << producedTotal << ",\"boards\":" << produced[MERCHANDISE_BOARDS]
-           << ",\"weapons\":" << produced[MERCHANDISE_WEAPONS] << ",\"coins\":" << produced[MERCHANDISE_COINS] << "}";
+           << ",\"weapons\":" << produced[MERCHANDISE_WEAPONS] << ",\"coins\":" << produced[MERCHANDISE_COINS];
+        const auto* advAI = dynamic_cast<const advai::AdvancedAIPlayer*>(players_[playerId].get());
+        if(advAI && advAI->getTactic())
+            ss << ",\"tactic\":\"" << advai::toString(*advAI->getTactic()) << "\"";
+        ss << "}";
         snapshot.players.push_back(ss.str());
     }
     snapshots_.push_back(std::move(snapshot));

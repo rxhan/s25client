@@ -8,6 +8,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
+#include "gameData/MaxPlayers.h"
 #include <array>
 #include <cstdlib>
 #include <fstream>
@@ -48,6 +49,12 @@ struct AIParams
     int placeResourceWeight = 15; // optimiert
     int placeDistanceBase = 253;  // optimiert
 
+    // Grundtaktik (s. Tactics.h): 0 = nach Lage wählen (Default), 1 = Dauerdruck,
+    // 2 = Fläche und Elite, 3 = Sicherer Aufbau, -1 = keine (Grundverhalten, für A/B-Messung).
+    // "tactic0", "tactic1", ... legen sie für einen einzelnen Spieler fest.
+    int tactic = 0;
+    std::array<int, MAX_PLAYERS> playerTactic = {};
+
     // Holz-Ökonomie (karten-skalierter Ausbau der Holzkette).
     // Vor dem ersten Bau wird die verfügbare Waldfläche geprüft (surveyWoodResources);
     // auf normalen Karten wird die Kette in Einheiten (1 Säge + 2 Holzfäller + 1 Förster)
@@ -77,7 +84,7 @@ struct AIParams
     // {10,5,5,5,8,8,8,8}. Alle 8 optimiert; [4]=Inland klein (Auslagerung an Front),
     // [7]=Grenze voll. [0]Rekrut [1]VerteidStärke [2]aktiveVert [3]Angriff
     // [4]Inland [5]Mittel [6]Hafen [7]Grenze
-    std::array<int, 8> milSettings = {{8, 4, 3, 8, 5, 3, 7, 8}};
+    std::array<int, 8> milSettings = {{8, 4, 3, 5, 5, 3, 7, 8}};
 
     /// Einmalig (lazy) geladene Instanz.
     static const AIParams& get()
@@ -155,6 +162,10 @@ private:
         getI("attackMinSoldiers", p.attackMinSoldiers);
         getI("attackFractionPct", p.attackFractionPct);
         getI("minExpansionLandGain", p.minExpansionLandGain);
+        getI("tactic", p.tactic);
+        p.playerTactic.fill(p.tactic);
+        for(unsigned i = 0; i < p.playerTactic.size(); ++i)
+            getI(("tactic" + std::to_string(i)).c_str(), p.playerTactic[i]);
         getI("placeResourceWeight", p.placeResourceWeight);
         getI("placeDistanceBase", p.placeDistanceBase);
         getI("woodChainScaling", p.woodChainScaling);
