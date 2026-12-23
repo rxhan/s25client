@@ -53,7 +53,7 @@ TacticScores rateTactics(const Situation& s)
     TacticScores scores{};
     // Aufbau ohne Angriffe gelingt gegen erreichbare Gegner selten -> nur, wenn es keine gibt.
     scores[Tactic::SafeBuildup] = 0;
-    if(!s.attacksUseful || !s.enemyDistance)
+    if(!s.attacksUseful || (!s.enemyDistance && !s.enemyBySea))
     {
         scores[Tactic::Pressure] = scores[Tactic::LandElite] = -1;
         return scores;
@@ -67,9 +67,11 @@ TacticScores rateTactics(const Situation& s)
     if(remaining > 0)
         pressure += startWaresPressure(s.startWares) * remaining / kStartWaresFadeMinutes;
 
-    if(*s.enemyDistance <= kNearEnemy)
+    // Übers Meer dauert der Angriff noch länger als auf dem weitesten Landweg
+    const unsigned enemyDistance = s.enemyDistance.value_or(kFarEnemy);
+    if(enemyDistance <= kNearEnemy)
         pressure += 15;
-    else if(*s.enemyDistance >= kFarEnemy)
+    else if(enemyDistance >= kFarEnemy)
         pressure -= 15;
 
     if(s.openLand >= kMuchOpenLand)

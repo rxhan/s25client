@@ -102,6 +102,22 @@ struct AIParams
     int graniteMines = 1;         // Granitbergwerke, wenn die Steinbrüche nicht mehr reichen
     int attackStrengthPct = 130;  // so stark müssen die Angreifer im Vergleich zu den Verteidigern sein
 
+    // Militärgebäude nur dort beauftragen, wo die Spielregeln sie zulassen (Abstand auch zu Baustellen).
+    // 1 = überall, 0 = nur in Kolonien
+    int milRuleCheck = 0;
+
+    // Seefahrt und Seeangriffe
+    int seaAttack = 1;           // 1 = Seeangriffe an (Default), 0 = aus (für A/B-Messung)
+    int seaMinMilitary = 6;      // Hafen ab so vielen Militärgebäuden, wenn der Gegner nur per Schiff erreichbar ist
+    int seaMinMilitaryLand = 15; // ... und sonst: an Land wird die Partie früher entschieden
+    int harborSpotWeight = 80;   // Zuschlag für Militärgebäude, die den ersten Hafenplatz einnehmen
+    int colonyWeight = 60;       // Zuschlag für Militärgebäude in Kolonien, sonst bleiben sie beim Hafen stehen
+    int maxShips = 6;
+    int harborGarrison = 24;  // so viele Soldaten sollen am Hafen für Seeangriffe Platz haben
+    int seaMinAttackers = 5;  // kleinere Landungen lohnen die Überfahrt nicht
+    int seaStrengthPct = 150; // wie attackStrengthPct, mit Reserve: Nachschub kommt nur per Schiff
+    int minColonyValue = 60;  // so viele freie Bauplätze (Gold zählt mehr) braucht eine Kolonie
+
     // Militär-Schieberegler (8 Werte). Maxima lt. MILITARY_SETTINGS_SCALE:
     // {10,5,5,5,8,8,8,8}. Alle 8 optimiert; [4]=Inland klein (Auslagerung an Front),
     // [7]=Grenze voll. [0]Rekrut [1]VerteidStärke [2]aktiveVert [3]Angriff
@@ -225,6 +241,17 @@ private:
         getI("duelStrength", p.duelStrength);
         getI("graniteMines", p.graniteMines);
         getI("attackStrengthPct", p.attackStrengthPct);
+        getI("milRuleCheck", p.milRuleCheck);
+        getI("seaAttack", p.seaAttack);
+        getI("seaMinMilitary", p.seaMinMilitary);
+        getI("seaMinMilitaryLand", p.seaMinMilitaryLand);
+        getI("harborSpotWeight", p.harborSpotWeight);
+        getI("colonyWeight", p.colonyWeight);
+        getI("maxShips", p.maxShips);
+        getI("harborGarrison", p.harborGarrison);
+        getI("seaMinAttackers", p.seaMinAttackers);
+        getI("seaStrengthPct", p.seaStrengthPct);
+        getI("minColonyValue", p.minColonyValue);
         for(int i = 0; i < 8; ++i)
             getI(("mil" + std::to_string(i)).c_str(), p.milSettings[i]);
         return p;

@@ -165,6 +165,8 @@ private:
     /// Wegenetz getrennt sind, wieder an (ohne sie bei Misserfolg abzureißen).
     void reconnectOrphanedBuildings();
     void runConnect();
+    /// Reißt eine Baustelle ab, die sich nicht anbinden lässt
+    void giveUpSite(MapPoint pt);
     bool isFlagConnected(MapPoint flagPos) const;
 
     /// Periodische Wegenetz-Optimierung: erkennt Staus (volle Fahnen) und baut
@@ -201,6 +203,10 @@ private:
     bool tryAttack();
     /// Greift das Ziel mit dem besten Kräfteverhältnis an, falls es eines gibt.
     bool attackBestTarget();
+    /// Wert eines Soldaten im Kampf. Ein General besiegt im Schnitt sechs Gefreite nacheinander,
+    /// die Trefferpunkte (3 bis 7) unterschätzen das. Werte aus den Zweikampf-Regeln in noFighting
+    /// berechnet: besiegte Gefreite je Dienstgrad, im Verhältnis zum Gefreiten.
+    static unsigned soldierStrength(unsigned rank);
     /// Gold-Kette schließen: ein INLAND-Wachturm/-Burg nahe der Münzprägerei wird
     /// zum dedizierten "Beförderungs-Gebäude" – Gold dorthin (sonst aus), und per
     /// Truppenlimit werden Generäle (max. Rang) ausgelagert, damit ständig frische
@@ -216,13 +222,44 @@ private:
     /// Am besten geeignetes Gebäude für die Kaserne oder nullptr, wenn sich keine lohnt.
     const nobMilitary* findPromotionHub() const;
 
-    // ---- See & Expeditionen ----
+    // ---- See (AdvancedAIPlayerSea.cpp) ----
+    /// Hafen, Werft, Schiffe, Truppen am Hafen, Kolonien und Spähschiffe
     void runSea();
-    bool buildOnHarborSpot();         ///< Hafengebäude auf freiem Hafenplatz errichten
-    bool buildShipyardNearHarbor();   ///< Werft in Hafennähe errichten
-    void setShipyardsToShips();       ///< alle Werften auf Schiffsbau stellen
-    void considerExpedition();        ///< Expedition starten, wenn Schiff verfügbar
-    void foundColonyAt(MapPoint pos); ///< wartendes Expeditionsschiff gründet Kolonie
+    /// Zusammenhängendes begehbares Land nummerieren (nur Gelände, das ändert sich nicht)
+    void calcLandRegions();
+    bool onSameLand(MapPoint a, MapPoint b) const;
+    /// Kommt man vom eigenen Startplatz mit Schiffen zu diesem Land und sind Seeangriffe erlaubt?
+    bool isReachableBySea(MapPoint target) const;
+    /// Gibt es Gegner, die nur Schiffe erreichen?
+    bool hasEnemyOnlyBySea() const;
+    /// Hafenplätze am selben Meer, ohne harborId selbst
+    std::vector<HarborId> harborsAcrossSea(HarborId harborId) const;
+    /// Hafenplätze der eigenen Insel, die noch niemandem gehören. Leer, sobald ein Hafen steht
+    /// oder wenn der Gegner auch zu Fuß erreichbar ist.
+    std::vector<MapPoint> harborSpotsToClaim() const;
+    /// Würde dieses Gebäude den Bauplatz für einen eigenen Hafen verbauen?
+    bool isReservedForHarbor(BuildingType bt, MapPoint pt) const;
+    bool blocksHarborSpot(MapPoint start, const std::vector<Direction>& route) const;
+    /// Steht an diesem Hafenplatz weder ein Hafen noch dessen Baustelle?
+    bool isFreeHarborSpot(HarborId harborId) const;
+    bool buildOnHarborSpot();
+    bool buildShipyardNearHarbor();
+    /// Werften auf Schiffe stellen und anhalten, sobald genug Schiffe fahren
+    void manageShipyards();
+    /// Große Militärgebäude am Hafen: Nur aus ihrem Umkreis fahren Soldaten mit
+    bool buildHarborGarrison();
+    /// Startet Expeditionen, solange sich eine Kolonie lohnt, und bricht vergebliche ab
+    void manageExpeditions();
+    /// Schickt wartende Expeditionsschiffe zum besten freien Hafenplatz
+    void directWaitingShips();
+    /// Nutzen einer Kolonie an diesem Hafenplatz, 0 = lohnt nicht
+    int colonyValue(HarborId harborId) const;
+    /// Nutzen des lohnendsten freien Hafenplatzes jenseits des Meeres
+    int bestColonyValue(HarborId harborId) const;
+    /// Erkundungsschiff losschicken: Angreifbar ist nur, was man sieht
+    void scoutEnemyCoast();
+    bool trySeaAttack();
+
     bool placeNear(BuildingType bt, const std::vector<MapPoint>& centers, unsigned radius,
                    unsigned minDistToWarehouse = 0);
 
@@ -286,6 +323,9 @@ private:
     TacticSelector tacticSelector_;
     TacticProfile profile_;
     std::vector<unsigned> walkDistances_; ///< je Feld, UINT_MAX = zu Fuß nicht erreichbar
+    std::vector<unsigned> landRegions_;   ///< je Feld Nummer des Landes, 0 = nicht begehbar
+    std::vector<HarborId> usefulHarbors_; ///< Hafenplätze, von denen Schiffe einen anderen erreichen
+    unsigned nextSeaAttackGF_ = 0;
     std::vector<MapPoint> startPositions_; ///< je Spieler, auch nach Verlust des HQ
     OpeningPlan openingPlan_;
     helpers::EnumArray<int, BuildingType> openingFails_{}; ///< vergebliche Platzsuchen je Gebäudetyp

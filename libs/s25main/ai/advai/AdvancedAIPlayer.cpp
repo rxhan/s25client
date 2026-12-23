@@ -19,7 +19,6 @@
 #include "buildings/nobHQ.h"
 #include "buildings/nobHarborBuilding.h"
 #include "buildings/nobMilitary.h"
-#include "buildings/nobShipYard.h"
 #include "buildings/nobUsual.h"
 #include "figures/nofCarrier.h"
 #include "figures/nofPassiveSoldier.h"
@@ -34,7 +33,6 @@
 #include "pathfinding/RoadPathFinder.h"
 #include "world/GameWorldBase.h"
 #include "nodeObjs/noFlag.h"
-#include "nodeObjs/noShip.h"
 #include "nodeObjs/noSign.h"
 #include "gameTypes/BuildingQuality.h"
 #include "gameTypes/Direction.h"
@@ -67,16 +65,8 @@ namespace {
     constexpr unsigned kSearchRadius = 14;  // Suchradius um Lager/MilitÃ¤rgebÃ¤ude
     constexpr unsigned kAttackScanRadius = 12;
     constexpr unsigned kHubInterval = 150;     // Front verschiebt sich: Besatzungen im Hinterland rasch anpassen
+    constexpr unsigned kSeaAttackInterval = 50; // ein Spähschiff sieht die fremde Küste nur kurz
     constexpr unsigned kTacticInterval = 1200; // Lage einmal je Spielminute bewerten
-
-    /// Wert eines Soldaten im Kampf. Ein General besiegt im Schnitt sechs Gefreite nacheinander,
-    /// die Trefferpunkte (3 bis 7) unterschätzen das. Werte aus den Zweikampf-Regeln in noFighting
-    /// berechnet: besiegte Gefreite je Dienstgrad, im Verhältnis zum Gefreiten.
-    unsigned soldierStrength(unsigned rank)
-    {
-        constexpr std::array<unsigned, NUM_SOLDIER_RANKS> duelStrength = {10, 25, 46, 72, 103};
-        return AIParams::get().duelStrength != 0 ? duelStrength[rank] : HITPOINTS[rank];
-    }
 
     // --- Ãœbersetzung Engine-Notes -> AIEvents (gespiegelt von AIPlayerJH) ---
     void handleBuildingNote(AIEventManager& mgr, const BuildingNote& note)
@@ -123,6 +113,12 @@ namespace {
             mgr.AddAIEvent(std::make_unique<AIEvent::Location>(AIEvent::EventType::ShipBuilt, note.pos));
     }
 } // namespace
+
+unsigned AdvancedAIPlayer::soldierStrength(unsigned rank)
+{
+    constexpr std::array<unsigned, NUM_SOLDIER_RANKS> duelStrength = {10, 25, 46, 72, 103};
+    return AIParams::get().duelStrength != 0 ? duelStrength[rank] : HITPOINTS[rank];
+}
 
 AdvancedAIPlayer::AdvancedAIPlayer(unsigned char playerId, const GameWorldBase& gwb, AI::Level level)
     : AIPlayer(playerId, gwb, level)
@@ -202,6 +198,8 @@ void AdvancedAIPlayer::RunGF(unsigned gf, bool gfisnwf)
         runScouting();
     if((gf + off) % P.seaInterval == 0)
         runSea();
+    if((gf + off) % kSeaAttackInterval == 0)
+        trySeaAttack();
     if((gf + off) % P.settingsInterval == 0)
         adjustSettings();
     else if((gf + off) % kHubInterval == 0 && P.promotionHub != 0)
@@ -278,13 +276,12 @@ void AdvancedAIPlayer::handleEvent(const AIEvent::Base& ev)
         case EventType::ExpeditionWaiting:
         {
             // Expeditionsschiff wartet an einem KÃ¼stenplatz -> Kolonie grÃ¼nden.
-            const auto& loc = static_cast<const Location&>(ev);
-            foundColonyAt(loc.GetPos());
+            directWaitingShips();
             break;
         }
         case EventType::ShipBuilt:
             // Neues Schiff -> ggf. sofort Expedition prÃ¼fen.
-            considerExpedition();
+            manageExpeditions();
             break;
         default:
             // NewColonyFounded -> nÃ¤chster See-Tick baut die Kolonie aus
@@ -371,6 +368,7 @@ void AdvancedAIPlayer::runInit()
     for(unsigned i = 0; i < gwb.GetNumPlayers(); ++i)
         startPositions_.push_back(gwb.GetPlayer(i).GetHQPos());
     calcWalkDistances();
+    calcLandRegions();
     updateTactic();
     adjustSettings();
 }
@@ -430,9 +428,14 @@ Situation AdvancedAIPlayer::assessSituation() const
             continue;
         rivals.push_back(startPositions_[i]);
         const unsigned distance = walkDistances_[gwb.GetIdx(startPositions_[i])];
-        if(distance == UINT_MAX || !aii.IsPlayerAttackable(i))
+        if(!aii.IsPlayerAttackable(i))
             continue;
-        s.enemyDistance = std::min(distance, s.enemyDistance.value_or(UINT_MAX));
+        if(distance != UINT_MAX)
+            s.enemyDistance = std::min(distance, s.enemyDistance.value_or(UINT_MAX));
+        else if(isReachableBySea(startPositions_[i]))
+            s.enemyBySea = true;
+        else
+            continue;
         strongestEnemy = std::max(strongestEnemy, other.GetStatisticCurrentValue(StatisticType::Military));
     }
     if(enemyStrengthVisible && strongestEnemy > 0)
@@ -1267,7 +1270,7 @@ bool AdvancedAIPlayer::placeNear(BuildingType bt, const std::vector<MapPoint>& c
         const MapPoint pt = spot.pt;
         if(!canUseBq(aii.GetBuildingQuality(pt), ci.size))
             continue;
-        if(isNearPendingSite(pt) || !placementAllowed(bt, pt))
+        if(isNearPendingSite(pt) || isReservedForHarbor(bt, pt) || !placementAllowed(bt, pt))
             continue; // typ-spezifischer Freiraum/Abstand (z.B. Bauernhof)
         if(minDistToWarehouse > 0)
         {
@@ -1591,6 +1594,12 @@ bool AdvancedAIPlayer::placementAllowed(BuildingType bt, MapPoint pt) const
                     return false;
             return true;
         }
+        case BuildingType::Shipyard:
+            // Der Schiffsbauer braucht Küste an einem Meer mit Häfen in Laufweite
+            return !isKnownUnreachable(pt)
+                   && std::any_of(
+                     aii.GetHarbors().begin(), aii.GetHarbors().end(),
+                     [&](const nobHarborBuilding* harbor) { return gwb.CalcDistance(pt, harbor->GetPos()) <= 7; });
         default:
             return true;
     }
@@ -1694,7 +1703,7 @@ void AdvancedAIPlayer::runConnect()
                 // wird beim nÃ¤chsten Wegenetz-Lauf erneut versucht, falls sich das
                 // Territorium Ã¤ndert).
                 if(e.allowDestroy)
-                    aii.DestroyBuilding(gwb.GetNeighbour(e.flag, Direction::NorthWest));
+                    giveUpSite(gwb.GetNeighbour(e.flag, Direction::NorthWest));
                 continue;
             }
         }
@@ -1725,7 +1734,7 @@ void AdvancedAIPlayer::runConnect()
             {
                 // Geisterbau aufrÃ¤umen; bestehendes/erobertes GebÃ¤ude nur aufgeben.
                 if(e.allowDestroy)
-                    aii.DestroyBuilding(gwb.GetNeighbour(e.flag, Direction::NorthWest));
+                    giveUpSite(gwb.GetNeighbour(e.flag, Direction::NorthWest));
                 continue;
             }
             e.cooldown = 3;
@@ -1733,6 +1742,14 @@ void AdvancedAIPlayer::runConnect()
         }
     }
     pendingConnect_ = std::move(keep);
+}
+
+void AdvancedAIPlayer::giveUpSite(MapPoint pt)
+{
+    // Am Hafen gibt es nur wenige Plätze: Die Werft sonst immer wieder am selben zu versuchen kostet Zeit
+    if(aii.IsBuildingOnNode(pt, BuildingType::Shipyard))
+        unreachableSites_[gwb.GetIdx(pt)] = currentGF_;
+    aii.DestroyBuilding(pt);
 }
 
 // Bindet eigene GebÃ¤ude wieder an, deren Fahne KEINEN Weg mehr zum Lager hat â€“
@@ -2127,7 +2144,7 @@ bool AdvancedAIPlayer::planConnection(MapPoint bldFlag, std::vector<Direction>& 
         if(!aii.FindFreePathForNewRoad(bldFlag, pt, &route, &length))
             continue;
         const unsigned maxNon = routeFlaggable(route);
-        if(maxNon > 2)
+        if(maxNon > 2 || blocksHarborSpot(bldFlag, route))
             continue;
         const unsigned cost = 10u * length + distance / 4u + 10u * maxNon;
         if(cost < bestCost)
@@ -2175,7 +2192,9 @@ MapPoint AdvancedAIPlayer::nearestWarehouseFlag(MapPoint from) const
     for(const nobBaseWarehouse* wh : aii.GetStorehouses())
     {
         const MapPoint flag = gwb.GetNeighbour(wh->GetPos(), Direction::SouthEast);
-        const unsigned d = gwb.CalcDistance(from, flag);
+        // Ein Lager auf einer anderen Insel ist näher, aber über Wege nicht zu erreichen
+        const unsigned d =
+          gwb.CalcDistance(from, flag) + (onSameLand(from, flag) ? 0 : gwb.GetWidth() + gwb.GetHeight());
         if(d < bestDist)
         {
             bestDist = d;
@@ -2419,6 +2438,18 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
         hqPos = hq->GetPos();
         milPos.push_back(hqPos);
     }
+    // Häfen auf anderen Inseln: Kolonien breiten sich von dort aus
+    std::vector<MapPoint> colonies;
+    for(const nobHarborBuilding* harbor : aii.GetHarbors())
+    {
+        if(walkDistances_[gwb.GetIdx(harbor->GetPos())] == UINT_MAX)
+            colonies.push_back(harbor->GetPos());
+    }
+    // In Kolonien gilt neben fertigen Militärgebäuden nur der Mindestabstand der Spielregeln, auch
+    // zu Baustellen und zum Hafen: Ihr erstes Land ist zu klein für mehr
+    std::vector<MapPoint> centers = milPos;
+    centers.insert(centers.end(), colonies.begin(), colonies.end());
+    const std::vector<MapPoint> wantedHarborSpots = harborSpotsToClaim();
 
     // Frontier-Bewertung: alle Felder im kleinen Hex-Radius betrachten. Die alte
     // Strahlenprobe in nur 6 Richtungen uebersah Grenzfelder zwischen den Achsen
@@ -2540,7 +2571,7 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
         // Die Suchgebiete überlappen: Jeden Platz nur einmal eintragen, sonst gehen alle
         // Versuche unten für dieselben, womöglich nicht anbindbaren Plätze drauf.
         std::vector<char> seen(frontierDistances.size(), 0);
-        for(MapPoint center : milPos)
+        for(MapPoint center : centers)
         {
             for(MapPoint pt : collectPoints(center, kSearchRadius))
             {
@@ -2552,7 +2583,7 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
                     continue;
                 if(!canUseBq(aii.GetBuildingQuality(pt), ci.size))
                     continue;
-                if(isNearPendingSite(pt))
+                if(isNearPendingSite(pt) || isReservedForHarbor(bt, pt))
                     continue;
                 const unsigned frontDist = frontierDistance(pt);
                 if(frontDist == 0)
@@ -2561,21 +2592,36 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
                 unsigned minD = UINT_MAX;
                 for(MapPoint mp : milPos)
                     minD = std::min(minD, gwb.CalcDistance(pt, mp));
-                if(minD < wantedSpacing)
+                const bool inColony = !colonies.empty() && walkDistances_[gwb.GetIdx(pt)] == UINT_MAX;
+                if(minD < wantedSpacing
+                   || ((inColony || AIParams::get().milRuleCheck != 0) && gwb.IsMilitaryBuildingNearNode(pt, playerId)))
                     continue;
                 // LANDGEWINN-Gate: kein Expansions-Militärgebäude, wenn sein Radius
                 // kaum NUTZBARES neues Land abdeckt (z.B. am Wasser-/Gebirgsrand,
                 // wo nur Wasser/Felsspitzen "erobert" würden). minLandGain=0 -> aus.
-                if(minLandGain > 0 && usableLandGain(pt, claimR) < minLandGain)
+                const bool claimsHarborSpot =
+                  std::any_of(wantedHarborSpots.begin(), wantedHarborSpots.end(),
+                              [&](MapPoint spot) { return gwb.CalcDistance(pt, spot) < claimR; });
+                if(minLandGain > 0 && !claimsHarborSpot && usableLandGain(pt, claimR) < minLandGain)
                     continue;
                 const int frontier = frontierScore(pt);
-                const int dist = hqPos.isValid() ? static_cast<int>(gwb.CalcDistance(pt, hqPos)) : 0;
+                // In einer Kolonie zählt der Abstand zu ihrem Hafen, die Himmelsrichtung ist egal
+                int dist = 0;
+                if(inColony)
+                {
+                    dist = INT_MAX;
+                    for(const MapPoint colony : colonies)
+                        dist = std::min(dist, static_cast<int>(gwb.CalcDistance(pt, colony)));
+                } else if(hqPos.isValid())
+                    dist = static_cast<int>(gwb.CalcDistance(pt, hqPos));
                 // Sektoren mit weniger eigenem MilitÃ¤r bevorzugen (gleichmÃ¤ÃŸig in
                 // ALLE Richtungen expandieren statt sich in eine zu verbeiÃŸen).
-                const int sectorPenalty = hqPos.isValid() ? sectorMil[sectorOf(pt)] * 15 : 0;
+                const int sectorPenalty = hqPos.isValid() && !inColony ? sectorMil[sectorOf(pt)] * 15 : 0;
                 const int indirectPenalty = frontDist > 2 ? 18 : 0;
-                const int landValue =
-                  (scarce ? neutralLandValue(pt, claimR) : 0) + (goldWeight > 0 ? goldValue(pt, claimR) : 0);
+                const int landValue = (scarce ? neutralLandValue(pt, claimR) : 0)
+                                      + (goldWeight > 0 ? goldValue(pt, claimR) : 0)
+                                      + (claimsHarborSpot ? AIParams::get().harborSpotWeight : 0)
+                                      + (inColony ? AIParams::get().colonyWeight : 0);
                 cands.emplace_back(frontier * 8 - dist - sectorPenalty - indirectPenalty + landValue, pt);
             }
         }
@@ -2766,79 +2812,6 @@ void AdvancedAIPlayer::runScouting()
         aii.CallSpecialist(gwb.GetNeighbour(o, Direction::SouthEast), Job::Geologist);
         if(++dispatched >= 4)
             break;
-    }
-}
-
-// ===========================================================================
-// Schicht: See & Expeditionen
-// ===========================================================================
-void AdvancedAIPlayer::runSea()
-{
-    // Nur aktiv, wenn die Karte Seefahrt erlaubt (eigene HÃ¤fen oder nutzbare
-    // HafenplÃ¤tze auf einem Meer mit â‰¥2 PlÃ¤tzen).
-    const bool seaRelevant = !aii.GetHarbors().empty() || !aii.getUsableHarbors().empty();
-    if(!seaRelevant)
-        return;
-
-    // 1. HafengebÃ¤ude auf freiem Hafenplatz errichten (sofern landseitig erreichbar).
-    buildOnHarborSpot();
-
-    if(!aii.GetHarbors().empty())
-    {
-        // 2. Werft in HafennÃ¤he + auf Schiffsbau stellen.
-        buildShipyardNearHarbor();
-        setShipyardsToShips();
-        // 3. Expedition starten, falls ein Schiff bereitsteht.
-        considerExpedition();
-    }
-}
-
-bool AdvancedAIPlayer::buildOnHarborSpot()
-{
-    std::vector<MapPoint> centers = warehousePositions();
-    for(const nobHarborBuilding* hb : aii.GetHarbors())
-        centers.push_back(hb->GetPos());
-    return placeNear(BuildingType::HarborBuilding, centers, 20);
-}
-
-bool AdvancedAIPlayer::buildShipyardNearHarbor()
-{
-    if(total(BuildingType::Shipyard) > 0)
-        return false;
-    std::vector<MapPoint> centers;
-    for(const nobHarborBuilding* hb : aii.GetHarbors())
-        centers.push_back(hb->GetPos());
-    return placeNear(BuildingType::Shipyard, centers, 6);
-}
-
-void AdvancedAIPlayer::setShipyardsToShips()
-{
-    for(const nobUsual* b : aii.GetBuildings(BuildingType::Shipyard))
-        aii.SetShipYardMode(static_cast<const nobShipYard*>(b), /*buildShips=*/true);
-}
-
-void AdvancedAIPlayer::considerExpedition()
-{
-    if(aii.GetNumShips() == 0)
-        return;
-    // Eine Expedition je Aufruf starten; die Engine prÃ¼ft die Machbarkeit und
-    // meldet spÃ¤ter per ExpeditionWaiting, wenn das Schiff einen Platz erreicht.
-    for(const nobHarborBuilding* hb : aii.GetHarbors())
-    {
-        if(aii.StartStopExpedition(hb, true))
-            return;
-    }
-}
-
-void AdvancedAIPlayer::foundColonyAt(MapPoint pos)
-{
-    for(noShip* ship : aii.GetShips())
-    {
-        if(ship && ship->GetPos() == pos)
-        {
-            aii.FoundColony(*ship);
-            return;
-        }
     }
 }
 
