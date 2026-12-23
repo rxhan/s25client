@@ -61,6 +61,9 @@ struct AIParams
     // Eröffnung aus dem Startbestand (s. OpeningPlan.h) und Bauen nach Materiallage.
     int openingPlan = 1;           // 1 = an (Default), 0 = altes Verhalten (für A/B-Messung)
     int boardsAheadPerSawmill = 2; // so viele künftige Bretter je Sägewerk dürfen schon verplant werden
+    // ... und nach der Eröffnung mit mindestens zwei Sägewerken. Zu streng geplant kommen sonst
+    // Bergwerke und Schmelzen zu spät, weil Militärgebäude jedes freie Brett verbrauchen.
+    int boardsAheadAfterOpening = 8;
     int stonesAheadPerQuarry = 3;  // dasselbe für Steine je Steinbruch
     int maxOpenSites = 8;          // höchstens so viele offene Baustellen zu Beginn, 0 = unbegrenzt
     int buildingsPerExtraSite = 4; // je so viele fertige Gebäude eine Baustelle mehr
@@ -160,6 +163,7 @@ private:
         getI("smallMapArea", p.smallMapArea);
         getI("openingPlan", p.openingPlan);
         getI("boardsAheadPerSawmill", p.boardsAheadPerSawmill);
+        getI("boardsAheadAfterOpening", p.boardsAheadAfterOpening);
         getI("stonesAheadPerQuarry", p.stonesAheadPerQuarry);
         getI("maxOpenSites", p.maxOpenSites);
         getI("surplusBoards", p.surplusBoards);
