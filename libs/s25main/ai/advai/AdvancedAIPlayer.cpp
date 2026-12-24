@@ -2577,30 +2577,6 @@ boost::optional<int> AdvancedAIPlayer::landLostWithout(const nobMilitary& buildi
     };
     const auto neighbours = gwb.LookForMilitaryBuildings(building.GetPos(), 3);
     int value = 0;
-    // Einfache Betriebe darf der Umzug kosten, solange genug davon bleiben
-    std::set<const noBase*> lostBuildings;
-    const auto canLose = [&](const noBase* obj) {
-        const int cost = AIParams::get().relocateBuildingCost;
-        const NodalObjectType objType = obj->GetType();
-        if(objType != NodalObjectType::Building && objType != NodalObjectType::Buildingsite)
-            return true;
-        if(obj == &building || lostBuildings.count(obj) != 0)
-            return true;
-        const BuildingType type = static_cast<const noBaseBuilding*>(obj)->GetBuildingType();
-        const bool isSimple = helpers::contains(
-          std::array{BuildingType::Woodcutter, BuildingType::Forester, BuildingType::Quarry, BuildingType::Fishery,
-                     BuildingType::Hunter, BuildingType::Farm, BuildingType::Sawmill, BuildingType::Well,
-                     BuildingType::Mill, BuildingType::Bakery, BuildingType::PigFarm, BuildingType::Slaughterhouse},
-          type);
-        const auto numLost = std::count_if(lostBuildings.begin(), lostBuildings.end(), [type](const noBase* lost) {
-            return static_cast<const noBaseBuilding*>(lost)->GetBuildingType() == type;
-        });
-        if(cost <= 0 || !isSimple || total(type) < 2 * (static_cast<int>(numLost) + 1))
-            return false;
-        lostBuildings.insert(obj);
-        value += cost;
-        return true;
-    };
     // Auch an der neuen Grenze bleiben weder Gebäude noch Wege stehen
     std::set<unsigned> unusable;
     for(MapPoint pt : collectPoints(building.GetPos(), building.GetMilitaryRadius()))
@@ -2614,7 +2590,8 @@ boost::optional<int> AdvancedAIPlayer::landLostWithout(const nobMilitary& buildi
             const noBase* obj = gwb.GetNO(n);
             if(obj->GetType() == NodalObjectType::Flag)
                 obj = gwb.GetNO(gwb.GetNeighbour(n, Direction::NorthWest));
-            if(!canLose(obj))
+            if(obj != &building
+               && (obj->GetType() == NodalObjectType::Building || obj->GetType() == NodalObjectType::Buildingsite))
                 return boost::none;
             unusable.insert(gwb.GetIdx(n));
         }
@@ -2628,7 +2605,9 @@ boost::optional<int> AdvancedAIPlayer::landLostWithout(const nobMilitary& buildi
         for(const noRoadNode* node : before)
         {
             const noBase* obj = gwb.GetNO(gwb.GetNeighbour(node->GetPos(), Direction::NorthWest));
-            if(after.count(node) == 0 && !canLose(obj))
+            if(obj != &building
+               && (obj->GetType() == NodalObjectType::Building || obj->GetType() == NodalObjectType::Buildingsite)
+               && after.count(node) == 0)
                 return boost::none;
         }
     }
@@ -2762,12 +2741,9 @@ void AdvancedAIPlayer::buildLookoutTower()
     // Von hier aus könnten Soldaten losziehen, sehen aber kein Ziel
     std::vector<MapPoint> centers;
     const auto& towers = aii.GetBuildings(BuildingType::LookoutTower);
-    // Ist nirgends ein Ziel zu sehen, entscheidet bei Übermacht schon ein einziger Angreifer
-    const unsigned minTroops =
-      AIParams::get().lookoutTowers > 1 && numLandTargets_ == 0 && isSuperior() && !hasEnemyOnlyBySea() ? 2 : 3;
     for(const nobMilitary* mb : aii.GetMilitaryBuildings())
     {
-        if(mb->GetNumTroops() < minTroops || mb->GetFrontierDistance() == FrontierDistance::Far)
+        if(mb->GetNumTroops() < 3 || mb->GetFrontierDistance() == FrontierDistance::Far)
             continue;
         const auto enemies = gwb.LookForMilitaryBuildings(mb->GetPos(), 2);
         const bool hasTarget = std::any_of(enemies.begin(), enemies.end(), [&](const nobBaseMilitary* target) {
@@ -3081,7 +3057,9 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
     // Ohne Goldbergwerk keine Generäle: Liegt noch kein Gold im eigenen Land, dorthin ausbreiten.
     const bool missesGoldLand =
       ggs.GetMaxMilitaryRank() > 0 && total(BuildingType::GoldMine) == 0 && mineableSpots(AIResource::Gold) == 0;
-    const bool claimsFirstGold = missesGoldLand && !isOpeningBuilding && AIParams::get().claimFirstGold != 0;
+    // Münzen lohnen sich erst neben Waffen, bis dahin zählt jedes Land
+    const bool claimsFirstGold = missesGoldLand && !isOpeningBuilding && AIParams::get().claimFirstGold != 0
+                                 && total(BuildingType::CoalMine) > 0 && total(BuildingType::IronMine) > 0;
     const int goldWeight =
       claimsFirstGold || (missesGoldLand && goldMinesForPrivates() > 0) ? AIParams::get().goldLandWeight : 0;
     auto numCoalFields = [&](MapPoint p, unsigned radius) {
