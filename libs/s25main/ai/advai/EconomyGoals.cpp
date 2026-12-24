@@ -16,8 +16,6 @@ namespace {
     constexpr unsigned kMinutesPerStep = 3;
     /// Neue Baustellen werden in dieser Zeit nicht mehr fertig
     constexpr unsigned kMinutesToBuild = 8;
-    /// So kurz vor Schluss wirkt sich eine schwächere Armee kaum noch aus
-    constexpr unsigned kMinutesWithoutWeapons = 5;
 
     struct ExtraWorkplace
     {
@@ -59,6 +57,12 @@ namespace {
       {GoodType::Gold, BuildingType::GoldMine, 1},
       {GoodType::Coins, BuildingType::GoldMine, 1},
     };
+
+    bool makesSoldiersStronger(BuildingType type)
+    {
+        return type == BuildingType::Armory || type == BuildingType::Brewery || type == BuildingType::Mint
+               || type == BuildingType::Ironsmelter;
+    }
 
     bool isFood(GoodType good)
     {
@@ -112,7 +116,7 @@ namespace {
 } // namespace
 
 EconomyGoals planEconomyGoals(const std::vector<GoodType>& goodsToCollect, std::optional<unsigned> minutesLeft,
-                              unsigned stopMinutes)
+                              unsigned stopMinutes, unsigned soldierStopMinutes)
 {
     EconomyGoals goals;
     for(const GoodType good : goodsToCollect)
@@ -132,18 +136,18 @@ EconomyGoals planEconomyGoals(const std::vector<GoodType>& goodsToCollect, std::
     {
         if(producesAnyOf(type, useful))
             continue;
-        // Ohne neue Soldaten wird man leicht zum Ziel: Waffen nur für gesuchte Waren selbst und nur kurz anhalten
-        const bool isArmory = type == BuildingType::Armory;
-        if(isArmory && *minutesLeft > kMinutesWithoutWeapons)
+        // Ohne neue Soldaten und Beförderungen wird man leicht zum Ziel: nur für gesuchte Waren selbst und nur kurz
+        const bool isForSoldiers = makesSoldiersStronger(type);
+        if(isForSoldiers && *minutesLeft > soldierStopMinutes)
             continue;
-        const GoodSet& needed = isArmory ? goals.collected : useful;
+        const GoodSet& needed = isForSoldiers ? goals.collected : useful;
         for(const GoodType good : helpers::enumRange<GoodType>())
         {
             if(needed[good] && usesGood(type, good))
                 goals.paused[type] = true;
         }
     }
-    goals.keepCoins = *minutesLeft <= kMinutesWithoutWeapons && goals.collected[GoodType::Coins];
+    goals.keepCoins = *minutesLeft <= soldierStopMinutes && goals.collected[GoodType::Coins];
     goals.stopBuilding =
       *minutesLeft <= kMinutesToBuild && (goals.collected[GoodType::Boards] || goals.collected[GoodType::Stones]);
     goals.onlyCollectedTools = producesAnyOf(BuildingType::Metalworks, goals.collected);

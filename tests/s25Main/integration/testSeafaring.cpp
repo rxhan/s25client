@@ -17,6 +17,7 @@
 #include "helpers/Range.h"
 #include "helpers/containerUtils.h"
 #include "pathfinding/FindPathForRoad.h"
+#include "pathfinding/RoadPathFinder.h"
 #include "postSystem/PostBox.h"
 #include "postSystem/ShipPostMsg.h"
 #include "worldFixtures/SeaWorldWithGCExecution.h"
@@ -1502,6 +1503,102 @@ BOOST_FIXTURE_TEST_CASE(NewHarborKeepsFlagAtBorder, SeaWorldWithGCExecution<2>)
         ++numBorderFlags;
     }
     BOOST_TEST(numBorderFlags > 0u);
+}
+
+// The flags of the captured buildings are walled in, only a flag between them can be connected to the harbor
+BOOST_FIXTURE_TEST_CASE(AdvancedAIConnectsRoadsOfGarrisonToHarbor, SeaWorldWithGCExecution<2>)
+{
+    initGameRNG();
+    ggs.setSelection(AddonId::SEA_ATTACK, 0);
+    const MapPoint hqPos = world.getPlayer(curPlayer).getHQPos();
+    // Separate the land at the top from the rest, so only ships reach the other harbor spots
+    const auto water = world.getNode(MapPoint(0, 0)).t1;
+    for(const MapCoord y : {hqPos.y + 10, hqPos.y + 11, hqPos.y + 12})
+    {
+        for(MapPoint pt(0, y); pt.x < world.getWidth(); ++pt.x)
+            world.getNodeWriteable(pt).t1 = world.getNodeWriteable(pt).t2 = water;
+    }
+    world.initAfterLoad();
+    MapPoint harborPos = MapPoint::invalid();
+    for(const HarborId harborId : helpers::idRange<HarborId>(world.getNumHarborPoints()))
+    {
+        const MapPoint pt = world.getHarborPoint(harborId);
+        if(world.getNode(pt).owner == 0 && !world.findHumanPath(hqPos, pt))
+            harborPos = pt;
+    }
+    BOOST_TEST_REQUIRE(harborPos.isValid());
+    const auto* harbor = static_cast<const nobHarborBuilding*>(
+      BuildingFactory::createBuilding(world, BuildingType::HarborBuilding, harborPos, curPlayer, Nation::Romans));
+    world.initAfterLoad();
+
+    // Two buildings connected via a flag between them
+    const auto canBuild = [&](const MapPoint pt) {
+        return world.calcDistance(pt, harborPos) >= 3 && canUseBq(world.getBQ(pt, curPlayer), BuildingQuality::Hut);
+    };
+    const auto occupy = [&](const MapPoint pos) {
+        auto* bld = static_cast<nobMilitary*>(
+          BuildingFactory::createBuilding(world, BuildingType::Barracks, pos, curPlayer, Nation::Romans));
+        auto& soldier = world.addFigure(pos, std::make_unique<nofPassiveSoldier>(pos, curPlayer, bld, bld, 0));
+        world.getPlayer(curPlayer).increaseInventoryJob(soldier.getJobType(), 1);
+        bld->addPassiveSoldier(world.removeFigure(pos, soldier));
+        return bld->getFlagPos();
+    };
+    MapPoint middle = MapPoint::invalid();
+    std::vector<MapPoint> milPositions;
+    for(const MapPoint pt : world.getPointsInRadius(harborPos, 6))
+    {
+        if(!canBuild(pt) || findRoadPath(pt, harbor->getFlagPos(), world).empty())
+            continue;
+        milPositions.clear();
+        for(const int x : {-4, 4})
+        {
+            const MapPoint milPos = world.makeMapPoint(pt + Position(x, 0));
+            if(canBuild(milPos) && findRoadPath(pt, world.getNeighbour(milPos, Direction::SouthEast), world).size() < 7)
+                milPositions.push_back(milPos);
+        }
+        if(milPositions.size() == 2u)
+        {
+            middle = pt;
+            break;
+        }
+    }
+    BOOST_TEST_REQUIRE(middle.isValid());
+    this->SetFlag(middle);
+    BOOST_TEST_REQUIRE(world.getSpecObj<noFlag>(middle));
+    std::vector<MapPoint> milFlags;
+    for(const MapPoint milPos : milPositions)
+        milFlags.push_back(occupy(milPos));
+    for(const MapPoint milFlagPos : milFlags)
+    {
+        const std::vector<Direction> road = findRoadPath(middle, milFlagPos, world);
+        BOOST_TEST_REQUIRE(!road.empty());
+        this->BuildRoad(middle, false, road);
+        BOOST_TEST_REQUIRE(world.getPointRoad(middle, road.front()) != PointRoad::None);
+        for(const MapPoint pt : world.getNeighbours(milFlagPos))
+        {
+            if(!world.isOnRoad(pt) && world.getNO(pt)->getBM() == BlockingManner::None)
+            {
+                world.destroyNO(pt, false);
+                world.setNO(pt, new noStaticObject(pt, 500));
+            }
+        }
+    }
+    world.initAfterLoad();
+
+    const auto isConnected = [&] {
+        const auto* milFlag = world.getSpecObj<noFlag>(milFlags.front());
+        return milFlag && harbor->getFlag() && world.getRoadPathFinder().findPath(*milFlag, *harbor->getFlag(), false);
+    };
+    BOOST_TEST_REQUIRE(!isConnected());
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    for(unsigned gf = 0; gf < 5000 && !isConnected(); gf++)
+    {
+        em.executeNextGF();
+        ai.runGF(em.getCurrentGF(), true);
+        for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+            gc->execute(world, curPlayer);
+    }
+    BOOST_TEST(isConnected());
 }
 
 BOOST_AUTO_TEST_SUITE_END()

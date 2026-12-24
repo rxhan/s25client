@@ -1734,7 +1734,7 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIStopsUsingCollectedGoodsAtTheEnd, BiggerWorldW
     constexpr unsigned numMinutes = 10;
     ggs.objective = GameObjective::EconomyMode;
     world.setEconHandler(std::make_unique<EconomyModeHandler>(em.getCurrentGF() + numMinutes * 1200));
-    const auto goals = advai::planEconomyGoals(world.getEconHandler()->getGoodTypesToCollect(), 3u, 7u);
+    const auto goals = advai::planEconomyGoals(world.getEconHandler()->getGoodTypesToCollect(), 3u, 7u, 0u);
     // The goods are chosen randomly, use any workplace that wastes them
     std::optional<BuildingType> type;
     for(const BuildingType bt : {BuildingType::Sawmill, BuildingType::Mill, BuildingType::Bakery, BuildingType::Mint,
