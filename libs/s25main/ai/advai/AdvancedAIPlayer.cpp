@@ -2769,12 +2769,69 @@ void AdvancedAIPlayer::buildLookoutTower()
             break;
 }
 
+bool AdvancedAIPlayer::replaceUnmannedBuilding()
+{
+    // Erst wenn die unbesetzten Gebäude jedes weitere verhindern
+    if(!aii.CanBuildBuildingtype(BuildingType::Barracks) || !canAfford(BuildingType::Barracks)
+       || totalMilitary() < soldiersAvailable() + kUnmannedReserve || countSites(BuildingType::Barracks) > 0
+       || countSites(BuildingType::Guardhouse) > 0 || countSites(BuildingType::Watchtower) > 0
+       || countSites(BuildingType::Fortress) > 0)
+        return false;
+    const nobMilitary* worst = nullptr;
+    int lowestGain = 0;
+    for(const nobMilitary* mb : aii.GetMilitaryBuildings())
+    {
+        if(!mb->IsNewBuilt() || mb->GetNumTroops() > 0 || !mb->IsDemolitionAllowed())
+            continue;
+        const int gain = neutralLandValue(mb->GetPos(), mb->GetMilitaryRadius());
+        if(!worst || gain < lowestGain)
+        {
+            worst = mb;
+            lowestGain = gain;
+        }
+    }
+    if(!worst)
+        return false;
+    constexpr int kMinProfit = 20;
+    constexpr int kMaxTries = 15;
+    std::vector<std::pair<int, MapPoint>> spots;
+    RTTR_FOREACH_PT(MapPoint, gwb.GetSize())
+    {
+        if(!aii.IsOwnTerritory(pt) || !canUseBq(aii.GetBuildingQuality(pt), BuildingQuality::Hut)
+           || isKnownUnreachable(pt) || gwb.IsMilitaryBuildingNearNode(pt, playerId)
+           || isCutOff(gwb.GetNeighbour(pt, Direction::SouthEast)))
+            continue;
+        const int gain = neutralLandValue(pt, MILITARY_RADIUS[0]);
+        if(gain >= lowestGain + kMinProfit)
+            spots.emplace_back(gain, pt);
+    }
+    std::stable_sort(spots.begin(), spots.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+    if(spots.size() > kMaxTries)
+        spots.resize(kMaxTries);
+    for(const auto& spot : spots)
+    {
+        if(!placeAt(BuildingType::Barracks, spot.second))
+        {
+            unreachableSites_[gwb.GetIdx(spot.second)] = currentGF_;
+            continue;
+        }
+        aii.DestroyBuilding(worst->GetPos());
+        constexpr unsigned kWaitGF = 5000;
+        nextRelocationGF_ = currentGF_ + kWaitGF;
+        return true;
+    }
+    return false;
+}
+
 void AdvancedAIPlayer::relocateSoldiers()
 {
     if(AIParams::get().relocateSoldiers == 0 || currentGF_ < nextRelocationGF_ || !soldiersScarce())
         return;
     // Mit beiden Erzen kommen neue Soldaten, dann soll jedes Gebäude stehen bleiben
     if(total(BuildingType::CoalMine) > 0 && total(BuildingType::IronMine) > 0)
+        return;
+
+    if(AIParams::get().replaceUnmanned != 0 && replaceUnmannedBuilding())
         return;
 
     // Bestes fertiges Gebäude, für das kein Soldat mehr da ist
@@ -2854,7 +2911,6 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
     std::vector<BuildingType> buildTypes;
     // Ein unbesetztes Militärgebäude nimmt kein Land. Sind die Soldaten knapp, muss
     // jeder möglichst viel Land bringen, sonst steht die Expansion ohne Waffen still.
-    constexpr int kUnmannedReserve = 2;
     const bool scarce = !isOpeningBuilding && soldiersScarce();
     if(scarce && totalMilitary() >= soldiersAvailable() + kUnmannedReserve)
         return false;

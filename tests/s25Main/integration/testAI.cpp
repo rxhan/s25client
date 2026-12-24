@@ -692,6 +692,87 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpCoalMineForGold, LargeWorldWithGCExecut
     BOOST_TEST(blds.GetBuildings(BuildingType::IronMine).size() == 1u);
 }
 
+// With only two miners a granite mine must not take the one needed for the first weapons
+BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpGraniteMineForIron, LargeWorldWithGCExecution)
+{
+    const auto mountain = world.GetDescription().terrain.find(
+      [](const TerrainDesc& desc) { return desc.kind == TerrainKind::Mountain && desc.Is(ETerrain::Mineable); });
+    BOOST_TEST_REQUIRE(!!mountain);
+    for(const MapPoint& pt : world.GetPointsInRadiusWithCenter(world.MakeMapPoint(hqPos - Position(6, 0)), 3))
+    {
+        world.GetNodeWriteable(pt).t1 = world.GetNodeWriteable(pt).t2 = mountain;
+        world.SetResource(pt, Resource(ResourceType::Iron, 7));
+    }
+    world.InitAfterLoad();
+    BuildingFactory::CreateBuilding(world, BuildingType::CoalMine, world.MakeMapPoint(hqPos + Position(4, -4)),
+                                    curPlayer, Nation::Romans);
+    BuildingFactory::CreateBuilding(world, BuildingType::GraniteMine, world.MakeMapPoint(hqPos + Position(4, 4)),
+                                    curPlayer, Nation::Romans);
+    auto* hq = world.GetSpecObj<nobBaseWarehouse>(hqPos);
+    BOOST_TEST_REQUIRE(hq);
+    GoodsAndPeopleCounts goods;
+    goods.goods[GoodType::Boards] = 200;
+    goods.goods[GoodType::Stones] = 200;
+    goods.people[Job::Helper] = 50;
+    goods.people[Job::Builder] = 10;
+    goods.people[Job::Planer] = 10;
+    goods.people[Job::Miner] = 2;
+    hq->AddToInventory(goods, true);
+
+    const BuildingRegister& blds = world.GetPlayer(curPlayer).GetBuildingRegister();
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    for(unsigned gf = 0; gf < 15000 && blds.GetBuildings(BuildingType::IronMine).empty(); gf++)
+    {
+        em.ExecuteNextGF();
+        ai.RunGF(em.GetCurrentGF(), true);
+        for(gc::GameCommandPtr& gc : ai.FetchGameCommands())
+            gc->Execute(world, curPlayer);
+    }
+    BOOST_TEST(blds.GetBuildings(BuildingType::IronMine).size() == 1u);
+    BOOST_TEST(blds.GetBuildings(BuildingType::CoalMine).size() == 1u);
+    BOOST_TEST(blds.GetBuildings(BuildingType::GraniteMine).empty());
+}
+
+// Military buildings nobody can occupy must not keep the AI from building one next to the ore it needs for weapons
+BOOST_FIXTURE_TEST_CASE(AdvancedAIReplacesUnmannedMilitaryBuildings, LargeWorldWithGCExecution)
+{
+    const MapPoint orePos = world.MakeMapPoint(hqPos + Position(13, 0));
+    for(const MapPoint& pt : world.GetPointsInRadiusWithCenter(orePos, 3))
+        world.SetResource(pt, Resource(ResourceType::Iron, 7));
+    std::vector<MapPoint> unmanned;
+    for(const Position offset : {Position(-6, -3), Position(-6, 3)})
+    {
+        unmanned.push_back(world.MakeMapPoint(hqPos + offset));
+        BuildingFactory::CreateBuilding(world, BuildingType::Barracks, unmanned.back(), curPlayer, Nation::Romans);
+    }
+    auto* hq = world.GetSpecObj<nobBaseWarehouse>(hqPos);
+    BOOST_TEST_REQUIRE(hq);
+    GoodsAndPeopleCounts goods;
+    goods.goods[GoodType::Boards] = 200;
+    goods.goods[GoodType::Stones] = 200;
+    goods.people[Job::Helper] = 50;
+    goods.people[Job::Builder] = 10;
+    hq->AddToInventory(goods, true);
+
+    const BuildingRegister& blds = world.GetPlayer(curPlayer).GetBuildingRegister();
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    const auto isOreInReach = [&]() {
+        const auto& militaryBlds = blds.GetMilitaryBuildings();
+        return std::any_of(militaryBlds.begin(), militaryBlds.end(), [&](const nobMilitary* bld) {
+            return world.CalcDistance(bld->GetPos(), orePos) <= bld->GetMilitaryRadius();
+        });
+    };
+    for(unsigned gf = 0; gf < 15000 && !isOreInReach(); gf++)
+    {
+        em.ExecuteNextGF();
+        ai.RunGF(em.GetCurrentGF(), true);
+        for(gc::GameCommandPtr& gc : ai.FetchGameCommands())
+            gc->Execute(world, curPlayer);
+    }
+    BOOST_TEST(isOreInReach());
+    BOOST_TEST(blds.GetMilitaryBuildings().size() == unmanned.size());
+}
+
 // With very few boards the AI must finish its first sawmill instead of spreading the boards over many sites
 BOOST_FIXTURE_TEST_CASE(AdvancedAIPromotesSoldiersInOneBuilding, LargeWorldWithGCExecution)
 {

@@ -217,6 +217,9 @@ private:
     /// Grenze: das entbehrlichste im Hinterland abreißen. So wächst das Land auch ohne Waffen
     /// weiter, bis zu den fehlenden Erzen.
     void relocateSoldiers();
+    /// Ersetzt ein unbesetztes Militärgebäude, wenn anderswo eines viel mehr Land oder Erz bringt
+    bool replaceUnmannedBuilding();
+    static constexpr int kUnmannedReserve = 2;
     /// Many buildings with few soldiers each are weak and leave nobody for promotions
     bool spreadsSoldiersTooThin() const;
     /// Own military strength compared to the strongest enemy
