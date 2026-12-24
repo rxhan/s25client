@@ -1038,10 +1038,10 @@ bool AdvancedAIPlayer::canAfford(BuildingType bt, bool isOpeningBuilding) const
     const int sawmills = countBuildings(BuildingType::Sawmill);
     const bool steadyProduction = openingPlaced_ && sawmills >= 2;
     int boardsAhead = sawmills * (steadyProduction ? P.boardsAheadAfterOpening : P.boardsAheadPerSawmill);
+    const bool givesWood =
+      bt == BuildingType::Woodcutter || bt == BuildingType::Forester || bt == BuildingType::Sawmill;
     if(P.woodPlan != 0 && !isOpeningBuilding)
     {
-        const bool givesWood =
-          bt == BuildingType::Woodcutter || bt == BuildingType::Forester || bt == BuildingType::Sawmill;
         if(!givesWood && canMakeBoards()
            && boardOutlook() - static_cast<int>(BUILDING_COSTS[bt].boards) < P.woodReserve)
             return false;
@@ -1055,7 +1055,8 @@ bool AdvancedAIPlayer::canAfford(BuildingType bt, bool isOpeningBuilding) const
         boards -= openingBoardReserve_;
         stones -= openingStoneReserve_;
     }
-    if(bt != BuildingType::IronMine && bt != BuildingType::CoalMine)
+    // Ohne neues Holz kommen auch die Bretter für die Bergwerke nie zusammen
+    if(bt != BuildingType::IronMine && bt != BuildingType::CoalMine && !(givesWood && isWoodShort()))
         boards -= mineBoardReserve_;
     const BuildingCost& cost = BUILDING_COSTS[bt];
     return boards >= cost.boards && (cost.stones == 0 || stones >= cost.stones);

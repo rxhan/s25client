@@ -438,7 +438,8 @@ void AdvancedAIPlayer::manageWoodSupply()
         aii.DestroyBuilding(useless->getPos());
 
     // Jedes Brett, das jetzt noch auf eine andere Baustelle geht, fehlt für den nächsten Holzfäller
-    if((!openingPlaced_ && currentGF_ < kOpeningGF) || !isWoodShort()
+    const bool isOpening = !openingPlaced_ && currentGF_ < kOpeningGF && total(BuildingType::Woodcutter) > 0;
+    if(isOpening || !isWoodShort()
        || uncommittedMaterial().boards >= static_cast<int>(BUILDING_COSTS[BuildingType::Woodcutter].boards))
         return;
     for(const noBuildingSite* site : aii.getBuildingSites())

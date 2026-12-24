@@ -2485,17 +2485,14 @@ struct WoodSupplyFixture : LargeWorldWithGCExecution
         }
         return condition();
     }
-    /// Position of a woodcutter or its site which has trees to cut
-    bool hasWoodcutterAtTrees() const
+    /// Is a woodcutter being built where it has trees to cut?
+    bool hasWoodcutterSiteAtTrees() const
     {
         const BuildingRegister& blds = world.getPlayer(curPlayer).getBuildingRegister();
-        return helpers::containsIf(
-                 blds.getBuildings(BuildingType::Woodcutter),
-                 [this](const nobUsual* bld) { return countTrees(bld->getPos(), woodcutterRadius) >= 3; })
-               || helpers::containsIf(blds.getBuildingSites(), [this](const noBuildingSite* site) {
-                      return site->getBuildingType() == BuildingType::Woodcutter
-                             && countTrees(site->getPos(), woodcutterRadius) >= 3;
-                  });
+        return helpers::containsIf(blds.getBuildingSites(), [this](const noBuildingSite* site) {
+            return site->getBuildingType() == BuildingType::Woodcutter
+                   && countTrees(site->getPos(), woodcutterRadius) >= 3;
+        });
     }
 };
 } // namespace
@@ -2525,7 +2522,7 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIUsesLastBoardsForWood, WoodSupplyFixture)
         world.SetBuildingSite(BuildingType::Mill, pos, curPlayer);
         BOOST_TEST_REQUIRE(world.getSpecObj<noBuildingSite>(pos));
     }
-    BOOST_TEST(runUntil(12000, [this]() { return hasWoodcutterAtTrees(); }));
+    BOOST_TEST(runUntil(12000, [this]() { return hasWoodcutterSiteAtTrees(); }));
 }
 
 // Nodes next to buildings are free but a forester can't plant anything there
