@@ -2687,10 +2687,11 @@ void AdvancedAIPlayer::concentrateSoldiers()
     constexpr unsigned kMaxCalmGF = 2400;
     constexpr unsigned kWaitGF = 400;
     constexpr int kMaxLoss = 40;
-    // Weit hinter der Front ist ein Gebäude auch während der Angriffe entbehrlich
+    // Weit hinter der Front ist ein Gebäude auch während der Angriffe entbehrlich. Ohne Front auf dem
+    // eigenen Land wäre aber jedes Gebäude Hinterland.
     const int maxHinterlandLoss = AIParams::get().freeHinterland;
     const bool isCalm = currentGF_ - lastAttackGF_ >= kMaxCalmGF;
-    const bool freeHinterland = maxHinterlandLoss > 0;
+    const bool freeHinterland = maxHinterlandLoss > 0 && !hasEnemyOnlyBySea();
     if(AIParams::get().concentrateSoldiers == 0 || currentGF_ < nextConcentrationGF_ || (!isCalm && !freeHinterland)
        || !isSuperior() || hasIdleArmy())
         return;
