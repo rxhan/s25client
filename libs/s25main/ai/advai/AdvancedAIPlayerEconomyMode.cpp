@@ -198,7 +198,7 @@ EconomyAttack AdvancedAIPlayer::assessEconomyAttack(const nobBaseMilitary& targe
         for(const nofPassiveSoldier& soldier : static_cast<const nobMilitary&>(target).getTroops())
         {
             ++attack.defenders;
-            attack.defenceStrength += soldierStrength(soldier.getRank());
+            attack.defenceStrength += soldierStrength(soldier);
         }
     } else if(target.defendersAvailable())
     {
@@ -223,7 +223,7 @@ EconomyAttack AdvancedAIPlayer::assessEconomyAttack(const nobBaseMilitary& targe
         const auto& ownMilitary = static_cast<const nobMilitary&>(*own);
         distance = std::min(distance, gwb.calcDistance(own->getPos(), target.getPos()));
         for(const nofPassiveSoldier& soldier : ownMilitary.getTroops())
-            attack.homeStrength += soldierStrength(soldier.getRank());
+            attack.homeStrength += soldierStrength(soldier);
         if(ownMilitary.getNumSoldiersForAttack(target.getPos()) == 0)
             continue;
         for(const nobBaseMilitary* enemy : gwb.lookForMilitaryBuildings(own->getPos(), 2))
@@ -242,8 +242,8 @@ EconomyAttack AdvancedAIPlayer::assessEconomyAttack(const nobBaseMilitary& targe
         unsigned strength = 0, weakest = UINT_MAX;
         for(const nofPassiveSoldier& soldier : static_cast<const nobMilitary*>(enemy)->getTroops())
         {
-            strength += soldierStrength(soldier.getRank());
-            weakest = std::min(weakest, soldierStrength(soldier.getRank()));
+            strength += soldierStrength(soldier);
+            weakest = std::min(weakest, soldierStrength(soldier));
         }
         attack.counterStrength += strength - std::min(strength, weakest);
     }

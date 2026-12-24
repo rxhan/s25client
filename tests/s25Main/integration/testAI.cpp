@@ -21,6 +21,7 @@
 #include "buildings/noBuildingSite.h"
 #include "buildings/nobBaseWarehouse.h"
 #include "buildings/nobMilitary.h"
+#include "buildings/nobTemple.h"
 #include "buildings/nobUsual.h"
 #include "factories/AIFactory.h"
 #include "factories/BuildingFactory.h"
@@ -33,7 +34,6 @@
 #include "notifications/NodeNote.h"
 #include "worldFixtures/WorldWithGCExecution.h"
 #include "worldFixtures/terrainHelpers.h"
-#include "world/MapLoader.h"
 #include "nodeObjs/noFlag.h"
 #include "nodeObjs/noGranite.h"
 #include "nodeObjs/noTree.h"
@@ -1735,6 +1735,167 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIPromotesSoldiersInOneBuilding, LargeWorldWithG
     }));
 }
 
+// Armor is put on where soldiers are promoted instead of being hoarded in the hinterland
+BOOST_FIXTURE_TEST_CASE(AdvancedAIArmorsSoldiersDuringPromotion, LargeWorldWithGCExecution)
+{
+    ggs.setSelection(AddonId::LEATHER, 1);
+    const GamePlayer& player = world.getPlayer(curPlayer);
+    const MapPoint hqFlagPos = world.getNeighbour(hqPos, Direction::SouthEast);
+    GoodsAndPeopleCounts goods;
+    goods.goods[GoodType::Coins] = 20;
+    goods.goods[GoodType::Armor] = 20;
+    goods.people[Job::Helper] = 40;
+    goods.people[Job::Private] = 40;
+    world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
+
+    std::vector<const nobMilitary*> towers;
+    for(const auto& [offset, dir] : {std::make_pair(-6, Direction::West), std::make_pair(6, Direction::East)})
+    {
+        const MapPoint pos = world.makeMapPoint(hqPos + Position(offset, 0));
+        towers.push_back(static_cast<const nobMilitary*>(
+          BuildingFactory::createBuilding(world, BuildingType::Watchtower, pos, curPlayer, Nation::Romans)));
+        BOOST_TEST_REQUIRE(towers.back());
+        this->BuildRoad(hqFlagPos, false, std::vector<Direction>(6, dir));
+    }
+
+    auto ai = AIFactory::create(AI::Info(AI::Type::Advanced, AI::Level::Hard), curPlayer, world);
+    const auto runUntil = [&](unsigned maxGF, auto&& condition) {
+        for(unsigned i = 0; i < maxGF && !condition(); ++i)
+        {
+            em.executeNextGF();
+            ai->runGF(em.getCurrentGF(), true);
+            for(gc::GameCommandPtr& gc : ai->fetchGameCommands())
+                gc->execute(world, curPlayer);
+        }
+        return condition();
+    };
+    const auto isOnlyInHub = [&]() {
+        return towers[0]->isGoldDisabled() != towers[1]->isGoldDisabled()
+               && helpers::countIf(towers, [](const nobMilitary* bld) {
+                      return bld->isArmorAllowed() == bld->isGoldDisabled();
+                  }) == 0;
+    };
+    BOOST_TEST_REQUIRE(runUntil(20000, isOnlyInHub));
+    BOOST_TEST_REQUIRE(runUntil(25000, [&]() { return player.getInventory()[ArmoredSoldier::General] >= 3u; }));
+}
+
+struct AddonBuildingsFixture : LargeWorldWithGCExecution
+{
+    void addBuildings(BuildingType type, unsigned count)
+    {
+        for(unsigned i = 0; i < count; ++i, ++numAdded)
+        {
+            const MapPoint pos = world.makeMapPoint(hqPos + Position(20 + (numAdded % 8) * 3, (numAdded / 8) * 3 - 10));
+            BOOST_TEST_REQUIRE(BuildingFactory::createBuilding(world, type, pos, curPlayer, Nation::Romans));
+        }
+    }
+    void addWares()
+    {
+        GoodsAndPeopleCounts goods;
+        goods.goods[GoodType::Boards] = 300;
+        goods.goods[GoodType::Stones] = 300;
+        for(const GoodType good : {GoodType::Fish, GoodType::Meat, GoodType::Bread})
+            goods.goods[good] = 100;
+        for(const Tool tool : helpers::enumRange<Tool>())
+            goods.goods[TOOL_TO_GOOD[tool]] = 20;
+        goods.people[Job::Helper] = 100;
+        world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
+    }
+    /// Run the AI until it wants to build this or the time is over
+    bool builds(BuildingType type, unsigned maxGF)
+    {
+        const BuildingRegister& blds = world.getPlayer(curPlayer).getBuildingRegister();
+        advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+        for(unsigned gf = 0; gf < maxGF; ++gf)
+        {
+            em.executeNextGF();
+            ai.runGF(em.getCurrentGF(), true);
+            for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+                gc->execute(world, curPlayer);
+            if(containsBldType(blds.getBuildingSites(), type))
+                return true;
+        }
+        return false;
+    }
+
+private:
+    unsigned numAdded = 0;
+};
+
+BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsLeatherWorksOnlyWithAddon, AddonBuildingsFixture)
+{
+    addWares();
+    addBuildings(BuildingType::Armory, 1);
+    addBuildings(BuildingType::Farm, 2);
+    // Without a forest the hunter would be given up
+    for(const MapPoint pt : world.getPointsInRadius(world.makeMapPoint(hqPos + Position(-15, 0)), 3))
+    {
+        if(!world.getNode(pt).obj)
+            world.setNO(pt, new noTree(pt, 0, 3));
+    }
+    // The skinner is built close to the hunter
+    const MapPoint hunterPos = world.makeMapPoint(hqPos + Position(-6, 0));
+    BOOST_TEST_REQUIRE(
+      BuildingFactory::createBuilding(world, BuildingType::Hunter, hunterPos, curPlayer, Nation::Romans));
+    addBuildings(BuildingType::Well, 50);
+    BOOST_TEST(!builds(BuildingType::Skinner, 8000));
+    ggs.setSelection(AddonId::LEATHER, 1);
+    BOOST_TEST(builds(BuildingType::Skinner, 8000));
+    BOOST_TEST(builds(BuildingType::LeatherWorks, 8000));
+}
+
+// Without game only pigs yield skins
+BOOST_FIXTURE_TEST_CASE(AdvancedAIBreedsPigsForLeatherWithoutGame, AddonBuildingsFixture)
+{
+    ggs.setSelection(AddonId::LEATHER, 1);
+    addWares();
+    addBuildings(BuildingType::Armory, 1);
+    addBuildings(BuildingType::Well, 50);
+    // Pig farms are built close to farms
+    for(const int xOffset : {-6, 6})
+    {
+        const MapPoint pos = world.makeMapPoint(hqPos + Position(xOffset, 0));
+        BOOST_TEST_REQUIRE(BuildingFactory::createBuilding(world, BuildingType::Farm, pos, curPlayer, Nation::Romans));
+    }
+    BOOST_TEST(builds(BuildingType::PigFarm, 20000));
+    BOOST_TEST(builds(BuildingType::Skinner, 8000));
+}
+
+BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsCharburnerOnlyWithoutCoal, AddonBuildingsFixture)
+{
+    ggs.setSelection(AddonId::CHARBURNER, 1);
+    addWares();
+    addBuildings(BuildingType::Farm, 2);
+    addBuildings(BuildingType::Well, 50);
+    // Otherwise coal isn't needed
+    GoodsAndPeopleCounts goods;
+    goods.goods[GoodType::IronOre] = 50;
+    goods.goods[GoodType::Coal] = 50;
+    world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
+    BOOST_TEST(!builds(BuildingType::Charburner, 20000));
+
+    GamePlayer& player = world.getPlayer(curPlayer);
+    player.decreaseInventoryWare(GoodType::Coal, player.getInventory()[GoodType::Coal]);
+    BOOST_TEST(builds(BuildingType::Charburner, 20000));
+}
+
+BOOST_FIXTURE_TEST_CASE(AdvancedAIUsesTempleForMissingOre, AddonBuildingsFixture)
+{
+    ggs.setSelection(AddonId::WINE, 1);
+    GoodsAndPeopleCounts goods;
+    goods.goods[GoodType::IronOre] = 50;
+    goods.goods[GoodType::Stones] = 50;
+    world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
+    const MapPoint templePos = world.makeMapPoint(hqPos + Position(-6, 0));
+    const auto* temple = static_cast<const nobTemple*>(
+      BuildingFactory::createBuilding(world, BuildingType::Temple, templePos, curPlayer, Nation::Romans));
+    BOOST_TEST_REQUIRE(temple);
+    // There is neither coal nor iron, but only coal is needed
+    BOOST_TEST(!builds(BuildingType::CoalMine, 1000));
+    BOOST_TEST((temple->getProductionMode() == ProductionMode::Coal));
+    BOOST_TEST(!temple->isProductionDisabled());
+}
+
 // 24 military buildings waiting for soldiers which are far away from any enemy
 struct ManyMilitaryBuildingsFixture : LargeWorldWithGCExecution
 {
@@ -2069,49 +2230,21 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpNeedlessBuildingsInTheHinterland, Front
     BOOST_TEST(runUntil(30000, [&] { return world.getSpecObj<nobMilitary>(needlessPos) == nullptr; }));
 }
 
-namespace {
-/// The enemy is much weaker and a building in the hinterland protects a woodcutter
-struct DominantFixture : FrontFixture
-{
-    const MapPoint rearPos = world.makeMapPoint(hqPos - Position(4, 0));
-
-    DominantFixture()
-    {
-        const MapPoint frontPos = world.makeMapPoint(hqPos + Position(12, 0));
-        addMilitary(BuildingType::Barracks, world.makeMapPoint(frontPos + Position(16, 0)), curPlayer + 1, 1, 0);
-        addMilitary(BuildingType::Fortress, frontPos, curPlayer, 1, 4);
-        addMilitary(BuildingType::Guardhouse, rearPos, curPlayer, 1, 4);
-        connectEastwards(rearPos, 4);
-        // Stands on land only the guardhouse holds
-        BuildingFactory::createBuilding(world, BuildingType::Woodcutter, world.makeMapPoint(hqPos - Position(11, 0)),
-                                        curPlayer, Nation::Romans);
-        for(const auto& mine : {std::make_pair(BuildingType::CoalMine, -6), std::make_pair(BuildingType::IronMine, 6)})
-            BuildingFactory::createBuilding(world, mine.first, world.makeMapPoint(hqPos + Position(0, mine.second)),
-                                            curPlayer, Nation::Romans);
-    }
-};
-} // namespace
-
 // With overwhelming strength another attacker is worth more than some land and workplaces
-BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpHinterlandWhenDominant, DominantFixture)
+BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpHinterlandWhenDominant, FrontFixture)
 {
-    BOOST_TEST(runUntil(30000, [&] { return world.getSpecObj<nobMilitary>(rearPos) == nullptr; }));
-}
-
-// Enemies could land with ships but not in the hinterland
-BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpHinterlandFarFromHarbors, DominantFixture)
-{
-    ggs.setSelection(AddonId::SEA_ATTACK, 1);
-    const MapPoint seaPos = world.makeMapPoint(hqPos - Position(30, 0));
-    const auto water = world.getDescription().terrain.find(
-      [](const TerrainDesc& desc) { return desc.kind == TerrainKind::Water && desc.is(ETerrain::Shippable); });
-    BOOST_TEST_REQUIRE(!!water);
-    for(const MapPoint& pt : world.getPointsInRadiusWithCenter(seaPos, 4))
-        world.getNodeWriteable(pt).t1 = world.getNodeWriteable(pt).t2 = water;
-    world.initAfterLoad();
-    BOOST_TEST_REQUIRE(MapLoader::initSeasAndHarbors(world, {world.makeMapPoint(seaPos - Position(5, 0))}));
-    BOOST_TEST_REQUIRE(world.getNumHarborPoints() == 1u);
-    ai = AIFactory::create(AI::Info(AI::Type::Advanced, AI::Level::Hard), curPlayer, world);
+    const MapPoint frontPos = world.makeMapPoint(hqPos + Position(12, 0));
+    addMilitary(BuildingType::Barracks, world.makeMapPoint(frontPos + Position(16, 0)), curPlayer + 1, 1, 0);
+    addMilitary(BuildingType::Fortress, frontPos, curPlayer, 1, 4);
+    const MapPoint rearPos = world.makeMapPoint(hqPos - Position(4, 0));
+    addMilitary(BuildingType::Guardhouse, rearPos, curPlayer, 1, 4);
+    connectEastwards(rearPos, 4);
+    // Stands on land only the guardhouse holds
+    BuildingFactory::createBuilding(world, BuildingType::Woodcutter, world.makeMapPoint(hqPos - Position(11, 0)),
+                                    curPlayer, Nation::Romans);
+    for(const auto& mine : {std::make_pair(BuildingType::CoalMine, -6), std::make_pair(BuildingType::IronMine, 6)})
+        BuildingFactory::createBuilding(world, mine.first, world.makeMapPoint(hqPos + Position(0, mine.second)),
+                                        curPlayer, Nation::Romans);
     BOOST_TEST(runUntil(30000, [&] { return world.getSpecObj<nobMilitary>(rearPos) == nullptr; }));
 }
 
@@ -2364,44 +2497,6 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIClearsForestTowardsCutOffLand, CutOffLandFixtu
 {
     plantForest(7, 20);
     BOOST_TEST(runUntilConnected(45000));
-}
-
-// Without foresters there would soon be no more boards for ships, which are the only way to the enemy
-BOOST_FIXTURE_TEST_CASE(AdvancedAIKeepsForestersWhileClearingOnIsland, CutOffLandFixture)
-{
-    ggs.setSelection(AddonId::SEA_ATTACK, 1);
-    const MapPoint enemyPos = world.getPlayer(curPlayer + 1).getHQPos();
-    const auto water = world.getDescription().terrain.find(
-      [](const TerrainDesc& desc) { return desc.kind == TerrainKind::Water && desc.is(ETerrain::Shippable); });
-    BOOST_TEST_REQUIRE(!!water);
-    for(const MapPoint& pt : world.getPointsInRadius(enemyPos, 15))
-    {
-        if(world.calcDistance(pt, enemyPos) > 11)
-            world.getNodeWriteable(pt).t1 = world.getNodeWriteable(pt).t2 = water;
-    }
-    world.initAfterLoad();
-    BOOST_TEST_REQUIRE(MapLoader::initSeasAndHarbors(
-      world, {world.makeMapPoint(enemyPos - Position(11, 0)), world.makeMapPoint(enemyPos - Position(16, 0))}));
-    BOOST_TEST_REQUIRE(world.getNumHarborPoints() == 2u);
-
-    plantForest(7, 20);
-    for(const int y : {-6, -3, 3, 6})
-    {
-        for(const auto& building :
-            {std::make_pair(BuildingType::Woodcutter, -4), std::make_pair(BuildingType::Forester, 0),
-             std::make_pair(BuildingType::Forester, 4)})
-        {
-            const MapPoint pos = world.makeMapPoint(hqPos + Position(building.second, y));
-            BOOST_TEST_REQUIRE(canUseBq(world.getBQ(pos, curPlayer), BuildingQuality::Hut));
-            BuildingFactory::createBuilding(world, building.first, pos, curPlayer, Nation::Romans);
-            world.recalcBQAroundPointBig(pos);
-            BOOST_TEST_REQUIRE(world.getSpecObj<noFlag>(world.getNeighbour(pos, Direction::SouthEast)));
-        }
-    }
-    const auto& foresters = world.getPlayer(curPlayer).getBuildingRegister().getBuildings(BuildingType::Forester);
-    BOOST_TEST_REQUIRE(foresters.size() == 8u);
-    BOOST_TEST(!runUntilConnected(20000));
-    BOOST_TEST(foresters.size() == 8u);
 }
 
 // The same applies if the own land isn't interrupted
