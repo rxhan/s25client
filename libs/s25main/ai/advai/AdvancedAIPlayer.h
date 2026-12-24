@@ -232,9 +232,9 @@ private:
     /// Baut einen Weg um den Stau an dieser Fahne, wenn die Waren ihn dann auch nehmen
     bool buildReliefRoad(MapPoint fromFlag);
     bool canSetFlagsAlong(MapPoint start, const std::vector<Direction>& route) const;
-    /// Hält Betriebe an, solange von ihrer Ware viel mehr da ist, als die Verbraucher benötigen
+    /// Hält Betriebe an, solange von ihrer Ware sehr viel ungenutzt im Lager liegt
     void limitSurplus();
-    /// Bestand der Ware dieses Betriebs, den kein Verbraucher benötigt. Kann negativ sein.
+    /// Ware dieses Betriebs, die im Lager liegt, ohne dass sie jemand abruft
     int unusedStock(BuildingType bt) const;
     int wantedDonkeyBreeders() const;
 

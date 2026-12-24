@@ -11,6 +11,7 @@
 #include "RoadSegment.h"
 #include "RttrForeachPt.h"
 #include "ai/AIInterface.h"
+#include "buildings/nobBaseWarehouse.h"
 #include "buildings/nobUsual.h"
 #include "helpers/EnumRange.h"
 #include "helpers/containerUtils.h"
@@ -27,8 +28,6 @@ namespace advai {
 namespace {
     /// Eine Fahne fasst 8 Waren. Ab so vielen stockt der Verkehr
     constexpr unsigned kJammedWares = 6;
-    /// So viele Waren hat ein Betrieb etwa auf Vorrat oder unterwegs, ohne dass sie überflüssig sind
-    constexpr int kWaresPerConsumer = 8;
 
     const noFlag* otherFlag(const noFlag& flag, Direction dir)
     {
@@ -78,39 +77,35 @@ void AdvancedAIPlayer::surveyTraffic()
 
 int AdvancedAIPlayer::countJammedFlags(MapPoint pt, unsigned radius) const
 {
-    return static_cast<int>(helpers::count_if(
-      jammedFlags_, [&](const MapPoint flagPos) { return gwb.CalcDistance(pt, flagPos) <= radius; }));
+    return static_cast<int>(
+      helpers::count_if(jammedFlags_, [&](const MapPoint flagPos) { return gwb.CalcDistance(pt, flagPos) <= radius; }));
 }
 
 int AdvancedAIPlayer::unusedStock(BuildingType bt) const
 {
-    const auto reserve = [this](std::initializer_list<BuildingType> consumers) {
-        int numConsumers = 0;
-        for(const BuildingType consumer : consumers)
-            numConsumers += countBuildings(consumer);
-        return numConsumers * kWaresPerConsumer;
+    // Nur was im Lager liegt, zählt: Bergwerke und andere Betriebe haben selbst einen großen Vorrat
+    const auto stored = [this](std::initializer_list<GoodType> goods) {
+        int sum = 0;
+        for(const nobBaseWarehouse* wh : aii.GetStorehouses())
+        {
+            for(const GoodType good : goods)
+                sum += static_cast<int>(wh->GetNumRealWares(good));
+        }
+        return sum;
     };
     switch(bt)
     {
         case BuildingType::Quarry:
-        case BuildingType::GraniteMine: return uncommittedMaterial().stones;
-        case BuildingType::Well:
-            return stock(GoodType::Water)
-                   - reserve({BuildingType::Bakery, BuildingType::Brewery, BuildingType::PigFarm,
-                              BuildingType::DonkeyBreeder});
-        case BuildingType::Farm:
-            return stock(GoodType::Grain)
-                   - reserve(
-                     {BuildingType::Mill, BuildingType::Brewery, BuildingType::PigFarm, BuildingType::DonkeyBreeder});
-        case BuildingType::Mill: return stock(GoodType::Flour) - reserve({BuildingType::Bakery});
+        case BuildingType::GraniteMine:
+            return std::min(stored({GoodType::Stones}), uncommittedMaterial().stones);
+        case BuildingType::Well: return stored({GoodType::Water});
+        case BuildingType::Farm: return stored({GoodType::Grain});
+        case BuildingType::Mill: return stored({GoodType::Flour});
         case BuildingType::Bakery:
         case BuildingType::Fishery:
-        case BuildingType::Hunter:
-            return stock(GoodType::Bread) + stock(GoodType::Fish) + stock(GoodType::Meat)
-                   - reserve({BuildingType::CoalMine, BuildingType::IronMine, BuildingType::GoldMine,
-                              BuildingType::GraniteMine});
-        case BuildingType::IronMine: return stock(GoodType::IronOre) - reserve({BuildingType::Ironsmelter});
-        case BuildingType::GoldMine: return stock(GoodType::Gold) - reserve({BuildingType::Mint});
+        case BuildingType::Hunter: return stored({GoodType::Bread, GoodType::Fish, GoodType::Meat});
+        case BuildingType::IronMine: return stored({GoodType::IronOre});
+        case BuildingType::GoldMine: return stored({GoodType::Gold});
         default: return 0;
     }
 }
@@ -120,14 +115,17 @@ void AdvancedAIPlayer::limitSurplus()
     const int limit = AIParams::get().surplusLimit;
     if(limit <= 0)
         return;
-    for(const BuildingType bt :
-        {BuildingType::Quarry, BuildingType::GraniteMine, BuildingType::Well, BuildingType::Farm, BuildingType::Mill,
-         BuildingType::Bakery, BuildingType::Fishery, BuildingType::Hunter, BuildingType::IronMine,
-         BuildingType::GoldMine})
+    for(const BuildingType bt : {BuildingType::Quarry, BuildingType::GraniteMine, BuildingType::Well,
+                                 BuildingType::Farm, BuildingType::Mill, BuildingType::Bakery, BuildingType::Fishery,
+                                 BuildingType::Hunter, BuildingType::IronMine, BuildingType::GoldMine})
     {
         // Erst deutlich unter der Grenze weiterarbeiten, sonst gehen die Betriebe ständig an und aus
         const int unused = unusedStock(bt);
-        hasSurplus_[bt] = unused > (hasSurplus_[bt] ? limit / 2 : limit);
+        const bool hadSurplus = hasSurplus_[bt];
+        hasSurplus_[bt] = unused > (hadSurplus ? limit / 2 : limit);
+        if(hasSurplus_[bt] != hadSurplus && std::getenv("RTTR_AI_DEBUG"))
+            std::cerr << "[traffic] p=" << static_cast<int>(playerId) << " gf=" << currentGF_ << " building type "
+                      << static_cast<int>(bt) << (hadSurplus ? " continues, " : " pauses, ") << unused << " unused\n";
         for(const nobUsual* building : aii.GetBuildings(bt))
         {
             if(building->IsProductionDisabled() != hasSurplus_[bt])
@@ -185,8 +183,7 @@ bool AdvancedAIPlayer::buildReliefRoad(MapPoint fromFlag)
         if(minLength + kMinSaving >= bestCost)
             break; // Die Punkte sind nach Entfernung sortiert
         unsigned restCost = 0;
-        if(to != &end
-           && !pathFinder.FindPath(*to, end, true, bestCost - minLength, from->GetRoute(jamDir), &restCost))
+        if(to != &end && !pathFinder.FindPath(*to, end, true, bestCost - minLength, from->GetRoute(jamDir), &restCost))
             continue;
         if(minLength + restCost + kMinSaving >= bestCost)
             continue;
@@ -234,8 +231,7 @@ void AdvancedAIPlayer::relieveJams()
     constexpr unsigned kMinDistance = 6;
     constexpr unsigned kMaxRoadsPerRun = 3;
     constexpr unsigned kMaxTriesPerRun = 20;
-    helpers::erase_if(reliefRoads_,
-                      [this](const ReliefRoad& road) { return currentGF_ - road.gf > kWaitGF; });
+    helpers::erase_if(reliefRoads_, [this](const ReliefRoad& road) { return currentGF_ - road.gf > kWaitGF; });
     std::vector<MapPoint> flags = jammedFlags_;
     std::stable_sort(flags.begin(), flags.end(), [this](const MapPoint a, const MapPoint b) {
         return gwb.GetSpecObj<noFlag>(a)->GetNumWares() > gwb.GetSpecObj<noFlag>(b)->GetNumWares();
@@ -243,9 +239,8 @@ void AdvancedAIPlayer::relieveJams()
     unsigned numRoads = 0, numTries = 0;
     for(const MapPoint pt : flags)
     {
-        if(helpers::contains_if(reliefRoads_, [&](const ReliefRoad& road) {
-               return gwb.CalcDistance(road.pos, pt) < kMinDistance;
-           }))
+        if(helpers::contains_if(reliefRoads_,
+                                [&](const ReliefRoad& road) { return gwb.CalcDistance(road.pos, pt) < kMinDistance; }))
             continue;
         if(buildReliefRoad(pt))
         {

@@ -107,7 +107,7 @@ struct AIParams
     int lookoutTowers = 1;        // Spähturm, wenn nahe Ziele nicht zu sehen sind
     int joinRoadNetworks = 1;     // getrennte Wegenetze der Lager wieder verbinden
     int reliefRoads = 1;          // Wege an vollen Fahnen vorbei bauen
-    int surplusLimit = 100;       // ab so vielen überzähligen Waren halten ihre Erzeuger an, 0 = aus
+    int surplusLimit = 250;       // ab so vielen ungenutzten Waren im Lager halten ihre Erzeuger an, 0 = aus
     int buildingsPerStorehouse = 35; // ein Lager je so viele Gebäude, 0 = höchstens drei zusätzliche
     int donkeysPerBreeder = 15;   // eine Eselzucht je so viele Straßen, denen ein Esel fehlt, 0 = aus
     int joinCutOffLand = 2; // Land ohne Verbindung zum Wegenetz anschließen, 2 = auch hinter dichtem Wald, 0 = aus
