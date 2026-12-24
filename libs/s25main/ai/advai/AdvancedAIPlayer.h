@@ -13,6 +13,7 @@
 
 #include "ChatComments.h"
 #include "EconomyAttack.h"
+#include "EconomyGoals.h"
 #include "OpeningPlan.h"
 #include "Tactics.h"
 #include "TeamChat.h"
@@ -166,6 +167,8 @@ private:
     int desiredCount(BuildingType bt) const;
     /// Gewünschte Gebäudezahl ohne Rücksicht auf fehlendes Werkzeug.
     int wantedCount(BuildingType bt) const;
+    /// Dasselbe ohne die zusätzlichen Betriebe für gesuchte Waren im Wirtschaftsmodus
+    int basicCount(BuildingType bt) const;
     /// Zusätzliche Goldbergwerke, wenn viele Soldaten auf ihre Beförderung warten.
     int goldMinesForPrivates() const;
     /// Prüft die verfügbaren Holz-Ressourcen (Wald/Pflanzfläche) im eigenen
@@ -328,6 +331,16 @@ private:
     bool preparesAttacks() const;
     /// Seeangriffe dauern lange und bleiben ohne Nachschub. Im Wirtschaftsmodus nur bei Übermacht
     bool allowsSeaAttacks() const;
+    /// Richtet die Wirtschaft auf die gesuchten Waren aus (s. EconomyGoals.h)
+    void updateEconomyGoals();
+    /// Hält Betriebe an, die gegen Ende gesuchte Waren verbrauchen. Schmiede, Schlosserei und Werft
+    /// haben eigene Regeln. Nach der Wertung laufen sie wieder
+    void pauseForEconomyGoals();
+    /// Werkzeug, das zu sammeln ist
+    void addCollectedTools(helpers::EnumArray<int, Tool>& demand) const;
+    bool collectsTools() const;
+    /// Boote sind zu sammeln, dafür genügt eine Werft ohne Hafen
+    bool collectsBoats() const { return economyGoals_.collected[GoodType::Boat]; }
     /// Ermittelt, was ein Angriff auf dieses Ziel bringt und riskiert
     EconomyAttack assessEconomyAttack(const nobBaseMilitary& target, const GoodImportance& importance) const;
     /// Wert eines Soldaten im Kampf. Ein General besiegt im Schnitt sechs Gefreite nacheinander,
@@ -438,6 +451,8 @@ private:
     bool isFreeHarborSpot(HarborId harborId) const;
     bool buildOnHarborSpot();
     bool buildShipyardNearHarbor();
+    /// Der Schiffsbauer braucht Küste an einem Meer mit Häfen in Laufweite
+    bool isShipyardAtHarbor(MapPoint pt) const;
     /// Werften auf Schiffe stellen und anhalten, sobald genug Schiffe fahren
     void manageShipyards();
     /// Große Militärgebäude am Hafen: Nur aus ihrem Umkreis fahren Soldaten mit
@@ -544,6 +559,8 @@ private:
     unsigned lastContactGF_ = 0; // zuletzt ein Angriffsziel in Reichweite eigener Soldaten, auch per Schiff
     TacticSelector tacticSelector_;
     TacticProfile profile_;
+    EconomyGoals economyGoals_;
+    std::vector<MapPoint> pausedForGoals_; ///< Betriebe, die deshalb stillstehen
     bool transportSet_ = false;
     boost::optional<Distributions> distribution_; // zuletzt eingestellte Verteilung
     std::vector<unsigned> walkDistances_; ///< je Feld, UINT_MAX = zu Fuß nicht erreichbar
