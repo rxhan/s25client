@@ -1610,9 +1610,9 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIPlansCoalForReachableIron, LargeWorldWithGCExe
     // The more military buildings the more iron mines are wanted
     for(int i = 0; i < 6; i++)
     {
-        BuildingFactory::createBuilding(world, BuildingType::Barracks,
-                                        world.makeMapPoint(hqPos + Position(2 + 2 * (i / 2), i % 2 == 0 ? -6 : 6)),
-                                        curPlayer, Nation::Romans);
+        const MapPoint pos = world.makeMapPoint(hqPos + Position(4 * (i / 2), i % 2 == 0 ? -6 : 6));
+        BuildingFactory::createBuilding(world, BuildingType::Barracks, pos, curPlayer, Nation::Romans);
+        world.recalcBQAroundPointBig(pos);
     }
     auto* hq = world.getSpecObj<nobBaseWarehouse>(hqPos);
     BOOST_TEST_REQUIRE(hq);
