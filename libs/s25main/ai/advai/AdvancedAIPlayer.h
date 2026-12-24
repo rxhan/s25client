@@ -588,6 +588,7 @@ private:
     TacticSelector tacticSelector_;
     TacticProfile profile_;
     EconomyGoals economyGoals_;
+    bool expandsForGoals_ = false;         ///< Zusätzliche Betriebe und Werkzeuge für gesuchte Waren
     std::vector<MapPoint> pausedForGoals_; ///< Betriebe, die deshalb stillstehen
     bool transportSet_ = false;
     boost::optional<Distributions> distribution_; // zuletzt eingestellte Verteilung
