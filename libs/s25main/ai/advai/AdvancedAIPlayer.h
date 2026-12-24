@@ -324,6 +324,8 @@ private:
     std::optional<int> landLostWithout(const nobMilitary& building, int buildingCost = 0) const;
     /// Gibt es weder ein Bergwerk noch einen Bauplatz für eines?
     bool lacksOre(BuildingType mine, AIResource ore) const;
+    /// Lohnt sich irgendwo im eigenen Land ein weiteres Bergwerk?
+    bool hasSpotForMine(BuildingType mine, AIResource ore) const;
     /// Freie Felder mit Kohle oder Eisen, falls davon im eigenen Land gar nichts zu holen ist
     std::vector<MapPoint> lackingOreFields() const;
     /// Alle Fahnen, die über Wege mit einem Lager verbunden sind, ohne die Punkte in unusable
@@ -656,6 +658,7 @@ private:
     OpeningPlan openingPlan_;
     helpers::EnumArray<int, BuildingType> openingFails_{}; ///< vergebliche Platzsuchen je Gebäudetyp
     bool openingPlaced_ = false; ///< alle Gebäude des Eröffnungsplans gesetzt (oder nicht setzbar)
+    int mineBoardReserve_ = 0;   // Bretter für das erste Eisen- und das erste Kohlebergwerk
     int openingBoardReserve_ = 0, openingStoneReserve_ = 0; ///< Material für noch nicht gesetzte Plangebäude
     // ---- Holz-Ressourcen-Survey (vor dem ersten Bau + jeden Ökonomie-Takt neu) ----
     bool smallMap_ = false;   ///< sehr kleine Karte -> genügsame Holzkette (Wege-Engpass)

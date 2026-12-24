@@ -884,6 +884,17 @@ void AdvancedAIPlayer::runEconomy()
 
     balanceMines();
 
+    // Alle Betriebe zusammen brauchen anfangs mehr Bretter, als da sind: Ohne Vorrang wartet das erste Eisen lange
+    mineBoardReserve_ = 0;
+    if(AIParams::get().firstMinesFirst != 0)
+    {
+        for(const BuildingType bt : {BuildingType::IronMine, BuildingType::CoalMine})
+        {
+            if(total(bt) == 0 && desiredCount(bt) > 0 && !(canAfford(bt) && buildBuilding(bt)))
+                mineBoardReserve_ += BUILDING_COSTS[bt].boards;
+        }
+    }
+
     // Bis zu mehreren Bauvorhaben pro Tick (Wirtschaft schneller hochfahren).
     int built = 0;
     for(BuildingType bt : order)
@@ -1025,6 +1036,8 @@ bool AdvancedAIPlayer::canAfford(BuildingType bt, bool isOpeningBuilding) const
         boards -= openingBoardReserve_;
         stones -= openingStoneReserve_;
     }
+    if(bt != BuildingType::IronMine && bt != BuildingType::CoalMine)
+        boards -= mineBoardReserve_;
     const BuildingCost& cost = BUILDING_COSTS[bt];
     return boards >= cost.boards && (cost.stones == 0 || stones >= cost.stones);
 }
@@ -3051,7 +3064,12 @@ void AdvancedAIPlayer::concentrateSoldiers()
     // Weit hinter der Front ist ein Gebäude auch während der Angriffe entbehrlich, es sei denn, der Gegner
     // kann dort mit Schiffen landen
     const bool enemyCanLand = ggs.isEnabled(AddonId::SEA_ATTACK) && gwb.getNumHarborPoints() > 0;
-    const int maxHinterlandLoss = enemyCanLand ? 0 : AIParams::get().freeHinterland;
+    // Mit erdrückender Übermacht entscheidet nur noch der Angriff, dafür dürfen auch Betriebe wegfallen
+    const AIParams& P = AIParams::get();
+    const std::optional<unsigned> strength = strengthPercent();
+    const bool isDominant = P.dominantHinterland > 0 && P.dominantStrengthPct > 0 && strength
+                            && static_cast<int>(*strength) >= P.dominantStrengthPct;
+    const int maxHinterlandLoss = enemyCanLand ? 0 : (isDominant ? P.dominantHinterland : P.freeHinterland);
     const bool isCalm = currentGF_ - lastAttackGF_ >= kMaxCalmGF;
     const bool freeHinterland = maxHinterlandLoss > 0;
     if(AIParams::get().concentrateSoldiers == 0 || currentGF_ < nextConcentrationGF_ || (!isCalm && !freeHinterland)
@@ -3059,7 +3077,7 @@ void AdvancedAIPlayer::concentrateSoldiers()
         return;
     nextConcentrationGF_ = currentGF_ + kWaitGF;
     const nobMilitary* cheapest = nullptr;
-    int lowestLoss = kMaxLoss + 1;
+    int lowestLoss = std::max(kMaxLoss, maxHinterlandLoss) + 1;
     for(const nobMilitary* mb : aii.getMilitaryBuildings())
     {
         const bool isHinterland = mb->getFrontierDistance() == FrontierDistance::Far;
@@ -3067,8 +3085,8 @@ void AdvancedAIPlayer::concentrateSoldiers()
            || mb->getPos() == upgradeBldPos_ || mb->getPos() == promotionHubPos_ || mb->isUnderAttack()
            || !mb->isDemolitionAllowed() || !isFlagConnected(mb->getFlag()->getPos()))
             continue;
-        const std::optional<int> loss = landLostWithout(*mb);
-        if(loss && *loss < lowestLoss && (!isHinterland || *loss <= maxHinterlandLoss))
+        const std::optional<int> loss = landLostWithout(*mb, isHinterland && isDominant ? P.relocateForOre : 0);
+        if(loss && *loss < lowestLoss && *loss <= (isHinterland ? maxHinterlandLoss : kMaxLoss))
         {
             cheapest = mb;
             lowestLoss = *loss;
@@ -3215,20 +3233,23 @@ bool AdvancedAIPlayer::replaceUnmannedBuilding()
 
 bool AdvancedAIPlayer::lacksOre(const BuildingType mine, const AIResource ore) const
 {
-    if(total(mine) > 0)
-        return false;
+    return total(mine) == 0 && !hasSpotForMine(mine, ore);
+}
+
+bool AdvancedAIPlayer::hasSpotForMine(const BuildingType mine, const AIResource ore) const
+{
     if(mineableSpots(ore) == 0)
-        return true;
-    if(AIParams::get().ignorePoorOre == 0 || AIParams::get().miningPlan == 0)
         return false;
+    if(AIParams::get().ignorePoorOre == 0 || AIParams::get().miningPlan == 0)
+        return true;
     // An Plätzen mit zu wenig Erz entsteht nie ein Bergwerk
     RTTR_FOREACH_PT(MapPoint, gwb.getSize())
     {
         if(aii.isOwnTerritory(pt) && aii.getResourceRating(pt, ore) > 0
            && canUseBq(aii.getBuildingQuality(pt), BuildingQuality::Mine) && minableOre(mine, pt) >= kMinOre)
-            return false;
+            return true;
     }
-    return true;
+    return false;
 }
 
 std::vector<MapPoint> AdvancedAIPlayer::lackingOreFields() const
@@ -3347,9 +3368,15 @@ bool AdvancedAIPlayer::spreadsSoldiersTooThin() const
 std::vector<MapPoint> AdvancedAIPlayer::coalFieldsToClaim() const
 {
     std::vector<MapPoint> fields;
-    if(AIParams::get().coalLandWeight <= 0 || total(BuildingType::Ironsmelter) == 0
-       || total(BuildingType::CoalMine) + mineableSpots(AIResource::Coal) >= AIParams::get().coalSpotsWanted
-       || !hasEnemyOnlyBySea())
+    if(AIParams::get().coalLandWeight <= 0 || total(BuildingType::Ironsmelter) == 0)
+        return fields;
+    // Geht die Kohle im eigenen Land zu Ende, entsteht auch mit starker Armee keine Waffe mehr
+    const bool isExhausted = AIParams::get().replaceUsedUpCoal != 0
+                             && total(BuildingType::CoalMine) < total(BuildingType::Ironsmelter)
+                             && !hasSpotForMine(BuildingType::CoalMine, AIResource::Coal);
+    if(!isExhausted
+       && (total(BuildingType::CoalMine) + mineableSpots(AIResource::Coal) >= AIParams::get().coalSpotsWanted
+           || !hasEnemyOnlyBySea()))
         return fields;
     RTTR_FOREACH_PT(MapPoint, gwb.getSize())
     {
@@ -3382,6 +3409,7 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
     const std::vector<MapPoint> freeCoal = isOpeningBuilding ? std::vector<MapPoint>{} : coalFieldsToClaim();
     if(denseEnough && !advance && !advanceOverseas && freeCoal.empty())
         return false;
+    const bool anyLandForCoal = !freeCoal.empty() && hasEnemyOnlyBySea();
     const std::vector<unsigned> enemyDistances = advance ? walkDistancesToEnemy() : std::vector<unsigned>();
     // Eroberte Gebäude ohne Landverbindung bekommen keine Soldaten: Die Lücke mit einem Militärgebäude schließen
     const std::vector<unsigned> cutOffDistances =
@@ -3686,7 +3714,7 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
                     minD = std::min(minD, gwb.calcDistance(pt, mp));
                 const unsigned enemyDistance = advance ? enemyDistances[gwb.getIdx(pt)] : UINT_MAX;
                 const bool atSpearhead = advance && !inColony && (enemyDistance <= maxEnemyDistance || closesGap);
-                if(denseEnough && !atSpearhead && !(inColony ? advanceOverseas : !freeCoal.empty()))
+                if(denseEnough && !atSpearhead && !(inColony ? advanceOverseas : anyLandForCoal || coalFields > 0))
                     continue;
                 const bool onlyRuleSpacing = inColony || claimsScarceSpot || atSpearhead;
                 if(minD < wantedSpacing && !claimsScarceSpot && !atSpearhead)
