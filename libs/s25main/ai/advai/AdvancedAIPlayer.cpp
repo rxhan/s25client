@@ -2486,17 +2486,21 @@ void AdvancedAIPlayer::clearForestAhead(bool foundMilitarySite)
     clearings_.clear();
     const int maxWoodcutters = AIParams::get().clearingWoodcutters;
     if(maxWoodcutters <= 0 || !openingPlaced_ || !isSuperior() || !aii.CanBuildBuildingtype(BuildingType::Woodcutter))
+    {
+        cutOffSinceGF_ = currentGF_;
         return;
+    }
     std::vector<unsigned> distances = walkDistancesToCutOff();
     const bool joinLand = !distances.empty();
     if(!joinLand)
-    {
         cutOffSinceGF_ = currentGF_;
-        // Ohne abgeschnittene Gebäude lohnt es sich nur, wenn Soldaten darauf warten
-        if(foundMilitarySite || !hasIdleArmy())
-            return;
+    // Meist schließt sich die Lücke bald auch so. Bis dahin lohnt es sich nur, wenn Soldaten darauf warten
+    constexpr unsigned kLongCutOffGF = 12000;
+    const bool isLongCutOff = currentGF_ - cutOffSinceGF_ >= kLongCutOffGF;
+    if((!joinLand && foundMilitarySite) || (!isLongCutOff && !hasIdleArmy()))
+        return;
+    if(!joinLand)
         distances = walkDistancesToEnemy();
-    }
     constexpr unsigned kWorkRadius = 6;
     constexpr unsigned kMinTrees = 8;
     constexpr unsigned kMinSpacing = 4;
@@ -2529,10 +2533,8 @@ void AdvancedAIPlayer::clearForestAhead(bool foundMilitarySite)
         return distances[gwb.GetIdx(pt)] <= closest + kFrontDepth && numTrees(pt) >= kMinTrees;
     });
     const auto numClearing = static_cast<int>(clearings_.size());
-    // Sonst wächst der Wald so schnell nach, wie er gerodet wird. Meist schließt sich die Lücke aber
-    // bald auch so, bis dahin zählt das Holz mehr
-    constexpr unsigned kLongCutOffGF = 12000;
-    if(currentGF_ - cutOffSinceGF_ < kLongCutOffGF)
+    // Sonst wächst der Wald so schnell nach, wie er gerodet wird. Bis dahin zählt das Holz mehr
+    if(!isLongCutOff)
         clearings_.clear();
     for(const nobUsual* forester : aii.GetBuildings(BuildingType::Forester))
         if(isNearClearing(forester->GetPos()))
