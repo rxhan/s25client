@@ -156,6 +156,9 @@ struct AIParams
     int swordsPerBrewery = 6;      // eine Brauerei mehr je so viele Schwerter, für die kein Bier da ist, 0 = aus
     int mintBeforeWeapons = 1;    // Tiegel für eine unbesetzte Münzprägerei vor den Waffen
     int toolTransport = 1;        // Werkzeuge vor den Massenwaren tragen, sonst bleiben sie auf vollen Straßen liegen
+    int extraHunters = 2;         // so viele Jäger mehr als einer je hunterMilDiv Militärgebäude
+    int hunterMilDiv = 3;         // ein Jäger je so viele Militärgebäude
+    int bowsFirst = 1;            // Bögen gleich nach den Spitzhacken, Jäger brauchen keine weiteren Betriebe
     int foodPlan = 1;             // Nahrung an die Bergwerke verteilen, deren Erz gerade fehlt
     int minMineProductivity = 60; // darunter fehlt Nahrung: erst Werkzeug für Nahrung, dann Spitzhacken, 0 = aus
     int toolIronShare = 10;       // Anteil der Schlossereien am Eisen (Schmieden: 8), 0 = Voreinstellung des Spiels
@@ -390,6 +393,9 @@ private:
         getI("armoryPctPerBrewery", p.armoryPctPerBrewery);
         getI("swordsPerBrewery", p.swordsPerBrewery);
         getI("mintBeforeWeapons", p.mintBeforeWeapons);
+        getI("extraHunters", p.extraHunters);
+        getI("hunterMilDiv", p.hunterMilDiv);
+        getI("bowsFirst", p.bowsFirst);
         getI("foodPlan", p.foodPlan);
         getI("toolTransport", p.toolTransport);
         getI("minMineProductivity", p.minMineProductivity);
