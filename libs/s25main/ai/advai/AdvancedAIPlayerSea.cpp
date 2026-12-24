@@ -662,6 +662,29 @@ void AdvancedAIPlayer::connectHarborGarrisons()
             if(onSameLand(building->GetPos(), harbor->GetPos()) && !isFlagConnected(flagPos))
                 enqueueConnect(flagPos, false);
         }
+        if(!onSameLand(harbor->GetPos(), startPositions_[playerId]) && currentGF_ >= nextGarrisonNetworksGF_)
+            joinGarrisonNetworks(*harbor);
+    }
+    constexpr unsigned kWaitGF = 500;
+    if(currentGF_ >= nextGarrisonNetworksGF_)
+        nextGarrisonNetworksGF_ = currentGF_ + kWaitGF;
+}
+
+void AdvancedAIPlayer::joinGarrisonNetworks(const nobHarborBuilding& harbor)
+{
+    const std::set<const noRoadNode*> harborNetwork = connectedNodes({harbor.GetFlag()}, {});
+    std::set<const noRoadNode*> done;
+    for(const nobMilitary* building : aii.GetMilitaryBuildings())
+    {
+        const noFlag* flag = building->GetFlag();
+        if(!flag || done.count(flag) != 0 || harborNetwork.count(flag) != 0
+           || !onSameLand(building->GetPos(), harbor.GetPos()) || isFlagConnected(building->GetFlagPos()))
+            continue;
+        const std::set<const noRoadNode*> network = connectedNodes({flag}, {});
+        done.insert(network.begin(), network.end());
+        // Ein einzelnes Gebäude sucht sich seinen Weg selbst
+        if(network.size() > 1 && joinRoadNetworks(network, harborNetwork))
+            return;
     }
 }
 
