@@ -1,10 +1,12 @@
-// AdvancedAIPlayer – Leder- und Weinwirtschaft (Addons). Siehe AdvancedAIPlayer.h.
+// AdvancedAIPlayer – Leder- und Weinwirtschaft, Köhler (Addons). Siehe AdvancedAIPlayer.h.
 //
-// Leder: Fell -> Leder -> Rüstung. Eine Rüstung fängt den ersten Treffer ab. Die Felle stammen von erlegtem Wild:
-// Schweine fressen Getreide, das dann für Brot und Bier fehlt, das kostet mehr Waffen, als die Rüstungen nützen.
-// Soldaten legen sie wie bei der Beförderung im Militärgebäude an und verlieren sie im Kampf.
+// Leder: Fell -> Leder -> Rüstung. Eine Rüstung fängt den ersten Treffer ab. Die Felle stammen von erlegtem Wild,
+// solange es genug gibt. Schweine fressen das Getreide für Brot und Bier, das kostet Waffen. Soldaten legen sie wie bei
+// der Beförderung im Militärgebäude an und verlieren sie im Kampf.
 //
 // Wein: Trauben -> Wein -> Tempel, s. Temple.h.
+//
+// Köhler: Holz und Getreide -> Kohle. Langsam und teuer, nur wenn die Bergwerke nicht mehr genug liefern.
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
 
@@ -37,8 +39,9 @@ namespace advai {
 namespace {
     /// In der Reihenfolge, in der sie gebaut werden
     constexpr std::array addonBuildings = {
-      BuildingType::PigFarm,  BuildingType::Skinner, BuildingType::Tannery, BuildingType::LeatherWorks,
-      BuildingType::Vineyard, BuildingType::Winery,  BuildingType::Temple,  BuildingType::Slaughterhouse};
+      BuildingType::PigFarm,      BuildingType::Skinner,        BuildingType::Tannery,
+      BuildingType::LeatherWorks, BuildingType::Vineyard,       BuildingType::Winery,
+      BuildingType::Temple,       BuildingType::Slaughterhouse, BuildingType::Charburner};
 
     int averageProductivity(const std::list<nobUsual*>& buildings)
     {
@@ -71,6 +74,11 @@ bool AdvancedAIPlayer::usesWine() const
     return ggs.isEnabled(AddonId::WINE) && AIParams::get().playerWine[playerId] != 0;
 }
 
+bool AdvancedAIPlayer::usesCharburner() const
+{
+    return ggs.isEnabled(AddonId::CHARBURNER) && AIParams::get().playerCharburner[playerId] != 0;
+}
+
 int AdvancedAIPlayer::wantedLeatherChains() const
 {
     // Erst die Waffen: Ohne Soldaten nützt keine Rüstung
@@ -88,7 +96,13 @@ int AdvancedAIPlayer::wantedLeatherChains() const
 int AdvancedAIPlayer::wantedLeatherPigFarms() const
 {
     // Ohne Schweine häutet der Kürschner nur erlegtes Wild
-    return AIParams::get().leatherPigs != 0 ? wantedLeatherChains() : 0;
+    const AIParams& P = AIParams::get();
+    const int chains = wantedLeatherChains();
+    if(P.leatherPigs != 2)
+        return P.leatherPigs != 0 ? chains : 0;
+    if(lacksGameSinceGF_ && currentGF_ - *lacksGameSinceGF_ >= P.leatherPigsWaitGF)
+        return chains;
+    return std::min(chains, total(BuildingType::PigFarm));
 }
 
 int AdvancedAIPlayer::wantedTemples() const
@@ -109,6 +123,22 @@ int AdvancedAIPlayer::wantedTemples() const
     return std::clamp(existing + (isBusy ? 1 : 0), 1, std::max(1, AIParams::get().maxTemples));
 }
 
+int AdvancedAIPlayer::wantedCharburners() const
+{
+    const AIParams& P = AIParams::get();
+    if(!usesCharburner() || !coalShortSinceGF_ || currentGF_ - *coalShortSinceGF_ < P.charburnerWaitGF)
+        return 0;
+    const int existing = total(BuildingType::Charburner);
+    // Sein Holz und Getreide fehlen sonst für Bretter und Brot
+    if(isWoodShort() || minersStarving() || countBuildings(BuildingType::Farm) < 2
+       || (existing == 0 && numEconomy() < P.charburnerFromEconomy))
+        return existing;
+    constexpr int kBusy = 50;
+    const bool isBusy = countSites(BuildingType::Charburner) == 0
+                        && averageProductivity(aii.getBuildings(BuildingType::Charburner)) >= kBusy;
+    return std::clamp(existing + (isBusy ? 1 : 0), 1, std::max(1, P.maxCharburners));
+}
+
 int AdvancedAIPlayer::addonCount(BuildingType bt) const
 {
     // Jede Stufe erst bauen, wenn die vorige begonnen ist. Bretter sind knapp
@@ -123,12 +153,16 @@ int AdvancedAIPlayer::addonCount(BuildingType bt) const
             return usesWine() && countBuildings(BuildingType::Temple) > 0 && stock(GoodType::Meat) < kFewMeat ? 1 : 0;
         }
         case BuildingType::Skinner:
-            return AIParams::get().leatherPigs != 0 ? after(BuildingType::PigFarm, wantedLeatherChains()) :
-                                                      wantedLeatherChains();
+        {
+            const int pigs = AIParams::get().leatherPigs;
+            const bool needsPigs = pigs == 1 || (pigs == 2 && countBuildings(BuildingType::Hunter) == 0);
+            return needsPigs ? after(BuildingType::PigFarm, wantedLeatherChains()) : wantedLeatherChains();
+        }
         case BuildingType::Tannery: return after(BuildingType::Skinner, wantedLeatherChains());
         case BuildingType::LeatherWorks: return after(BuildingType::Tannery, wantedLeatherChains());
         case BuildingType::Vineyard: return wantedTemples() * std::max(1, AIParams::get().vineyardsPerTemple);
         case BuildingType::Winery: return after(BuildingType::Vineyard, wantedTemples());
+        case BuildingType::Charburner: return wantedCharburners();
         case BuildingType::Temple: return after(BuildingType::Winery, wantedTemples());
         default: return 0;
     }
@@ -142,12 +176,12 @@ int AdvancedAIPlayer::addonWaterConsumers() const
 int AdvancedAIPlayer::addonGrainConsumers() const
 {
     // Für das Brot im Tempel braucht es einen weiteren Hof
-    return addonCount(BuildingType::PigFarm) + wantedTemples();
+    return addonCount(BuildingType::PigFarm) + wantedTemples() + wantedCharburners();
 }
 
 void AdvancedAIPlayer::buildAddonWorkplaces()
 {
-    if(!usesLeather() && !usesWine())
+    if(!usesLeather() && !usesWine() && !usesCharburner())
         return;
     for(const BuildingType bt : addonBuildings)
     {
@@ -171,9 +205,21 @@ int AdvancedAIPlayer::countVineyardSpots(MapPoint vineyardPos) const
     return spots;
 }
 
+int AdvancedAIPlayer::countCharburnerSpots(MapPoint charburnerPos) const
+{
+    constexpr unsigned kCharburnerRadius = 3; // wie nofFarmhand::getWorkRadius
+    int spots = 0;
+    for(const MapPoint pt : gwb.getPointsInRadius(charburnerPos, kCharburnerRadius))
+    {
+        if(gwb.calcDistance(pt, charburnerPos) >= 2 && aii.getResourceRating(pt, AIResource::Plantspace) > 0)
+            ++spots;
+    }
+    return spots;
+}
+
 void AdvancedAIPlayer::manageArmor()
 {
-    if(!usesLeather() && !usesWine())
+    if(!usesLeather() && !usesWine() && !usesCharburner())
         return;
     const bool hasHub = promotionHubPos_.isValid();
     if(std::getenv("RTTR_AI_DEBUG"))
@@ -184,6 +230,9 @@ void AdvancedAIPlayer::manageArmor()
                       << averageProductivity(aii.getBuildings(bt)) << "%)";
         std::cerr << " skins=" << stock(GoodType::Skins) << " leather=" << stock(GoodType::Leather)
                   << " armor=" << stock(GoodType::Armor) << " wine=" << stock(GoodType::Wine)
+                  << " coal=" << stock(GoodType::Coal) << " coalMines=" << total(BuildingType::CoalMine)
+                  << " coalSpot=" << hasSpotForMine(BuildingType::CoalMine, AIResource::Coal)
+                  << " ore=" << stock(GoodType::IronOre) << " ironMines=" << total(BuildingType::IronMine)
                   << " temple=" << (templeProduction_ ? static_cast<int>(*templeProduction_) : -1) << "\n";
     }
     if(!usesLeather())
@@ -219,6 +268,16 @@ void AdvancedAIPlayer::limitArmorProduction()
         for(const nobBaseWarehouse* wh : aii.getStorehouses())
             stored += static_cast<int>(wh->getNumRealWares(GoodType::Armor));
     }
+    // Wo kein Wild lebt oder alles erlegt ist, bleiben nur Schweine
+    constexpr int kLowProductivity = 25;
+    const auto& skinners = aii.getBuildings(BuildingType::Skinner);
+    const bool lacksGame =
+      countBuildings(BuildingType::Hunter) == 0
+      || (!hasEnoughArmor_ && !skinners.empty() && averageProductivity(skinners) < kLowProductivity);
+    if(!lacksGame)
+        lacksGameSinceGF_.reset();
+    else if(!lacksGameSinceGF_)
+        lacksGameSinceGF_ = currentGF_;
     const int limit = AIParams::get().armorLimit;
     // Erst deutlich unter der Grenze weiterarbeiten, sonst gehen die Betriebe ständig an und aus
     hasEnoughArmor_ = limit > 0 && stored > (hasEnoughArmor_ ? limit / 2 : limit);
@@ -278,6 +337,29 @@ void AdvancedAIPlayer::manageTemples()
     {
         if(static_cast<const nobTemple*>(building)->getProductionMode() != *templeProduction_)
             aii.SetTempleProductionMode(building->getPos(), *templeProduction_);
+    }
+}
+
+void AdvancedAIPlayer::manageCharburners()
+{
+    if(!usesCharburner())
+        return;
+    // Laufende Köhler erst mit mehr Vorrat anhalten, sonst gehen sie ständig an und aus
+    const int kFewCoal = countBuildings(BuildingType::Charburner) > 0 ? 40 : 10;
+    const bool needsCoal = total(BuildingType::IronMine) > 0 || total(BuildingType::GoldMine) > 0
+                           || stock(GoodType::IronOre) > 0 || stock(GoodType::Gold) > 0;
+    const bool isShort =
+      needsCoal && stock(GoodType::Coal) < kFewCoal && !hasSpotForMine(BuildingType::CoalMine, AIResource::Coal);
+    if(!isShort)
+        coalShortSinceGF_.reset();
+    else if(!coalShortSinceGF_)
+        coalShortSinceGF_ = currentGF_;
+    if(ggs.objective == GameObjective::EconomyMode)
+        return;
+    for(const nobUsual* building : aii.getBuildings(BuildingType::Charburner))
+    {
+        if(building->isProductionDisabled() == isShort)
+            aii.SetProductionEnabled(building->getPos(), isShort);
     }
 }
 

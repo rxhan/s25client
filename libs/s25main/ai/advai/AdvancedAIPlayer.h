@@ -430,11 +430,13 @@ private:
     // ---- Leder- und Weinwirtschaft (Addons, AdvancedAIPlayerAddons.cpp) ----
     bool usesLeather() const;
     bool usesWine() const;
+    bool usesCharburner() const;
     /// So viele Ketten vom Fell bis zur Rüstung
     int wantedLeatherChains() const;
     /// Schweinezuchten für diese Ketten
     int wantedLeatherPigFarms() const;
     int wantedTemples() const;
+    int wantedCharburners() const;
     /// Gewünschte Zahl der Betriebe, die es nur für diese Ketten gibt
     int addonCount(BuildingType bt) const;
     /// So viele Betriebe dieser Ketten brauchen Wasser oder Getreide
@@ -449,10 +451,18 @@ private:
     void limitArmorProduction();
     /// Lässt die Tempel herstellen, was im eigenen Land fehlt (s. Temple.h)
     void manageTemples();
+    /// Freie Felder, auf denen ein Köhler von hier aus Meiler errichten kann
+    int countCharburnerSpots(MapPoint charburnerPos) const;
+    /// Merkt sich, seit wann Bergwerke den Kohlebedarf nicht mehr decken, und hält Köhler ohne Bedarf an
+    void manageCharburners();
     /// Leer, wenn sich kein Tempel lohnt
     std::optional<ProductionMode> templeProduction_;
     unsigned templeNeededSinceGF_ = 0;
+    /// Leer, solange die Kohle aus Bergwerken reicht
+    std::optional<unsigned> coalShortSinceGF_;
     bool hasEnoughArmor_ = false;
+    /// Leer, solange der Kürschner genug Wild findet
+    std::optional<unsigned> lacksGameSinceGF_;
 
     // ---- Verbündete (AdvancedAIPlayerTeam.cpp) ----
     struct TeamInboxEntry

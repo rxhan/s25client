@@ -1226,12 +1226,12 @@ helpers::EnumArray<int, Tool> AdvancedAIPlayer::calculateToolDemand() const
         constexpr int kMaxMissingPerType = 2;
         // (Ohne Schlosserei: deren Bedarf hängt selbst vom Werkzeugbedarf ab.)
         for(const BuildingType bt :
-            {BuildingType::Woodcutter, BuildingType::Sawmill,  BuildingType::Forester,       BuildingType::Quarry,
-             BuildingType::Fishery,    BuildingType::Hunter,   BuildingType::Farm,           BuildingType::Bakery,
-             BuildingType::CoalMine,   BuildingType::IronMine, BuildingType::GoldMine,       BuildingType::Ironsmelter,
-             BuildingType::Armory,     BuildingType::Mint,     BuildingType::Slaughterhouse, BuildingType::Shipyard,
-             BuildingType::Skinner,    BuildingType::Tannery,  BuildingType::LeatherWorks,   BuildingType::Vineyard,
-             BuildingType::Temple})
+            {BuildingType::Woodcutter, BuildingType::Sawmill,   BuildingType::Forester,       BuildingType::Quarry,
+             BuildingType::Fishery,    BuildingType::Hunter,    BuildingType::Farm,           BuildingType::Bakery,
+             BuildingType::CoalMine,   BuildingType::IronMine,  BuildingType::GoldMine,       BuildingType::Ironsmelter,
+             BuildingType::Armory,     BuildingType::Mint,      BuildingType::Slaughterhouse, BuildingType::Shipyard,
+             BuildingType::Skinner,    BuildingType::Tannery,   BuildingType::LeatherWorks,   BuildingType::Vineyard,
+             BuildingType::Temple,     BuildingType::Charburner})
         {
             const auto& tool = JOB_CONSTS[*BLD_WORK_DESC[bt].job].tool;
             const int missing = std::min(kMaxMissingPerType, wantedCount(bt) - staffableCount(bt));
@@ -2088,6 +2088,12 @@ bool AdvancedAIPlayer::placementAllowed(BuildingType bt, MapPoint pt) const
 
     switch(bt)
     {
+        case BuildingType::Charburner:
+        {
+            constexpr int kMinSpots = 6;
+            return !nearType(BuildingType::Forester, 6) && !nearType(BuildingType::Farm, 5)
+                   && !nearType(BuildingType::Charburner, 6) && countCharburnerSpots(pt) >= kMinSpots;
+        }
         case BuildingType::Vineyard:
         {
             // Reben stehen nie nebeneinander, von 12 Feldern ringsum ist also höchstens jedes zweite nutzbar
@@ -4119,6 +4125,7 @@ void AdvancedAIPlayer::adjustSettings()
     limitSurplus();
     limitArmorProduction();
     manageTemples();
+    manageCharburners();
     manageRecruitWarehouse();
 
     // --- Gold-Kette: BefÃ¶rderung von Soldaten sicherstellen ---

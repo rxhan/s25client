@@ -1844,6 +1844,41 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsLeatherWorksOnlyWithAddon, AddonBuilding
     BOOST_TEST(builds(BuildingType::LeatherWorks, 8000));
 }
 
+// Without game only pigs yield skins
+BOOST_FIXTURE_TEST_CASE(AdvancedAIBreedsPigsForLeatherWithoutGame, AddonBuildingsFixture)
+{
+    ggs.setSelection(AddonId::LEATHER, 1);
+    addWares();
+    addBuildings(BuildingType::Armory, 1);
+    addBuildings(BuildingType::Well, 50);
+    // Pig farms are built close to farms
+    for(const int xOffset : {-6, 6})
+    {
+        const MapPoint pos = world.makeMapPoint(hqPos + Position(xOffset, 0));
+        BOOST_TEST_REQUIRE(BuildingFactory::createBuilding(world, BuildingType::Farm, pos, curPlayer, Nation::Romans));
+    }
+    BOOST_TEST(builds(BuildingType::PigFarm, 20000));
+    BOOST_TEST(builds(BuildingType::Skinner, 8000));
+}
+
+BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsCharburnerOnlyWithoutCoal, AddonBuildingsFixture)
+{
+    ggs.setSelection(AddonId::CHARBURNER, 1);
+    addWares();
+    addBuildings(BuildingType::Farm, 2);
+    addBuildings(BuildingType::Well, 50);
+    // Otherwise coal isn't needed
+    GoodsAndPeopleCounts goods;
+    goods.goods[GoodType::IronOre] = 50;
+    goods.goods[GoodType::Coal] = 50;
+    world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
+    BOOST_TEST(!builds(BuildingType::Charburner, 20000));
+
+    GamePlayer& player = world.getPlayer(curPlayer);
+    player.decreaseInventoryWare(GoodType::Coal, player.getInventory()[GoodType::Coal]);
+    BOOST_TEST(builds(BuildingType::Charburner, 20000));
+}
+
 BOOST_FIXTURE_TEST_CASE(AdvancedAIUsesTempleForMissingOre, AddonBuildingsFixture)
 {
     ggs.setSelection(AddonId::WINE, 1);
