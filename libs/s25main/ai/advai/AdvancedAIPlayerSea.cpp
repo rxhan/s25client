@@ -355,13 +355,28 @@ bool AdvancedAIPlayer::buildOnHarborSpot()
     return false;
 }
 
+bool AdvancedAIPlayer::isShipyardAtHarbor(MapPoint pt) const
+{
+    const auto& harbors = aii.GetHarbors();
+    return std::any_of(harbors.begin(), harbors.end(), [&](const nobHarborBuilding* harbor) {
+        return gwb.CalcDistance(pt, harbor->GetPos()) <= 7;
+    });
+}
+
 bool AdvancedAIPlayer::buildShipyardNearHarbor()
 {
-    if(total(BuildingType::Shipyard) > 0 || !canAfford(BuildingType::Shipyard))
-        return false;
     std::vector<MapPoint> centers;
     for(const nobHarborBuilding* harbor : aii.GetHarbors())
         centers.push_back(harbor->GetPos());
+    // Eine Werft nur für Boote kann weitab vom Hafen stehen
+    const auto& shipyards = aii.GetBuildings(BuildingType::Shipyard);
+    const bool hasShipyard = collectsBoats() ?
+                               countSites(BuildingType::Shipyard) + countPendingSites(BuildingType::Shipyard) > 0
+                                 || std::any_of(shipyards.begin(), shipyards.end(),
+                                                [&](const nobUsual* yard) { return isShipyardAtHarbor(yard->GetPos()); }) :
+                               total(BuildingType::Shipyard) > 0;
+    if(hasShipyard || !canAfford(BuildingType::Shipyard))
+        return false;
     return placeNear(BuildingType::Shipyard, centers, 7);
 }
 
@@ -377,10 +392,12 @@ void AdvancedAIPlayer::manageShipyards()
     for(const nobUsual* building : aii.GetBuildings(BuildingType::Shipyard))
     {
         const auto* shipyard = static_cast<const nobShipYard*>(building);
-        if(shipyard->GetMode() != nobShipYard::Mode::Ships)
-            aii.SetShipYardMode(shipyard, true);
-        if(shipyard->IsProductionDisabled() == needShips)
-            aii.SetProductionEnabled(shipyard->GetPos(), needShips);
+        const bool buildShips = !collectsBoats() || (needShips && isShipyardAtHarbor(shipyard->GetPos()));
+        if((shipyard->GetMode() == nobShipYard::Mode::Ships) != buildShips)
+            aii.SetShipYardMode(shipyard, buildShips);
+        const bool isNeeded = needShips || collectsBoats();
+        if(shipyard->IsProductionDisabled() == isNeeded)
+            aii.SetProductionEnabled(shipyard->GetPos(), isNeeded);
     }
 }
 

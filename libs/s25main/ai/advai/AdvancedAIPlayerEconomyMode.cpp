@@ -11,12 +11,15 @@
 #include "ai/AIInterface.h"
 #include "buildings/noBaseBuilding.h"
 #include "buildings/nobMilitary.h"
+#include "buildings/nobUsual.h"
 #include "figures/nofPassiveSoldier.h"
+#include "helpers/EnumRange.h"
 #include "helpers/containerUtils.h"
 #include "world/GameWorldBase.h"
 #include "gameTypes/Inventory.h"
 #include "gameData/BuildingProperties.h"
 #include "gameData/MilitaryConsts.h"
+#include "gameData/ToolConsts.h"
 #include <algorithm>
 #include <climits>
 #include <cstdlib>
@@ -53,6 +56,62 @@ bool AdvancedAIPlayer::allowsSeaAttacks() const
     if(ggs.objective != GameObjective::EconomyMode || AIParams::get().playerEconomyAttack[playerId] > 0)
         return profile_.attack;
     return isSuperior();
+}
+
+void AdvancedAIPlayer::updateEconomyGoals()
+{
+    const AIParams& P = AIParams::get();
+    const EconomyModeHandler* economyMode = gwb.getEconHandler();
+    economyGoals_ = {};
+    if(ggs.objective != GameObjective::EconomyMode || !economyMode || economyMode->isOver()
+       || P.playerEconomyGoals[playerId] == 0)
+        return;
+    boost::optional<unsigned> minutesLeft;
+    if(!economyMode->isInfinite())
+        minutesLeft = (economyMode->GetEndFrame() - std::min(currentGF_, economyMode->GetEndFrame())) / 1200;
+    economyGoals_ = planEconomyGoals(economyMode->GetGoodTypesToCollect(), minutesLeft,
+                                     static_cast<unsigned>(std::max(0, P.economyGoalsStopMinutes)));
+    // Der Grundausbau geht vor, er trägt auch die gesuchten Waren
+    if(!openingPlaced_ || numEconomy() < P.economyGoalsFrom)
+        economyGoals_.extra = {};
+}
+
+void AdvancedAIPlayer::pauseForEconomyGoals()
+{
+    // Außerhalb der Schlussphase hält sonst niemand diese Betriebe an
+    for(const BuildingType type : helpers::enumRange<BuildingType>())
+    {
+        if(!economyGoals_.paused[type] || type == BuildingType::Armory || type == BuildingType::Metalworks
+           || type == BuildingType::Shipyard)
+            continue;
+        for(const nobUsual* building : aii.GetBuildings(type))
+            if(!building->IsProductionDisabled())
+                aii.SetProductionEnabled(building->GetPos(), false);
+    }
+}
+
+bool AdvancedAIPlayer::collectsTools() const
+{
+    if(numEconomy() < AIParams::get().economyGoalsFrom)
+        return false;
+    for(const Tool tool : helpers::enumRange<Tool>())
+        if(economyGoals_.collected[TOOL_TO_GOOD[tool]])
+            return true;
+    return false;
+}
+
+void AdvancedAIPlayer::addCollectedTools(helpers::EnumArray<int, Tool>& demand) const
+{
+    const int count = AIParams::get().economyGoalsTools;
+    if(numEconomy() < AIParams::get().economyGoalsFrom)
+        return;
+    for(const Tool tool : helpers::enumRange<Tool>())
+    {
+        if(economyGoals_.collected[TOOL_TO_GOOD[tool]])
+            demand[tool] += count;
+        else if(economyGoals_.onlyCollectedTools)
+            demand[tool] = 0;
+    }
 }
 
 bool AdvancedAIPlayer::attackForEconomy()

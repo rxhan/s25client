@@ -95,6 +95,13 @@ struct AIParams
     std::array<int, MAX_PLAYERS> playerEconomyAttack = {};
     // Kürzere Partien im Wirtschaftsmodus sind vorbei, bevor sich eine auf Angriffe ausgelegte Taktik auszahlt
     int economyTacticMinutes = 90;
+    // Wirtschaft im Wirtschaftsmodus auf die gesuchten Waren ausrichten (s. EconomyGoals.h): 1 = an (Default),
+    // 0 = aus (für A/B-Messung). "economyGoals0", "economyGoals1", ... legen es für einen einzelnen Spieler fest.
+    int economyGoals = 1;
+    std::array<int, MAX_PLAYERS> playerEconomyGoals = make_filled(1);
+    int economyGoalsFrom = 45;        // zusätzliche Betriebe dafür erst ab so vielen Wirtschaftsgebäuden
+    int economyGoalsStopMinutes = 7;  // so lange vor der Wertung enden Verbrauch und Ausbau ohne Nutzen dafür
+    int economyGoalsTools = 3;        // so viele gesuchte Werkzeuge werden zusätzlich bestellt
     int goldSpread = 1;        // ohne Kaserne: Münzen an alle Militärgebäude statt nur an ein Beförderungs-Gebäude
     int promotionHub = 1;      // Kaserne: Münzen dort bündeln, wo jede bis zu vier Soldaten befördert
     int hubSupply = 1;         // Fehlen der Kaserne Gefreite, schicken die übrigen Gebäude ihre dorthin
@@ -192,6 +199,13 @@ struct AIParams
     }
 
 private:
+    static std::array<int, MAX_PLAYERS> make_filled(int value)
+    {
+        std::array<int, MAX_PLAYERS> result{};
+        result.fill(value);
+        return result;
+    }
+
     static AIParams load()
     {
         AIParams p;
@@ -293,6 +307,13 @@ private:
         p.playerEconomyAttack.fill(p.economyAttack);
         for(unsigned i = 0; i < p.playerEconomyAttack.size(); ++i)
             getI(("economyAttack" + std::to_string(i)).c_str(), p.playerEconomyAttack[i]);
+        getI("economyGoals", p.economyGoals);
+        p.playerEconomyGoals.fill(p.economyGoals);
+        for(unsigned i = 0; i < p.playerEconomyGoals.size(); ++i)
+            getI(("economyGoals" + std::to_string(i)).c_str(), p.playerEconomyGoals[i]);
+        getI("economyGoalsFrom", p.economyGoalsFrom);
+        getI("economyGoalsStopMinutes", p.economyGoalsStopMinutes);
+        getI("economyGoalsTools", p.economyGoalsTools);
         getI("goldSpread", p.goldSpread);
         getI("wellPlan", p.wellPlan);
         getI("mineBalance", p.mineBalance);

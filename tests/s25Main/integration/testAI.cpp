@@ -11,6 +11,7 @@
 #include "addons/const_addons.h"
 #include "ai/AIPlayer.h"
 #include "ai/advai/AdvancedAIPlayer.h"
+#include "ai/advai/EconomyGoals.h"
 #include "ai/advai/ChatComments.h"
 #include "ai/aijh/AIPlayerJH.h"
 #include "buildings/noBuilding.h"
@@ -1490,6 +1491,43 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIAvoidsCounterAttackInEconomyMode, EconomyModeF
 {
     startGame(60, 9);
     BOOST_TEST(!runUntil(3000, [&] { return isAttacked(); }));
+}
+
+// At the end only the goods to collect count, so they are not used up for anything else
+BOOST_FIXTURE_TEST_CASE(AdvancedAIStopsUsingCollectedGoodsAtTheEnd, BiggerWorldWithGCExecution)
+{
+    constexpr unsigned numMinutes = 10;
+    ggs.objective = GameObjective::EconomyMode;
+    world.setEconHandler(std::make_unique<EconomyModeHandler>(em.GetCurrentGF() + numMinutes * 1200));
+    const auto goals = advai::planEconomyGoals(world.getEconHandler()->GetGoodTypesToCollect(), 3u, 7u);
+    // The goods are chosen randomly, use any workplace that wastes them
+    boost::optional<BuildingType> type;
+    for(const BuildingType bt : {BuildingType::Sawmill, BuildingType::Mill, BuildingType::Bakery, BuildingType::Mint,
+                                 BuildingType::Brewery, BuildingType::Ironsmelter})
+    {
+        if(goals.paused[bt])
+            type = bt;
+    }
+    BOOST_TEST_REQUIRE(type.has_value());
+    const MapPoint pos = world.MakeMapPoint(hqPos + Position(4, 0));
+    const auto* workplace = dynamic_cast<nobUsual*>(
+      BuildingFactory::CreateBuilding(world, *type, pos, curPlayer, Nation::Romans));
+    BOOST_TEST_REQUIRE(workplace);
+
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    const auto runMinutes = [&](unsigned minutes) {
+        for(unsigned gf = 0; gf < minutes * 1200; gf++)
+        {
+            em.ExecuteNextGF();
+            ai.RunGF(em.GetCurrentGF(), true);
+            for(gc::GameCommandPtr& gc : ai.FetchGameCommands())
+                gc->Execute(world, curPlayer);
+        }
+    };
+    runMinutes(2);
+    BOOST_TEST(!workplace->IsProductionDisabled());
+    runMinutes(5);
+    BOOST_TEST(workplace->IsProductionDisabled());
 }
 
 namespace {
