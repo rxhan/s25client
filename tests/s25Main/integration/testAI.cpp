@@ -1127,6 +1127,97 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIMovesSoldiersToTheBorder, LargeWorldWithGCExec
         BOOST_TEST(world.getPlayer(curPlayer).findWarehouse(*bld, FW::NoCondition(), false, false) != nullptr);
 }
 
+// A second warehouse is no replacement for the connection to the goods in the first one
+BOOST_FIXTURE_TEST_CASE(AdvancedAIKeepsWarehousesConnected, LargeWorldWithGCExecution)
+{
+    const auto mountain = world.getDescription().terrain.find(
+      [](const TerrainDesc& desc) { return desc.kind == TerrainKind::Mountain && desc.is(ETerrain::Mineable); });
+    BOOST_TEST_REQUIRE(!!mountain);
+    for(const MapPoint& pt : world.getPointsInRadiusWithCenter(world.makeMapPoint(hqPos + Position(17, 0)), 4))
+    {
+        world.getNodeWriteable(pt).t1 = world.getNodeWriteable(pt).t2 = mountain;
+        world.setResource(pt, Resource(ResourceType::Coal, 7));
+    }
+    world.initAfterLoad();
+    auto* hq = world.getSpecObj<nobBaseWarehouse>(hqPos);
+    BOOST_TEST_REQUIRE(hq);
+    GoodsAndPeopleCounts goods;
+    goods.people[Job::Helper] = 50;
+    goods.people[Job::Private] = 1; // One is kept as reserve
+    hq->addToInventory(goods, true);
+
+    const auto addBuilding = [&](BuildingType type, MapPoint pos) {
+        BuildingFactory::createBuilding(world, type, pos, curPlayer, Nation::Romans);
+    };
+    const auto addMannedBarracks = [&](MapPoint pos) {
+        addBuilding(BuildingType::Barracks, pos);
+        auto* bld = world.getSpecObj<nobMilitary>(pos);
+        world.getPlayer(curPlayer).increaseInventoryJob(Job::Private, 1);
+        world.addFigure(pos, std::make_unique<nofPassiveSoldier>(pos, curPlayer, bld, bld, 0)).walkToGoal();
+    };
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    const auto isManned = [&](MapPoint pos) {
+        const auto* bld = world.getSpecObj<nobMilitary>(pos);
+        return bld && !bld->isNewBuilt();
+    };
+    const auto runUntilManned = [&](MapPoint pos, unsigned maxGFs) {
+        for(unsigned gf = 0; gf < maxGFs && !isManned(pos); gf++)
+        {
+            em.executeNextGF();
+            ai.runGF(em.getCurrentGF(), true);
+            for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+                gc->execute(world, curPlayer);
+        }
+    };
+    // Only the barracks in the middle holds the land between both warehouses
+    const MapPoint middlePos = world.makeMapPoint(hqPos - Position(8, 0));
+    const MapPoint outerPos = world.makeMapPoint(hqPos - Position(19, 0));
+    const MapPoint storehousePos = world.makeMapPoint(hqPos - Position(15, 0));
+    addMannedBarracks(middlePos);
+    this->BuildRoad(hq->getFlagPos(), false, std::vector<Direction>(8, Direction::West));
+    addBuilding(BuildingType::Storehouse, storehousePos);
+    this->BuildRoad(world.getNeighbour(middlePos, Direction::SouthEast), false,
+                    std::vector<Direction>(7, Direction::West));
+    addMannedBarracks(outerPos);
+
+    const MapPoint orePos = world.makeMapPoint(hqPos + Position(8, 0));
+    addBuilding(BuildingType::Barracks, orePos);
+    this->BuildRoad(hq->getFlagPos(), false, std::vector<Direction>(8, Direction::East));
+    runUntilManned(orePos, 10000);
+    BOOST_TEST(isManned(middlePos));
+    const auto* storehouse = world.getSpecObj<nobBaseWarehouse>(storehousePos);
+    BOOST_TEST_REQUIRE(storehouse);
+    BOOST_TEST((world.findHumanPathOnRoads(*storehouse, *hq) != RoadPathDirection::None));
+}
+
+// Capturing land can destroy the only road to a building site
+BOOST_FIXTURE_TEST_CASE(AdvancedAIReconnectsBuildingSites, LargeWorldWithGCExecution)
+{
+    auto* hq = world.getSpecObj<nobBaseWarehouse>(hqPos);
+    BOOST_TEST_REQUIRE(hq);
+    GoodsAndPeopleCounts goods;
+    goods.people[Job::Helper] = 50;
+    hq->addToInventory(goods, true);
+    const MapPoint sitePos = world.makeMapPoint(hqPos + Position(6, 0));
+    this->SetBuildingSite(sitePos, BuildingType::Armory);
+    const auto* site = world.getSpecObj<noBuildingSite>(sitePos);
+    BOOST_TEST_REQUIRE(site);
+    BOOST_TEST_REQUIRE(!world.getPlayer(curPlayer).findWarehouse(*site, FW::NoCondition(), false, false));
+
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    for(unsigned gf = 0; gf < 5000; gf++)
+    {
+        em.executeNextGF();
+        ai.runGF(em.getCurrentGF(), true);
+        for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+            gc->execute(world, curPlayer);
+    }
+    BOOST_TEST_REQUIRE(world.getSpecObj<noBuildingSite>(sitePos));
+    BOOST_TEST(world.getPlayer(curPlayer).findWarehouse(*world.getSpecObj<noBuildingSite>(sitePos), FW::NoCondition(),
+                                                        false, false)
+               == hq);
+}
+
 // Losing a workplace is better than never getting any ore and hence no soldiers
 BOOST_FIXTURE_TEST_CASE(AdvancedAIMovesLastSoldierTowardsOre, LargeWorldWithGCExecution)
 {
@@ -1178,6 +1269,95 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIMovesLastSoldierTowardsOre, LargeWorldWithGCEx
     runUntilManned(orePos, 10000);
     BOOST_TEST(isManned(orePos));
     BOOST_TEST(!world.getSpecObj<nobMilitary>(inlandPos));
+}
+
+namespace {
+// Coal is only in reach of an unmanned barracks east of the HQ
+struct UnmannedBarracksAtOreFixture : LargeWorldWithGCExecution2P
+{
+    const MapPoint inlandPos = world.makeMapPoint(hqPos - Position(8, 0));
+    const MapPoint orePos = world.makeMapPoint(hqPos + Position(8, 0));
+
+    UnmannedBarracksAtOreFixture()
+    {
+        addCoal(world.makeMapPoint(hqPos + Position(17, 0)), 4, 7);
+        GoodsAndPeopleCounts goods;
+        goods.people[Job::Helper] = 50;
+        goods.people[Job::Private] = 1; // Kept as reserve
+        world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
+    }
+
+    void addCoal(MapPoint center, unsigned radius, uint8_t amount)
+    {
+        const auto mountain = world.getDescription().terrain.find(
+          [](const TerrainDesc& desc) { return desc.kind == TerrainKind::Mountain && desc.is(ETerrain::Mineable); });
+        BOOST_TEST_REQUIRE(!!mountain);
+        for(const MapPoint& pt : world.getPointsInRadiusWithCenter(center, radius))
+            world.getNodeWriteable(pt).t1 = world.getNodeWriteable(pt).t2 = mountain;
+        // The outer nodes are next to other terrain
+        for(const MapPoint& pt : world.getPointsInRadiusWithCenter(center, amount < 7 ? 0 : radius))
+            world.setResource(pt, Resource(ResourceType::Coal, amount));
+        world.initAfterLoad();
+    }
+
+    void addMannedBarracks(MapPoint pos, unsigned char owner, unsigned numSoldiers)
+    {
+        BuildingFactory::createBuilding(world, BuildingType::Barracks, pos, owner, Nation::Romans);
+        auto* bld = world.getSpecObj<nobMilitary>(pos);
+        for(unsigned i = 0; i < numSoldiers; i++)
+        {
+            world.getPlayer(owner).increaseInventoryJob(Job::Private, 1);
+            world.addFigure(pos, std::make_unique<nofPassiveSoldier>(pos, owner, bld, bld, 0)).walkToGoal();
+        }
+    }
+
+    bool isManned(MapPoint pos) const
+    {
+        const auto* bld = world.getSpecObj<nobMilitary>(pos);
+        return bld && !bld->isNewBuilt();
+    }
+
+    void buildBarracksAtOre()
+    {
+        BuildingFactory::createBuilding(world, BuildingType::Barracks, orePos, curPlayer, Nation::Romans);
+        this->BuildRoad(world.getSpecObj<nobBaseWarehouse>(hqPos)->getFlagPos(), false,
+                        std::vector<Direction>(8, Direction::East));
+        advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+        for(unsigned gf = 0; gf < 10000 && !isManned(orePos); gf++)
+        {
+            em.executeNextGF();
+            ai.runGF(em.getCurrentGF(), true);
+            for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+                gc->execute(world, curPlayer);
+        }
+    }
+};
+} // namespace
+
+// Too little ore for a mine must not keep the AI from claiming a better deposit
+BOOST_FIXTURE_TEST_CASE(AdvancedAIIgnoresPoorOre, UnmannedBarracksAtOreFixture)
+{
+    addCoal(world.makeMapPoint(hqPos + Position(0, 5)), 2, 2);
+    addMannedBarracks(inlandPos, curPlayer, 1);
+    this->BuildRoad(world.getSpecObj<nobBaseWarehouse>(hqPos)->getFlagPos(), false,
+                    std::vector<Direction>(8, Direction::West));
+    // Demolishing the barracks is only worth it for ore as this stands on its land
+    BuildingFactory::createBuilding(world, BuildingType::Woodcutter, world.makeMapPoint(hqPos - Position(13, 0)),
+                                    curPlayer, Nation::Romans);
+    buildBarracksAtOre();
+    BOOST_TEST(isManned(orePos));
+}
+
+// Soldiers at the border can't leave without a road to a warehouse
+BOOST_FIXTURE_TEST_CASE(AdvancedAISendsSpareSoldiersToOre, UnmannedBarracksAtOreFixture)
+{
+    addMannedBarracks(inlandPos, curPlayer, 2);
+    addMannedBarracks(world.makeMapPoint(hqPos - Position(24, 0)), curPlayer + 1, 1);
+    BOOST_TEST_REQUIRE((world.getSpecObj<nobMilitary>(inlandPos)->getFrontierDistance() == FrontierDistance::Near));
+    buildBarracksAtOre();
+    BOOST_TEST(isManned(orePos));
+    BOOST_TEST_REQUIRE(isManned(inlandPos));
+    BOOST_TEST(world.getSpecObj<nobMilitary>(inlandPos)->getNumTroops() == 1u);
 }
 
 // Without spare miners unused coal is worthless if the iron ore is missing

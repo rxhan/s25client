@@ -615,6 +615,7 @@ private:
     };
     std::vector<ReliefRoad> reliefRoads_; ///< Zuletzt gebaute Entlastungswege
     unsigned nextRelocationGF_ = 0;
+    bool needsSoldiersForOre_ = false; // ein leeres Gebäude am fehlenden Erz wartet auf einen Soldaten
     unsigned lastAttackGF_ = 0;
     unsigned lastContactGF_ = 0; // zuletzt ein Angriffsziel in Reichweite eigener Soldaten, auch per Schiff
     TacticSelector tacticSelector_;
