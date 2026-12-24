@@ -2220,6 +2220,8 @@ bool AdvancedAIPlayer::buildShortcutFrom(MapPoint fromFlag)
         unsigned newLen = 0;
         if(!aii.FindFreePathForNewRoad(fromFlag, pt, &route, &newLen))
             continue;
+        if(blocksHarborSpot(fromFlag, route) && !findRoadAroundHarborSpots(fromFlag, pt, route, newLen))
+            continue;
         if(newLen < 2)
             continue; // schon (quasi) benachbart
         // Fahnbarkeit der neuen StraÃŸe prÃ¼fen (max. 2 nicht-fahnbare in Folge).
@@ -2321,7 +2323,11 @@ bool AdvancedAIPlayer::planConnection(MapPoint bldFlag, std::vector<Direction>& 
     if(!whFlag)
         return false;
 
+    // Ein Hafen an der Küste ist oft nur über die Fahne eines Militärgebäudes erreichbar
+    const bool isHarbor = !!gwb.GetNode(gwb.GetNeighbour(bldFlag, Direction::NorthWest)).harborId;
+
     unsigned bestCost = UINT_MAX;
+    bool bestIsMilitary = false;
     std::vector<Direction> route;
 
     // PrÃ¼ft Route auf Fahnbarkeit (max. 2 nicht-fahnbare Felder in Folge).
@@ -2359,6 +2365,7 @@ bool AdvancedAIPlayer::planConnection(MapPoint bldFlag, std::vector<Direction>& 
             break;
 
         bool junction = false;
+        bool isMilitaryFlag = false;
         unsigned distance = 0;
         const noFlag* cand = gwb.GetSpecObj<noFlag>(pt);
         if(cand)
@@ -2369,7 +2376,11 @@ bool AdvancedAIPlayer::planConnection(MapPoint bldFlag, std::vector<Direction>& 
             // Weit draußen enden die Straßen aber oft an einem, und jede Verbindung ist besser als keine.
             if(gwb.CalcDistance(bldFlag, pt) <= kConnectRadius
                && gwb.IsMilitaryBuildingOnNode(gwb.GetNeighbour(pt, Direction::NorthWest), true))
-                continue;
+            {
+                if(!isHarbor)
+                    continue;
+                isMilitaryFlag = true; // Nur, wenn es keinen anderen Anschluss gibt
+            }
             // Fahne muss selbst ans Lager angebunden sein (sonst nutzlos).
             if(cand != whFlag && !aii.FindPathOnRoads(*cand, *whFlag, &distance))
                 continue;
@@ -2382,6 +2393,9 @@ bool AdvancedAIPlayer::planConnection(MapPoint bldFlag, std::vector<Direction>& 
         } else
             continue;
 
+        if(isMilitaryFlag && bestCost != UINT_MAX && !bestIsMilitary)
+            continue;
+
         route.clear();
         unsigned length = 0;
         if(!aii.FindFreePathForNewRoad(bldFlag, pt, &route, &length))
@@ -2392,9 +2406,10 @@ bool AdvancedAIPlayer::planConnection(MapPoint bldFlag, std::vector<Direction>& 
         if(maxNon > 2)
             continue;
         const unsigned cost = 10u * length + distance / 4u + 10u * maxNon;
-        if(cost < bestCost)
+        if(cost < bestCost || (bestIsMilitary && !isMilitaryFlag))
         {
             bestCost = cost;
+            bestIsMilitary = isMilitaryFlag;
             outRoute = route;
             if(outTarget)
                 *outTarget = pt;
@@ -3052,6 +3067,24 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
     std::vector<MapPoint> centers = milPos;
     centers.insert(centers.end(), colonies.begin(), colonies.end());
     const std::vector<MapPoint> wantedHarborSpots = harborSpotsToClaim();
+    // Liegt der Hafenplatz weiter weg, führen erst mehrere Gebäude nacheinander dorthin. Das lohnt sich nur, wenn
+    // der Gegner bloß per Schiff erreichbar ist: Sonst fehlen diese Gebäude im Krieg an Land
+    const auto distanceToHarborSpot = [&](MapPoint pt) {
+        unsigned distance = UINT_MAX;
+        for(const MapPoint spot : wantedHarborSpots)
+            distance = std::min(distance, gwb.CalcDistance(pt, spot));
+        return distance;
+    };
+    unsigned closestToHarborSpot = UINT_MAX;
+    const bool approachHarborSpots = !wantedHarborSpots.empty() && hasEnemyOnlyBySea();
+    if(approachHarborSpots)
+    {
+        for(const MapPoint pt : milPos)
+            closestToHarborSpot = std::min(closestToHarborSpot, distanceToHarborSpot(pt));
+        for(const noBuildingSite* site : aii.GetBuildingSites())
+            if(BuildingProperties::IsMilitary(site->GetBuildingType()))
+                closestToHarborSpot = std::min(closestToHarborSpot, distanceToHarborSpot(site->GetPos()));
+    }
 
     // Frontier-Bewertung: alle Felder im kleinen Hex-Radius betrachten. Die alte
     // Strahlenprobe in nur 6 Richtungen uebersah Grenzfelder zwischen den Achsen
@@ -3185,6 +3218,7 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
             ++sectorMil[sectorOf(mb->GetPos())];
 
     constexpr int kAdvanceBonus = 100;
+    constexpr int kHarborApproachWeight = 8;
     const auto bordersEnemy = [&](MapPoint p, unsigned radius) {
         const std::vector<MapPoint> pts = collectPoints(p, radius);
         return std::any_of(pts.begin(), pts.end(), [&](MapPoint n) {
@@ -3229,12 +3263,17 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
                 const bool claimsHarborSpot =
                   std::any_of(wantedHarborSpots.begin(), wantedHarborSpots.end(),
                               [&](MapPoint spot) { return gwb.CalcDistance(pt, spot) + 1 < claimR; });
+                constexpr unsigned kMinHarborApproach = 7;
+                const unsigned harborSpotDistance = approachHarborSpots ? distanceToHarborSpot(pt) : UINT_MAX;
+                const unsigned harborApproach =
+                  harborSpotDistance < closestToHarborSpot ? closestToHarborSpot - harborSpotDistance : 0;
+                const bool approachesHarborSpot = harborApproach >= kMinHarborApproach;
                 const bool inColony = !colonies.empty() && walkDistances_[gwb.GetIdx(pt)] == UINT_MAX;
                 const int coalFields = inColony ? 0 : numCoalFields(pt, claimR);
                 // Neben Bergen ist oft nur an wenigen Stellen Platz: Dann genügt der Mindestabstand der Spielregeln
                 const int goldLandValue = goldWeight > 0 ? goldValue(pt, claimR) : 0;
-                const bool claimsScarceSpot =
-                  claimsHarborSpot || coalFields > 0 || (claimsFirstGold && !inColony && goldLandValue > 0);
+                const bool claimsScarceSpot = claimsHarborSpot || approachesHarborSpot || coalFields > 0
+                                              || (claimsFirstGold && !inColony && goldLandValue > 0);
                 // In die Lücke passt oft kein Gebäude, dann zählt auch ein Platz weiter hinten
                 const bool closesGap = !inColony && isNearGap(pt) && (frontDist != 0 || usableLandGain(pt, claimR) > 0);
                 if(frontDist == 0 && !claimsScarceSpot && !closesGap)
@@ -3271,11 +3310,13 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
                 // ALLE Richtungen expandieren statt sich in eine zu verbeiÃŸen).
                 const int sectorPenalty = hqPos.isValid() && !onlyRuleSpacing ? sectorMil[sectorOf(pt)] * 15 : 0;
                 const int indirectPenalty = frontDist > 2 && !claimsScarceSpot ? 18 : 0;
-                const int landValue = (scarce ? neutralLandValue(pt, claimR) : 0) + goldLandValue
-                                      + coalFields * AIParams::get().coalLandWeight
-                                      + (claimsHarborSpot ? AIParams::get().harborSpotWeight : 0)
-                                      + (inColony ? AIParams::get().colonyWeight : 0)
-                                      + (advanceOverseas && inColony && bordersEnemy(pt, claimR) ? kAdvanceBonus : 0);
+                const int landValue =
+                  (scarce ? neutralLandValue(pt, claimR) : 0) + goldLandValue
+                  + coalFields * AIParams::get().coalLandWeight
+                  + (claimsHarborSpot ? AIParams::get().harborSpotWeight : 0)
+                  + (approachesHarborSpot ? static_cast<int>(harborApproach) * kHarborApproachWeight : 0)
+                  + (inColony ? AIParams::get().colonyWeight : 0)
+                  + (advanceOverseas && inColony && bordersEnemy(pt, claimR) ? kAdvanceBonus : 0);
                 int score = frontier * 8 - dist - sectorPenalty - indirectPenalty + landValue;
                 // Eine geschlossene Lücke bringt Soldaten in alle Gebäude dahinter, das geht vor
                 if(closesGap)
