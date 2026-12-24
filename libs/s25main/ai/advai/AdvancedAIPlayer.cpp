@@ -2833,10 +2833,9 @@ void AdvancedAIPlayer::clearForestAhead(bool foundMilitarySite)
     for(const noBuildingSite* site : aii.getBuildingSites())
         if(site->getBuildingType() == BuildingType::Woodcutter)
             woodcutters.push_back(site->getPos());
-    const auto numClearing =
-      static_cast<int>(std::count_if(woodcutters.begin(), woodcutters.end(), [&](MapPoint pt) {
-          return distances[gwb.getIdx(pt)] <= closest + kFrontDepth && numTrees(pt) >= kMinTrees;
-      }));
+    const auto numClearing = static_cast<int>(std::count_if(woodcutters.begin(), woodcutters.end(), [&](MapPoint pt) {
+        return distances[gwb.getIdx(pt)] <= closest + kFrontDepth && numTrees(pt) >= kMinTrees;
+    }));
     if(numClearing >= maxWoodcutters || !canAfford(BuildingType::Woodcutter))
         return;
 

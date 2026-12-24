@@ -691,8 +691,11 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIFillsConqueredBuildingViaSea, SeaAttackFixture
     // Don't attack the harbor
     world.getSpecObj<nobBaseWarehouse>(harborPos[1])->addToInventory(PeopleCounts::make(Job::General, 3), true);
     // There is space for more attackers but nobody is there yet
-    const MapPoint otherPos = findBldPos(milBld2Pos, BuildingQuality::House, 2);
-    BOOST_TEST_REQUIRE(otherPos.isValid());
+    world.recalcBQAroundPointBig(milBld2Pos);
+    const std::vector<MapPoint> otherPositions =
+      world.getMatchingPointsInRadius<1>(milBld2Pos, 5, HasBQ(world, 2, BuildingQuality::House), false);
+    BOOST_TEST_REQUIRE(!otherPositions.empty());
+    const MapPoint otherPos = otherPositions.front();
     BOOST_TEST_REQUIRE(
       BuildingFactory::createBuilding(world, BuildingType::Watchtower, otherPos, 2, Nation::Babylonians));
 
