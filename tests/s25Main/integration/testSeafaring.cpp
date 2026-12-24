@@ -1568,6 +1568,7 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIConnectsRoadsOfGarrisonToHarbor, SeaWorldWithG
     this->SetFlag(middle);
     BOOST_TEST_REQUIRE(world.getSpecObj<noFlag>(middle));
     std::vector<MapPoint> milFlags;
+    milFlags.reserve(milPositions.size());
     for(const MapPoint milPos : milPositions)
         milFlags.push_back(occupy(milPos));
     for(const MapPoint milFlagPos : milFlags)
