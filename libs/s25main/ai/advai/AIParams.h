@@ -117,6 +117,10 @@ struct AIParams
     int toolPlan = 1;             // Werkzeug nach Dringlichkeit, Schlosserei ohne Bedarf aus, Schmieden laufen weiter
     int ordersPerMetalworks = 3;  // so viele offene Werkzeugbestellungen je Schlosserei (nur mit Addon)
     int minersBeforeWeapons = 5;  // bis zu so vielen Bergleuten geht das Eisen zuerst in Spitzhacken, 0 = aus
+    int economyBeforeWeapons = 80; // bis zu so vielen Betrieben geht Eisen zuerst in fehlendes Werkzeug, 0 = aus
+    int weaponsFromEconomy = 60;   // ab so vielen Betrieben Schmiede, Brauerei und Eselzucht bauen, 0 = sofort
+    int economyFirstUntilGF = 72000; // spätestens dann enden beide Regeln, auf kleinen Karten ist der Platz begrenzt
+    int economyFirstStrength = 70; // ... und sobald die eigene Stärke unter so viel Prozent des stärksten Gegners liegt
     int mintBeforeWeapons = 1;    // Tiegel für eine unbesetzte Münzprägerei vor den Waffen
     int foodPlan = 1;             // Nahrung an die Bergwerke verteilen, deren Erz gerade fehlt
     int minMineProductivity = 60; // darunter fehlt Nahrung: erst Werkzeug für Nahrung, dann Spitzhacken, 0 = aus
@@ -292,6 +296,10 @@ private:
         getI("toolPlan", p.toolPlan);
         getI("ordersPerMetalworks", p.ordersPerMetalworks);
         getI("minersBeforeWeapons", p.minersBeforeWeapons);
+        getI("economyBeforeWeapons", p.economyBeforeWeapons);
+        getI("weaponsFromEconomy", p.weaponsFromEconomy);
+        getI("economyFirstUntilGF", p.economyFirstUntilGF);
+        getI("economyFirstStrength", p.economyFirstStrength);
         getI("mintBeforeWeapons", p.mintBeforeWeapons);
         getI("foodPlan", p.foodPlan);
         getI("minMineProductivity", p.minMineProductivity);
