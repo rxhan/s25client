@@ -1441,7 +1441,8 @@ bool AdvancedAIPlayer::placeNear(BuildingType bt, const std::vector<MapPoint>& c
         const MapPoint pt = spot.pt;
         if(!canUseBq(aii.GetBuildingQuality(pt), ci.size) || isCutOff(gwb.GetNeighbour(pt, Direction::SouthEast)))
             continue;
-        if(isNearPendingSite(pt) || isReservedForHarbor(bt, pt) || !placementAllowed(bt, pt))
+        if(isNearPendingSite(pt) || isReservedForHarbor(bt, pt) || !placementAllowed(bt, pt)
+           || (bt == BuildingType::Forester && isNearClearing(pt)))
             continue; // typ-spezifischer Freiraum/Abstand (z.B. Bauernhof)
         if(minDistToWarehouse > 0)
         {
@@ -2462,16 +2463,27 @@ std::vector<unsigned> AdvancedAIPlayer::walkDistancesToCutOff() const
     return flags.empty() ? std::vector<unsigned>() : walkDistancesFrom(std::move(flags));
 }
 
+bool AdvancedAIPlayer::isNearClearing(MapPoint pt) const
+{
+    constexpr unsigned kMinDistance = 12; // Arbeitsradius von Förster und Holzfäller zusammen
+    return AIParams::get().noForestersAtClearing != 0
+           && std::any_of(clearings_.begin(), clearings_.end(),
+                          [&](MapPoint clearing) { return gwb.CalcDistance(pt, clearing) <= kMinDistance; });
+}
+
 void AdvancedAIPlayer::clearForestAhead(bool foundMilitarySite)
 {
+    clearings_.clear();
     const int maxWoodcutters = AIParams::get().clearingWoodcutters;
-    if(maxWoodcutters <= 0 || !openingPlaced_ || !hasIdleArmy() || !aii.CanBuildBuildingtype(BuildingType::Woodcutter)
-       || !canAfford(BuildingType::Woodcutter))
+    if(maxWoodcutters <= 0 || !openingPlaced_ || !isSuperior() || !aii.CanBuildBuildingtype(BuildingType::Woodcutter))
         return;
     std::vector<unsigned> distances = walkDistancesToCutOff();
-    if(distances.empty())
+    const bool joinLand = !distances.empty();
+    if(!joinLand)
     {
-        if(foundMilitarySite)
+        cutOffSinceGF_ = currentGF_;
+        // Ohne abgeschnittene Gebäude lohnt es sich nur, wenn Soldaten darauf warten
+        if(foundMilitarySite || !hasIdleArmy())
             return;
         distances = walkDistancesToEnemy();
     }
@@ -2503,10 +2515,19 @@ void AdvancedAIPlayer::clearForestAhead(bool foundMilitarySite)
     for(const noBuildingSite* site : aii.GetBuildingSites())
         if(site->GetBuildingType() == BuildingType::Woodcutter)
             woodcutters.push_back(site->GetPos());
-    const auto numClearing = std::count_if(woodcutters.begin(), woodcutters.end(), [&](MapPoint pt) {
+    std::copy_if(woodcutters.begin(), woodcutters.end(), std::back_inserter(clearings_), [&](MapPoint pt) {
         return distances[gwb.GetIdx(pt)] <= closest + kFrontDepth && numTrees(pt) >= kMinTrees;
     });
-    if(numClearing >= maxWoodcutters)
+    const auto numClearing = static_cast<int>(clearings_.size());
+    // Sonst wächst der Wald so schnell nach, wie er gerodet wird. Meist schließt sich die Lücke aber
+    // bald auch so, bis dahin zählt das Holz mehr
+    constexpr unsigned kLongCutOffGF = 12000;
+    if(currentGF_ - cutOffSinceGF_ < kLongCutOffGF)
+        clearings_.clear();
+    for(const nobUsual* forester : aii.GetBuildings(BuildingType::Forester))
+        if(isNearClearing(forester->GetPos()))
+            aii.DestroyBuilding(forester->GetPos());
+    if(numClearing >= maxWoodcutters || !canAfford(BuildingType::Woodcutter))
         return;
 
     helpers::erase_if(spots, [&](const auto& spot) {
@@ -3181,6 +3202,7 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
 
     bool placed = false;
     std::size_t debugCands = 0;
+    std::vector<std::tuple<int, MapPoint, BuildingType>> unreachable;
 
     for(BuildingType bt : buildTypes)
     {
@@ -3284,11 +3306,29 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
                 break;
             }
             unreachableSites_[gwb.GetIdx(c.second)] = currentGF_;
+            unreachable.emplace_back(c.first, c.second, bt);
             if(++tries >= 15)
                 break;
         }
         if(placed)
             break;
+    }
+    // Ohne Erz im eigenen Land gibt es keine Waffen, dann lohnt sich auch eine lange Straße zu neuem Land
+    const auto missesOre = [&](BuildingType mine, AIResource ore) {
+        return total(mine) == 0 && mineableSpots(ore) == 0;
+    };
+    if(!placed && AIParams::get().longRoadsForLand != 0 && soldiersAvailable() > totalMilitary()
+       && (missesOre(BuildingType::IronMine, AIResource::Ironore)
+           || missesOre(BuildingType::CoalMine, AIResource::Coal)))
+    {
+        constexpr std::size_t kMaxTries = 5;
+        std::stable_sort(unreachable.begin(), unreachable.end(),
+                         [](const auto& a, const auto& b) { return std::get<0>(a) > std::get<0>(b); });
+        if(unreachable.size() > kMaxTries)
+            unreachable.resize(kMaxTries);
+        placed = std::any_of(unreachable.begin(), unreachable.end(), [&](const auto& spot) {
+            return placeAt(std::get<2>(spot), std::get<1>(spot), false, kLongConnectRadius);
+        });
     }
 
     if(std::getenv("RTTR_AI_DEBUG"))
@@ -3706,6 +3746,23 @@ void AdvancedAIPlayer::limitToolDemand(helpers::EnumArray<int, Tool>& demand) co
     demand = limited;
 }
 
+bool AdvancedAIPlayer::isIronOreScarce() const
+{
+    const int limit = AIParams::get().scarceIronOre;
+    if(limit <= 0 || total(BuildingType::IronMine) == 0)
+        return false;
+    int amount = 0;
+    RTTR_FOREACH_PT(MapPoint, gwb.GetSize())
+    {
+        const Resource resource = gwb.GetNode(pt).resources;
+        if(aii.IsOwnTerritory(pt) && resource.getType() == ResourceType::Iron)
+            amount += resource.getAmount();
+        if(amount >= limit)
+            return false;
+    }
+    return true;
+}
+
 void AdvancedAIPlayer::adjustToolProduction()
 {
     // Die WIRTSCHAFTLICH ESSENZIELLEN Werkzeuge (fÃ¼r Holz/Bretter/Stein/Nahrung/Bau).
@@ -3738,9 +3795,10 @@ void AdvancedAIPlayer::adjustToolProduction()
 
     const bool canProduceToolsSoon = total(BuildingType::Metalworks) > 0 || desiredCount(BuildingType::Metalworks) > 0;
     const bool toolsBeforeWeapons =
-      P.toolPlan != 0 ? crucibleFirst || (demand[Tool::PickAxe] > 0 && staffableMiners < P.minersBeforeWeapons)
-                          || (toolPressure > 0 && growsEconomyFirst(P.economyBeforeWeapons)) :
-                        toolPressure >= 8 && basicToolPressure >= 4;
+      P.toolPlan != 0 ?
+        crucibleFirst || (demand[Tool::PickAxe] > 0 && staffableMiners < P.minersBeforeWeapons && !isIronOreScarce())
+          || (toolPressure > 0 && growsEconomyFirst(P.economyBeforeWeapons)) :
+        toolPressure >= 8 && basicToolPressure >= 4;
     const bool pauseArmoriesForTools = canProduceToolsSoon && toolsBeforeWeapons && stock(GoodType::Iron) < 8;
     for(const nobUsual* armory : aii.GetBuildings(BuildingType::Armory))
     {
