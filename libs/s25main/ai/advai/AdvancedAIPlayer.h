@@ -13,6 +13,7 @@
 
 #include "OpeningPlan.h"
 #include "Tactics.h"
+#include "TeamChat.h"
 #include "ai/AIEventManager.h"
 #include "ai/AIPlayer.h"
 #include "ai/AIResource.h"
@@ -29,12 +30,14 @@
 #include "gameTypes/ShipDirection.h"
 #include <boost/optional.hpp>
 #include <limits>
+#include <map>
 #include <set>
 #include <string>
 #include <unordered_map>
 #include <vector>
 
 class GameWorldBase;
+class nobBaseMilitary;
 class nobMilitary;
 class noFlag;
 class noRoadNode;
@@ -51,7 +54,7 @@ public:
 
     /// Herzschlag – wird von der Engine für jeden Game-Frame aufgerufen.
     void RunGF(unsigned gf, bool gfisnwf) override;
-    void OnChatMessage(unsigned /*sendPlayerId*/, ChatDestination, const std::string& /*msg*/) override {}
+    void OnChatMessage(unsigned sendPlayerId, ChatDestination destination, const std::string& msg) override;
 
     /// Aktuelle Grundtaktik. Leer, solange keine gewählt oder die Taktikwahl abgeschaltet ist.
     const boost::optional<Tactic>& getTactic() const { return tacticSelector_.current(); }
@@ -264,6 +267,12 @@ private:
     bool tryAttack();
     /// Greift das Ziel mit dem besten Kräfteverhältnis an, falls es eines gibt.
     bool attackBestTarget();
+    struct LandAttack
+    {
+        unsigned ratio = 0; ///< Stärke der Angreifer in Prozent der Verteidiger
+        unsigned attackers = 0;
+    };
+    LandAttack rateLandAttack(const nobBaseMilitary& target) const;
     /// Wert eines Soldaten im Kampf. Ein General besiegt im Schnitt sechs Gefreite nacheinander,
     /// die Trefferpunkte (3 bis 7) unterschätzen das. Werte aus den Zweikampf-Regeln in noFighting
     /// berechnet: besiegte Gefreite je Dienstgrad, im Verhältnis zum Gefreiten.
@@ -282,6 +291,59 @@ private:
     void managePromotionHub();
     /// Am besten geeignetes Gebäude für die Kaserne oder nullptr, wenn sich keine lohnt.
     const nobMilitary* findPromotionHub() const;
+
+    // ---- Verbündete (AdvancedAIPlayerTeam.cpp) ----
+    struct TeamInboxEntry
+    {
+        unsigned sender;
+        TeamMessage msg;
+        boost::optional<unsigned> enemy; ///< im Text genannter Gegner
+        bool isForMe; ///< Der Text nennt den eigenen Namen
+        unsigned dueGF;
+    };
+    /// Beantwortet Nachrichten der Verbündeten, bittet um Waren und Hilfe
+    void runTeam();
+    void onTeamChat(unsigned sender, const std::string& text);
+    void handleTeamMessage(const TeamInboxEntry& entry);
+    boost::optional<unsigned> findEnemyInText(const std::string& text) const;
+    bool isTeammate(unsigned other) const;
+    bool hasTeammate() const;
+    bool canTrade() const;
+    /// Spricht die KI Angriffe mit Verbündeten ab?
+    bool plansAttacksWithTeam() const;
+    void sendTeamMessage(const TeamMessage& msg);
+    /// Absagen sind nur für Menschen interessant
+    void answerHuman(unsigned other, const std::string& german, const std::string& english);
+    /// So viel kann die KI von einer Ware abgeben, ohne selbst Mangel zu haben
+    int spareGoods(GoodType good) const;
+    void requestGoods();
+    void sendGoods(unsigned receiver, GoodType good, unsigned count);
+    bool sendSoldiers(unsigned receiver);
+    /// Schickt untätige Soldaten zum schwächsten Verbündeten an der Front
+    void reinforceTeammate();
+    /// Nächstes Lager des Verbündeten, zu dem ein Handelsweg führt
+    MapPoint tradeGoal(unsigned other) const;
+    void callForHelp();
+    bool canAttackOnLand(const nobBaseMilitary& target) const;
+    void proposeAttack(const nobBaseMilitary& target, unsigned ratio);
+    void announceAttack(const nobBaseMilitary& target);
+    void joinAttack(unsigned leader, MapPoint pos, unsigned leaderPercent);
+    std::vector<TeamInboxEntry> teamInbox_;
+    struct GoodRequest
+    {
+        unsigned lastGF;
+        unsigned unanswered; ///< Vergebliche Bitten in Folge
+    };
+    std::map<GoodType, GoodRequest> goodRequests_;
+    unsigned lastRequestGF_ = 0;
+    unsigned nextReinforceGF_ = 0;
+    unsigned lastHelpGF_ = 0;
+    unsigned lastProposalGF_ = 0;
+    MapPoint proposedTarget_ = MapPoint::Invalid();
+    unsigned lastAnnouncementGF_ = 0;
+    boost::optional<unsigned> announcedEnemy_;
+    boost::optional<unsigned> focusEnemy_; ///< Gegner, den das Team gemeinsam angreift
+    unsigned focusUntilGF_ = 0;
 
     // ---- See (AdvancedAIPlayerSea.cpp) ----
     /// Hafen, Werft, Schiffe, Truppen am Hafen, Kolonien und Spähschiffe

@@ -7,9 +7,11 @@
 #include "GlobalGameSettings.h"
 #include "PlayerInfo.h"
 #include "Savegame.h"
+#include "ai/AIInterface.h"
 #include "ai/advai/AdvancedAIPlayer.h"
 #include "buildings/nobMilitary.h"
 #include "factories/AIFactory.h"
+#include "network/GameMessage_Chat.h"
 #include "network/PlayerGameCommands.h"
 #include "world/GameWorld.h"
 #include "world/MapLoader.h"
@@ -25,7 +27,7 @@
 #    include "Windows.h"
 #endif
 
-std::vector<PlayerInfo> GeneratePlayerInfo(const std::vector<AI::Info>& ais);
+std::vector<PlayerInfo> GeneratePlayerInfo(const std::vector<AI::Info>& ais, const std::vector<Team>& teams);
 std::string ToString(const std::chrono::milliseconds& time);
 std::string HumanReadableNumber(unsigned num);
 
@@ -54,10 +56,14 @@ void printConsole(const char* fmt, ...) __attribute__((format(printf, 1, 2)));
 void printConsole(const char* fmt, ...);
 #endif
 
-HeadlessGame::HeadlessGame(const GlobalGameSettings& ggs, const bfs::path& map, const std::vector<AI::Info>& ais)
-    : map_(map), game_(ggs, std::make_unique<EventManager>(0), GeneratePlayerInfo(ais)), world_(game_.world_),
+HeadlessGame::HeadlessGame(const GlobalGameSettings& ggs, const bfs::path& map, const std::vector<AI::Info>& ais,
+                           const std::vector<Team>& teams)
+    : map_(map), game_(ggs, std::make_unique<EventManager>(0), GeneratePlayerInfo(ais, teams)), world_(game_.world_),
       em_(*static_cast<EventManager*>(game_.em_.get()))
 {
+    for(unsigned playerId = 0; playerId < world_.GetNumPlayers(); ++playerId)
+        world_.GetPlayer(playerId).MakeStartPacts();
+
     MapLoader loader(world_);
     if(!loader.Load(map))
         throw std::runtime_error("Could not load " + map.string());
@@ -108,6 +114,8 @@ void HeadlessGame::Run(unsigned maxGF)
                 for(const gc::GameCommandPtr& gc : cmds.gcs)
                     gc->Execute(world_, player->GetPlayerId());
             }
+            for(unsigned playerId = 0; playerId < world_.GetNumPlayers(); ++playerId)
+                DeliverChat(playerId);
         }
 
         for(auto& player : players_)
@@ -134,6 +142,31 @@ void HeadlessGame::Run(unsigned maxGF)
         TakeSnapshot();
     if(!quiet_)
         PrintState();
+}
+
+void HeadlessGame::DeliverChat(const unsigned playerId)
+{
+    const GamePlayer& sender = world_.GetPlayer(playerId);
+    for(const auto& msg : players_[playerId]->getAIInterface().FetchChatMessages())
+    {
+        // See GameClient::OnGameMessage
+        if(sender.IsDefeated() && msg->destination != ChatDestination::All)
+            continue;
+        if(printChat_)
+        {
+            bnw::cout << "[chat] " << ToString(SPEED_GF_LENGTHS[GameSpeed::Normal] * em_.GetCurrentGF()) << " "
+                      << sender.name << (msg->destination == ChatDestination::Allies ? " (Team): " : ": ") << msg->text
+                      << "\n";
+        }
+        for(unsigned recipient = 0; recipient < players_.size(); ++recipient)
+        {
+            const bool isAlly = sender.IsAlly(recipient);
+            if((msg->destination == ChatDestination::Allies && !isAlly)
+               || (msg->destination == ChatDestination::Enemies && isAlly && recipient != playerId))
+                continue;
+            players_[recipient]->OnChatMessage(playerId, msg->destination, msg->text);
+        }
+    }
 }
 
 void HeadlessGame::Close()
@@ -229,13 +262,19 @@ void HeadlessGame::TakeSnapshot()
 
 void HeadlessGame::WriteResult(const bfs::path& path) const
 {
-    // The game is decided only if exactly one player is left
+    // The game is decided only if exactly one player or team is left
     int winner = -1;
+    Team winnerTeam = Team::None;
+    bool sameTeam = true;
     unsigned numAlive = 0;
     for(unsigned playerId = 0; playerId < world_.GetNumPlayers(); ++playerId)
     {
         if(!world_.GetPlayer(playerId).IsDefeated())
         {
+            const Team team = world_.GetPlayer(playerId).team;
+            if(numAlive > 0 && team != winnerTeam)
+                sameTeam = false;
+            winnerTeam = team;
             ++numAlive;
             winner = static_cast<int>(playerId);
         }
@@ -245,7 +284,11 @@ void HeadlessGame::WriteResult(const bfs::path& path) const
 
     bnw::ofstream file(path);
     file << "{\"end_gf\":" << em_.GetCurrentGF() << ",\"finished\":" << (game_.IsGameFinished() ? "true" : "false")
-         << ",\"winner\":" << winner << ",\"snapshots\":[";
+         << ",\"winner\":" << winner << ",\"winner_team\":"
+         << (numAlive > 0 && sameTeam && isTeam(winnerTeam) ?
+               static_cast<int>(winnerTeam) - static_cast<int>(Team::Team1) + 1 :
+               0)
+         << ",\"snapshots\":[";
     for(size_t i = 0; i < snapshots_.size(); ++i)
     {
         file << (i ? "," : "") << "{\"gf\":" << snapshots_[i].gf << ",\"players\":[";
@@ -312,13 +355,13 @@ void HeadlessGame::PrintState()
     lastReportGf_ = em_.GetCurrentGF();
 }
 
-std::vector<PlayerInfo> GeneratePlayerInfo(const std::vector<AI::Info>& ais)
+std::vector<PlayerInfo> GeneratePlayerInfo(const std::vector<AI::Info>& ais, const std::vector<Team>& teams)
 {
     std::vector<PlayerInfo> ret;
     for(const AI::Info& ai : ais)
     {
         PlayerInfo pi;
-        pi.ps = PlayerState::Occupied;
+        pi.ps = PlayerState::AI;
         pi.aiInfo = ai;
         switch(ai.type)
         {
@@ -328,7 +371,7 @@ std::vector<PlayerInfo> GeneratePlayerInfo(const std::vector<AI::Info>& ais)
             default: pi.name = "Dummy " + std::to_string(ret.size()); break;
         }
         pi.nation = Nation::Romans;
-        pi.team = Team::None;
+        pi.team = ret.size() < teams.size() ? teams[ret.size()] : Team::None;
         ret.push_back(pi);
     }
     return ret;

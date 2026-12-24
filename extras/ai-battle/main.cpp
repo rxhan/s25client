@@ -43,6 +43,9 @@ int main(int argc, char** argv)
         ("ai", po::value<std::vector<std::string>>()->required(),"AI player(s) to add")
         ("objective", po::value<std::string>()->default_value("domination"),"domination(default)|conquer")
         ("start_wares", po::value<std::string>()->default_value("normal"),"vlow|low|normal(default)|alot")
+        ("team", po::value<std::vector<unsigned>>()->default_value({}, ""),"Team of each AI in the same order: 1-4 or 0 for none (optional)")
+        ("trade", "Allow trading with allies (addon, disabled by default)")
+        ("chat", "Print the chat messages of the AIs")
         ("sea_attack", "Allow sea attacks including attacks on harbors (addon, disabled by default)")
         ("result", po::value(&result_path),"Filename to write the outcome and statistics to as JSON (optional)")
         ("quiet,q", "Do not print the state of the game while running")
@@ -134,7 +137,24 @@ int main(int argc, char** argv)
         if(options.count("sea_attack"))
             ggs.setSelection(AddonId::SEA_ATTACK, 0);
 
-        HeadlessGame game(ggs, mapPath, ais);
+        if(options.count("trade"))
+            ggs.setSelection(AddonId::TRADE, 1);
+
+        std::vector<Team> teams;
+        for(const unsigned team : options["team"].as<std::vector<unsigned>>())
+        {
+            if(team > NUM_TEAMS)
+            {
+                bnw::cerr << "invalid team: " << team << std::endl;
+                return 1;
+            }
+            teams.push_back(team == 0 ? Team::None : Team(static_cast<unsigned>(Team::Team1) + team - 1));
+        }
+        // Otherwise allied players can't win together
+        ggs.lockedTeams = !teams.empty();
+
+        HeadlessGame game(ggs, mapPath, ais, teams);
+        game.SetPrintChat(options.count("chat") > 0);
         game.SetQuiet(options.count("quiet") > 0);
         if(replay_path)
             game.RecordReplay(*replay_path, random_init);

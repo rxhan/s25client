@@ -222,6 +222,7 @@ void AdvancedAIPlayer::RunGF(unsigned gf, bool gfisnwf)
     //     Ã¼berschneidenden Wege durch gleichzeitige AuftrÃ¤ge). ---
     if(gfisnwf)
         runConnect();
+    runTeam();
 }
 
 // Verarbeitet alle seit dem letzten GF eingegangenen Ereignisse.
@@ -3399,6 +3400,40 @@ bool AdvancedAIPlayer::tryAttack()
     return false;
 }
 
+AdvancedAIPlayer::LandAttack AdvancedAIPlayer::rateLandAttack(const nobBaseMilitary& target) const
+{
+    const AIParams& P = AIParams::get();
+    const unsigned limit = static_cast<unsigned>(std::max(1, soldiersAvailable() * P.attackFractionPct / 100
+                                                               * static_cast<int>(profile_.attackFractionPct) / 100));
+    std::vector<unsigned> attackerStrengths;
+    for(const nobBaseMilitary* own : gwb.LookForMilitaryBuildings(target.GetPos(), 2))
+    {
+        if(own->GetPlayer() != playerId || !BuildingProperties::IsMilitary(own->GetBuildingType())
+           || own->IsUnderAttack())
+            continue;
+        const auto* ownMilitary = static_cast<const nobMilitary*>(own);
+        for(const nofPassiveSoldier* soldier : ownMilitary->GetSoldiersForAttack(target.GetPos()))
+            attackerStrengths.push_back(soldierStrength(soldier->GetRank()));
+    }
+    if(attackerStrengths.empty())
+        return {};
+    // Es ziehen die stärksten los, aber höchstens so viele, wie der Angriff umfassen darf
+    const unsigned attackers = std::min<unsigned>(attackerStrengths.size(), limit);
+    std::sort(attackerStrengths.begin(), attackerStrengths.end(), std::greater<>());
+    const unsigned strength = std::accumulate(attackerStrengths.begin(), attackerStrengths.begin() + attackers, 0u);
+    // Hauptquartier und Hafen: Besatzung ist nicht sichtbar, nur ob jemand verteidigt.
+    unsigned defence = 1;
+    if(BuildingProperties::IsMilitary(target.GetBuildingType()))
+    {
+        unsigned garrison = 0;
+        for(const nofPassiveSoldier& soldier : static_cast<const nobMilitary&>(target).GetTroops())
+            garrison += soldierStrength(soldier.GetRank());
+        defence = std::max(1u, garrison);
+    } else if(target.DefendersAvailable())
+        defence = std::max(1u, strength / 2);
+    return {strength * 100 / defence, attackers};
+}
+
 bool AdvancedAIPlayer::attackBestTarget()
 {
     const AIParams& P = AIParams::get();
@@ -3421,55 +3456,47 @@ bool AdvancedAIPlayer::attackBestTarget()
     if(!targets.empty())
         lastLandTargetGF_ = currentGF_;
     const nobBaseMilitary* best = nullptr;
-    unsigned bestRatio = 0;
+    unsigned bestScore = 0;
     unsigned bestAttackers = 0;
+    // Bestes Ziel, für das die eigenen Soldaten allein nicht reichen
+    const nobBaseMilitary* shared = nullptr;
+    unsigned sharedRatio = 0;
     // Bei großer Übermacht lohnt sich auch ein ausgeglichener Kampf
     const bool isDominant =
       P.dominantStrengthPct > 0 && strengthPercent().value_or(0) >= static_cast<unsigned>(P.dominantStrengthPct);
-    const int minRatio = isDominant ? std::min(P.attackStrengthPct, P.dominantAttackPct) : P.attackStrengthPct;
-    const unsigned limit = static_cast<unsigned>(std::max(1, soldiersAvailable() * P.attackFractionPct / 100
-                                                               * static_cast<int>(profile_.attackFractionPct) / 100));
+    const unsigned minRatio = static_cast<unsigned>(
+      std::max(0, isDominant ? std::min(P.attackStrengthPct, P.dominantAttackPct) : P.attackStrengthPct));
+    const unsigned minSharedRatio = static_cast<unsigned>(std::max(0, P.attackStrengthPct * P.teamProposePct / 100));
+    const bool hasFocus = focusEnemy_ && currentGF_ < focusUntilGF_;
     for(const nobBaseMilitary* target : targets)
     {
-        std::vector<unsigned> attackerStrengths;
-        for(const nobBaseMilitary* own : gwb.LookForMilitaryBuildings(target->GetPos(), 2))
-        {
-            if(own->GetPlayer() != playerId || !BuildingProperties::IsMilitary(own->GetBuildingType())
-               || own->IsUnderAttack())
-                continue;
-            const auto* ownMilitary = static_cast<const nobMilitary*>(own);
-            for(const nofPassiveSoldier* soldier : ownMilitary->GetSoldiersForAttack(target->GetPos()))
-                attackerStrengths.push_back(soldierStrength(soldier->GetRank()));
-        }
-        if(attackerStrengths.empty())
+        const LandAttack attack = rateLandAttack(*target);
+        if(attack.attackers == 0)
             continue;
         lastContactGF_ = currentGF_;
-        // Es ziehen die stärksten los, aber höchstens so viele, wie der Angriff umfassen darf
-        const unsigned attackers = std::min<unsigned>(attackerStrengths.size(), limit);
-        std::sort(attackerStrengths.begin(), attackerStrengths.end(), std::greater<>());
-        const unsigned strength = std::accumulate(attackerStrengths.begin(), attackerStrengths.begin() + attackers, 0u);
-        // Hauptquartier und Hafen: Besatzung ist nicht sichtbar, nur ob jemand verteidigt.
-        unsigned defence = 1;
-        if(BuildingProperties::IsMilitary(target->GetBuildingType()))
-        {
-            unsigned garrison = 0;
-            for(const nofPassiveSoldier& soldier : static_cast<const nobMilitary*>(target)->GetTroops())
-                garrison += soldierStrength(soldier.GetRank());
-            defence = std::max(1u, garrison);
-        } else if(target->DefendersAvailable())
-            defence = std::max(1u, strength / 2);
-        const unsigned ratio = strength * 100 / defence;
-        if(ratio >= static_cast<unsigned>(std::max(0, minRatio)) && ratio > bestRatio)
+        const unsigned score = hasFocus && target->GetPlayer() == *focusEnemy_ ?
+                                 attack.ratio * static_cast<unsigned>(std::max(0, P.teamFocusPct)) / 100 :
+                                 attack.ratio;
+        if(attack.ratio >= minRatio && score > bestScore)
         {
             best = target;
-            bestRatio = ratio;
-            bestAttackers = attackers;
+            bestScore = score;
+            bestAttackers = attack.attackers;
+        } else if(attack.ratio < minRatio && attack.ratio >= minSharedRatio && attack.ratio > sharedRatio)
+        {
+            shared = target;
+            sharedRatio = attack.ratio;
         }
     }
     if(!best)
+    {
+        if(shared)
+            proposeAttack(*shared, sharedRatio);
         return false;
+    }
     if(!aii.Attack(best->GetPos(), bestAttackers, true))
         return false;
+    announceAttack(*best);
     lastAttackGF_ = currentGF_;
     return true;
 }
