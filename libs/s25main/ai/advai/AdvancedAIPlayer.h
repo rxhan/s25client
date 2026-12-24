@@ -295,6 +295,10 @@ private:
     bool hasEnemyOnlyBySea() const;
     /// Sucht Gegner, die ihren Startplatz verloren haben, zum Beispiel mit einem letzten Hafen auf einer Insel
     void updateEnemyPositions();
+    /// Merkt sich Militärgebäude, die weitab vom eigenen Wegenetz liegen und deshalb keinen Nachschub bekommen
+    void updateCutOffGarrisons();
+    /// Ob der Hafen den Hafenplatz spot schon überflüssig macht
+    bool isNextToHarbor(const nobHarborBuilding& harbor, MapPoint spot) const;
     /// Hafenplätze am selben Meer, ohne harborId selbst
     std::vector<HarborId> harborsAcrossSea(HarborId harborId) const;
     /// Hafenplätze der eigenen Insel, die noch niemandem gehören. Leer, sobald ein Hafen steht
@@ -432,6 +436,7 @@ private:
     std::vector<MapPoint> startPositions_; ///< je Spieler, auch nach Verlust des HQ
     std::vector<MapPoint> enemyPositions_; ///< je Spieler: Start oder, wenn der verloren ist, übriges Land
     unsigned nextEnemyPositionsGF_ = 0;
+    std::vector<MapPoint> cutOffGarrisons_;
     unsigned explorationStartGF_ = 0;
     OpeningPlan openingPlan_;
     helpers::EnumArray<int, BuildingType> openingFails_{}; ///< vergebliche Platzsuchen je Gebäudetyp
