@@ -413,10 +413,50 @@ bool AdvancedAIPlayer::isWoodScarce() const
     return total(BuildingType::Woodcutter) > 0 && boardOutlook() < AIParams::get().woodScarce;
 }
 
+bool AdvancedAIPlayer::hasLostSawmills() const
+{
+    return AIParams::get().replaceLastSawmill != 0 && openingPlaced_
+           && countBuildings(BuildingType::Sawmill) < sawmillsToKeep_ && staffableCount(BuildingType::Sawmill) > 0;
+}
+
+bool AdvancedAIPlayer::needsNewSawmill() const
+{
+    return hasLostSawmills() && total(BuildingType::Sawmill) < sawmillsToKeep_;
+}
+
+void AdvancedAIPlayer::saveMaterialForSawmill()
+{
+    auto [boards, stones] = uncommittedMaterial();
+    if(needsNewSawmill())
+    {
+        boards -= BUILDING_COSTS[BuildingType::Sawmill].boards;
+        stones -= BUILDING_COSTS[BuildingType::Sawmill].stones;
+    }
+    for(const noBuildingSite* site : aii.getBuildingSites())
+    {
+        if(boards >= 0 && stones >= 0)
+            return;
+        const BuildingType bt = site->getBuildingType();
+        // Was schon auf der Baustelle liegt, ginge verloren
+        if(bt == BuildingType::Sawmill || site->getBoards() + site->getUsedBoards() + site->getStones() > 0)
+            continue;
+        const BuildingCost& cost = BUILDING_COSTS[bt];
+        if((boards < 0 && cost.boards > 0) || (stones < 0 && cost.stones > 0))
+        {
+            aii.DestroyBuilding(site->getPos());
+            boards += cost.boards;
+            stones += cost.stones;
+        }
+    }
+}
+
 void AdvancedAIPlayer::manageWoodSupply()
 {
     if(AIParams::get().woodPlan == 0)
         return;
+    sawmillsToKeep_ = std::max(sawmillsToKeep_, std::min(2, countBuildings(BuildingType::Sawmill)));
+    if(hasLostSawmills())
+        saveMaterialForSawmill();
     constexpr unsigned kIdleGF = 3000;
     constexpr unsigned kOpeningGF = 6000; // so lange kommen die Bretter für den Eröffnungsplan noch zusammen
     std::map<unsigned, unsigned> idle;

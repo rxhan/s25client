@@ -1026,7 +1026,8 @@ bool AdvancedAIPlayer::canAfford(BuildingType bt, bool isOpeningBuilding) const
     // Auch mit viel Material nicht alles gleichzeitig beginnen: Baustoffe und
     // Planierer kommen nur nacheinander über die Fahne des HQ, sonst werden alle
     // Baustellen spät fertig, auch die Sägewerke.
-    if(P.maxOpenSites > 0)
+    const bool isNextSawmill = bt == BuildingType::Sawmill && needsNewSawmill();
+    if(P.maxOpenSites > 0 && !isNextSawmill)
     {
         const int openSites = static_cast<int>(aii.getBuildingSites().size() + pendingSites_.size());
         const int finished = numMilitary() + numEconomy();
@@ -1058,8 +1059,13 @@ bool AdvancedAIPlayer::canAfford(BuildingType bt, bool isOpeningBuilding) const
         stones -= openingStoneReserve_;
     }
     // Ohne neues Holz kommen auch die Bretter für die Bergwerke nie zusammen
-    if(bt != BuildingType::IronMine && bt != BuildingType::CoalMine && !(givesWood && isWoodShort()))
+    if(bt != BuildingType::IronMine && bt != BuildingType::CoalMine && !(givesWood && isWoodShort()) && !isNextSawmill)
         boards -= mineBoardReserve_;
+    if(!isNextSawmill && needsNewSawmill())
+    {
+        boards -= BUILDING_COSTS[BuildingType::Sawmill].boards;
+        stones -= BUILDING_COSTS[BuildingType::Sawmill].stones;
+    }
     const BuildingCost& cost = BUILDING_COSTS[bt];
     return boards >= cost.boards && (cost.stones == 0 || stones >= cost.stones);
 }

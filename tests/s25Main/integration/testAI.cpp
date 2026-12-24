@@ -2735,6 +2735,33 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIUsesLastBoardsForWood, WoodSupplyFixture)
     BOOST_TEST(runUntil(12000, [this]() { return hasWoodcutterSiteAtTrees(); }));
 }
 
+// Without sawmills only the boards which are left can be used, so the other building sites must not take them
+BOOST_FIXTURE_TEST_CASE(AdvancedAIReplacesLostSawmill, WoodSupplyFixture)
+{
+    addGoods(GoodType::Boards, 40);
+    addGoods(GoodType::Stones, 40);
+    plantTrees(world.makeMapPoint(hqPos + Position(-9, 0)), 1);
+    const GamePlayer& player = world.getPlayer(curPlayer);
+    const BuildingRegister& blds = player.getBuildingRegister();
+    const auto& sawmills = blds.getBuildings(BuildingType::Sawmill);
+    BOOST_TEST_REQUIRE(runUntil(20000, [&]() { return sawmills.size() >= 2u && blds.getBuildingSites().empty(); }));
+
+    const unsigned numBoards = player.getInventory()[GoodType::Boards];
+    unsigned boardsNeeded = 0;
+    for(const MapPoint pt : world.getPointsInRadius(hqPos, 12))
+    {
+        world.SetBuildingSite(BuildingType::Mill, pt, curPlayer);
+        if(world.getSpecObj<noBuildingSite>(pt))
+            boardsNeeded += BUILDING_COSTS[BuildingType::Mill].boards;
+        if(boardsNeeded > numBoards)
+            break;
+    }
+    BOOST_TEST_REQUIRE(boardsNeeded > numBoards);
+    while(!sawmills.empty())
+        world.DestroyBuilding(sawmills.front()->getPos(), curPlayer);
+    BOOST_TEST(runUntil(10000, [&]() { return !sawmills.empty(); }));
+}
+
 // Nodes next to buildings are free but a forester can't plant anything there
 BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpForesterWithoutSpace, WoodSupplyFixture)
 {
