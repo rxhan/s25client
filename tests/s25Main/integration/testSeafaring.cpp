@@ -914,6 +914,51 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAISuppliesBridgehead, ShipAndHarborsReadyFixture
     BOOST_TEST(bridgehead->GetNumTroops() >= 3u);
 }
 
+using ShipReadyFixtureLongWay = ShipReadyFixture<2, 1, 100, 102>;
+
+// Too far away for a road, although it is on the same land
+BOOST_FIXTURE_TEST_CASE(AdvancedAISuppliesDistantGarrisonsOnItsLand, ShipReadyFixtureLongWay)
+{
+    const GamePlayer& player = world.GetPlayer(curPlayer);
+    const BuildingRegister& buildings = player.GetBuildingRegister();
+    const MapPoint spot = world.GetHarborPoint(HarborId(3));
+    const auto occupy = [this](const MapPoint pos, const BuildingType type, const unsigned char owner) {
+        auto* bld = static_cast<nobMilitary*>(BuildingFactory::CreateBuilding(world, type, pos, owner, Nation::Romans));
+        auto& soldier = world.AddFigure(pos, std::make_unique<nofPassiveSoldier>(pos, owner, bld, bld, 0));
+        world.GetPlayer(owner).IncreaseInventoryJob(soldier.GetJobType(), 1);
+        bld->AddPassiveSoldier(world.RemoveFigure(pos, soldier));
+        return bld;
+    };
+    // The enemy keeps a building nearby
+    occupy(world.MakeMapPoint(spot + Position(4, 14)), BuildingType::Barracks, 1);
+    const MapPoint enemyHQPos = world.GetPlayer(1).GetHQPos();
+    destroyBldAndFire(world, enemyHQPos);
+    const nobMilitary* garrison =
+      occupy(world.MakeMapPoint(spot + Position(4, 4)), BuildingType::Watchtower, curPlayer);
+    BOOST_TEST_REQUIRE(garrison->GetNumTroops() == 1u);
+    BOOST_TEST_REQUIRE(!world.GetPlayer(1).IsDefeated());
+
+    GoodsAndPeopleCounts goods;
+    goods[GoodType::Boards] = 200;
+    goods[GoodType::Stones] = 200;
+    goods[Job::Builder] = 5;
+    goods[Job::Helper] = 50;
+    goods[Job::Private] = 50;
+    buildings.GetHarbors().front()->AddToInventory(goods, true);
+
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    for(unsigned gf = 0; gf < 30000 && garrison->GetNumTroops() < 3u; gf++)
+    {
+        em.ExecuteNextGF();
+        ai.RunGF(em.GetCurrentGF(), true);
+        for(gc::GameCommandPtr& gc : ai.FetchGameCommands())
+            gc->Execute(world, curPlayer);
+    }
+    BOOST_TEST(helpers::contains_if(buildings.GetHarbors(),
+                                    [&](const nobHarborBuilding* harbor) { return harbor->GetPos() == spot; }));
+    BOOST_TEST(garrison->GetNumTroops() >= 3u);
+}
+
 // The harbor would order the missing scout from itself and wait forever
 BOOST_FIXTURE_TEST_CASE(AdvancedAIExploresWithTooFewScoutsInHarbor, ShipReadyFixture<2>)
 {

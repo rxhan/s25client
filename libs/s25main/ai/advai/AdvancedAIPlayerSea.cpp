@@ -148,6 +148,19 @@ void AdvancedAIPlayer::updateEnemyPositions()
     }
 }
 
+void AdvancedAIPlayer::updateCutOffGarrisons()
+{
+    cutOffGarrisons_.clear();
+    std::vector<MapPoint> connected;
+    for(const nobMilitary* building : aii.GetMilitaryBuildings())
+        (isFlagConnected(building->GetFlagPos()) ? connected : cutOffGarrisons_).push_back(building->GetPos());
+    // In der Nähe des eigenen Wegenetzes reicht eine Straße
+    helpers::erase_if(cutOffGarrisons_, [&](const MapPoint pos) {
+        return helpers::contains_if(
+          connected, [&](const MapPoint other) { return gwb.CalcDistance(pos, other) < BASE_ATTACKING_DISTANCE; });
+    });
+}
+
 bool AdvancedAIPlayer::hasEnemyOnlyBySea() const
 {
     bool bySea = false;
@@ -258,6 +271,7 @@ void AdvancedAIPlayer::runSea()
 
     const AIParams& P = AIParams::get();
     updateEnemyPositions();
+    updateCutOffGarrisons();
     clearHarborSpots();
     if(numMilitary() >= (hasEnemyOnlyBySea() ? P.seaMinMilitary : P.seaMinMilitaryLand))
         buildOnHarborSpot();
@@ -413,8 +427,9 @@ bool AdvancedAIPlayer::buildHarborGarrison()
 unsigned AdvancedAIPlayer::bridgeheadBuildings(HarborId harborId) const
 {
     const MapPoint spot = gwb.GetHarborPoint(harborId);
-    if(AIParams::get().bridgeheadHarbor == 0 || onSameLand(spot, startPositions_[playerId]))
+    if(AIParams::get().bridgeheadHarbor == 0)
         return 0;
+    const bool isAtHome = onSameLand(spot, startPositions_[playerId]);
     unsigned numOwn = 0;
     bool enemyNearby = false;
     for(unsigned i = 0; i < gwb.GetNumPlayers(); ++i)
@@ -426,7 +441,8 @@ unsigned AdvancedAIPlayer::bridgeheadBuildings(HarborId harborId) const
     for(const nobMilitary* building : aii.GetMilitaryBuildings())
     {
         if(!onSameLand(building->GetPos(), spot)
-           || gwb.CalcDistance(building->GetPos(), spot) > 2 * BASE_ATTACKING_DISTANCE)
+           || gwb.CalcDistance(building->GetPos(), spot) > 2 * BASE_ATTACKING_DISTANCE
+           || (isAtHome && !helpers::contains(cutOffGarrisons_, building->GetPos())))
             continue;
         ++numOwn;
         const FrontierDistance distance = building->GetFrontierDistance();
@@ -435,12 +451,20 @@ unsigned AdvancedAIPlayer::bridgeheadBuildings(HarborId harborId) const
     return enemyNearby ? numOwn : 0;
 }
 
+bool AdvancedAIPlayer::isNextToHarbor(const nobHarborBuilding& harbor, MapPoint spot) const
+{
+    // Auf dem eigenen Land kann eine eroberte Gegend auch weitab vom eigenen Wegenetz liegen
+    return onSameLand(harbor.GetPos(), spot)
+           && (!onSameLand(spot, startPositions_[playerId])
+               || gwb.CalcDistance(harbor.GetPos(), spot) < BASE_ATTACKING_DISTANCE);
+}
+
 bool AdvancedAIPlayer::needsBridgeheadHarbor() const
 {
     return std::any_of(usefulHarbors_.begin(), usefulHarbors_.end(), [&](const HarborId harborId) {
         const MapPoint spot = gwb.GetHarborPoint(harborId);
         if(std::any_of(aii.GetHarbors().begin(), aii.GetHarbors().end(),
-                       [&](const nobHarborBuilding* harbor) { return onSameLand(harbor->GetPos(), spot); }))
+                       [&](const nobHarborBuilding* harbor) { return isNextToHarbor(*harbor, spot); }))
             return false; // dort steht schon einer
         // Hat der Gegner dort das Gelände verändert, passt nie wieder ein Hafen hin
         if(aii.IsOwnTerritory(spot) && gwb.GetNO(spot)->GetBM() == BlockingManner::None
@@ -456,6 +480,16 @@ int AdvancedAIPlayer::colonyValue(HarborId harborId) const
     const MapPoint spot = gwb.GetHarborPoint(harborId);
     if(!gwb.IsHarborPointFree(harborId, playerId) || !isFreeHarborSpot(harborId))
         return 0;
+    // Am Brückenkopf zählt nicht das Land, sondern der Nachschub: Ohne Hafen bleibt in eroberten
+    // Gebäuden je ein Soldat sitzen und kann nicht weiter angreifen
+    constexpr int kBridgeheadValue = 1000;
+    const unsigned numOwn = bridgeheadBuildings(harborId);
+    if(numOwn > 0 && onSameLand(spot, startPositions_[playerId]))
+    {
+        const bool hasHarbor = helpers::contains_if(
+          aii.GetHarbors(), [&](const nobHarborBuilding* harbor) { return isNextToHarbor(*harbor, spot); });
+        return hasHarbor ? 0 : kBridgeheadValue + static_cast<int>(numOwn);
+    }
     // Wo schon ein Hafen in der Nähe steht oder das Land zu Fuß zu haben ist, lohnt sich keine Kolonie
     if(onSameLand(spot, startPositions_[playerId])
        || std::any_of(aii.GetHarbors().begin(), aii.GetHarbors().end(), [&](const nobHarborBuilding* harbor) {
@@ -463,10 +497,7 @@ int AdvancedAIPlayer::colonyValue(HarborId harborId) const
                      && gwb.CalcDistance(harbor->GetPos(), spot) < 2 * BASE_ATTACKING_DISTANCE;
           }))
         return 0;
-    // Am Brückenkopf zählt nicht das Land, sondern der Nachschub: Ohne Hafen bleibt in eroberten
-    // Gebäuden je ein Soldat sitzen und kann nicht weiter angreifen
-    constexpr int kBridgeheadValue = 1000;
-    if(const unsigned numOwn = bridgeheadBuildings(harborId))
+    if(numOwn > 0)
         return kBridgeheadValue + static_cast<int>(numOwn);
     int value = 0;
     for(const MapPoint pt : collectPoints(spot, HARBOR_RADIUS + 6))
@@ -576,11 +607,14 @@ void AdvancedAIPlayer::connectHarborGarrisons()
     const bool onlyBySea = hasEnemyOnlyBySea();
     for(const nobHarborBuilding* harbor : aii.GetHarbors())
     {
-        if(!onlyBySea && onSameLand(harbor->GetPos(), startPositions_[playerId]))
-            continue;
+        const bool onlyCutOff = !onlyBySea && onSameLand(harbor->GetPos(), startPositions_[playerId]);
         for(const nobMilitary* building : aii.GetMilitaryBuildings())
         {
             const MapPoint flagPos = building->GetFlagPos();
+            if(onlyCutOff
+               && (!helpers::contains(cutOffGarrisons_, building->GetPos())
+                   || gwb.CalcDistance(building->GetPos(), harbor->GetPos()) > 2 * BASE_ATTACKING_DISTANCE))
+                continue;
             if(onSameLand(building->GetPos(), harbor->GetPos()) && !isFlagConnected(flagPos))
                 enqueueConnect(flagPos, false);
         }
