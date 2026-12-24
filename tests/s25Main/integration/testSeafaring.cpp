@@ -27,11 +27,9 @@
 #include "nodeObjs/noFlag.h"
 #include "nodeObjs/noShip.h"
 #include "nodeObjs/noStaticObject.h"
-#include "nodeObjs/noTree.h"
 #include "gameTypes/GameTypesOutput.h"
 #include "gameTypes/Resource.h"
 #include "gameData/BuildingProperties.h"
-#include "gameData/ToolConsts.h"
 #include "gameData/WorldDescription.h"
 #include "rttr/test/testHelpers.hpp"
 #include <boost/test/unit_test.hpp>
@@ -1602,69 +1600,6 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIConnectsRoadsOfGarrisonToHarbor, SeaWorldWithG
             gc->execute(world, curPlayer);
     }
     BOOST_TEST(isConnected());
-}
-
-namespace {
-/// Enough material, hunters and forest for several hunters
-struct SeaWorldForHunters : SeaWorldWithGCExecution<2>
-{
-    const MapPoint hqPos;
-
-    SeaWorldForHunters() : hqPos(world.getPlayer(curPlayer).getHQPos())
-    {
-        initGameRNG();
-        GoodsAndPeopleCounts goods;
-        goods.goods[GoodType::Boards] = 200;
-        goods.goods[GoodType::Stones] = 200;
-        for(const Tool tool : helpers::enumRange<Tool>())
-            goods.goods[TOOL_TO_GOOD[tool]] = 20;
-        goods.people[Job::Helper] = 100;
-        world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
-        unsigned numTrees = 0;
-        for(const MapPoint pt : world.getPointsInRadius(hqPos, 12))
-        {
-            if(world.calcDistance(pt, hqPos) < 9 || pt.x % 3 != 0 || world.getNode(pt).obj
-               || world.getNode(pt).bq == BuildingQuality::Nothing)
-                continue;
-            world.setNO(pt, new noTree(pt, 0, 3));
-            ++numTrees;
-        }
-        BOOST_TEST_REQUIRE(numTrees >= 20u);
-        world.initAfterLoad();
-    }
-
-    /// Let the AI play and return the number of its hunters including building sites
-    unsigned runAndCountHunters()
-    {
-        advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
-        for(unsigned gf = 0; gf < 5000; gf++)
-        {
-            em.executeNextGF();
-            ai.runGF(em.getCurrentGF(), true);
-            for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
-                gc->execute(world, curPlayer);
-        }
-        const BuildingRegister& blds = world.getPlayer(curPlayer).getBuildingRegister();
-        return blds.getBuildings(BuildingType::Hunter).size()
-               + helpers::countIf(blds.getBuildingSites(), [](const noBuildingSite* site) {
-                     return site->getBuildingType() == BuildingType::Hunter;
-                 });
-    }
-};
-} // namespace
-
-// Nobody needs the food yet, but military buildings, harbors and ships need the boards
-BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsFewHuntersWithoutMine, SeaWorldForHunters)
-{
-    BOOST_TEST_REQUIRE(world.getNumHarborPoints() > 0u);
-    BOOST_TEST(runAndCountHunters() == 1u);
-}
-
-BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsMoreHuntersForMine, SeaWorldForHunters)
-{
-    BOOST_TEST_REQUIRE(BuildingFactory::createBuilding(
-      world, BuildingType::CoalMine, world.makeMapPoint(hqPos + Position(4, 0)), curPlayer, Nation::Romans));
-    BOOST_TEST(runAndCountHunters() > 1u);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

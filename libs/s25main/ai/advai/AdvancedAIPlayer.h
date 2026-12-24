@@ -134,8 +134,6 @@ private:
     void forgetDepletedWoodcutter(MapPoint pos);
     /// Genug Bäume im Jagdgebiet, dass regelmäßig neues Wild entsteht
     bool hasForestForGame(MapPoint pos) const;
-    /// Auf Karten mit Hafenplätzen: Es gibt ein Bergwerk, zu wenig Nahrung und genug Wild für weitere Jäger
-    bool needsMoreHunters() const;
     /// Jäger ohne Wild: nur abreißen, wenn er lange nichts findet und zu wenig Wald in der Nähe ist
     bool shouldDestroyIdleHunter(MapPoint pos);
 
