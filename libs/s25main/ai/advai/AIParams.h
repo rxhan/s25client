@@ -197,6 +197,11 @@ struct AIParams
     int graniteMines = 1;             // Granitbergwerke, wenn die Steinbrüche nicht mehr reichen
     int attackStrengthPct = 130;      // so stark müssen die Angreifer im Vergleich zu den Verteidigern sein
 
+    // Mit weniger unverplanten Brettern auf die Baustelle neben dem besten Platz warten, statt woanders zu bauen
+    int boardsForMoreFronts = 40;
+    // Ohne Platz an der Grenze Militärgebäude auch dahinter bauen, wenn sie so viele freie Felder gewinnen. 0 = nie
+    int secondRowMinGain = 15;
+
     // Leder- und Weinwirtschaft und Köhler, nur mit den Addons: 1 = an (Default), 0 = aus (für A/B-Messung).
     // "leather0", "wine0", "charburner0", ... gelten für einen einzelnen Spieler.
     int leather = 1;
@@ -218,10 +223,6 @@ struct AIParams
     int charburnerFromEconomy = 40;    // Köhler erst ab so vielen Betrieben
     unsigned charburnerWaitGF = 12000; // ... und wenn die Kohle schon so lange knapp ist
     int maxCharburners = 3;
-
-    // Militärgebäude nur dort beauftragen, wo die Spielregeln sie zulassen (Abstand auch zu Baustellen).
-    // 1 = überall, 0 = nur in Kolonien
-    int milRuleCheck = 0;
 
     // Zusammenspiel mit Verbündeten, je 1 = an (Default), 0 = aus (für A/B-Messung)
     // "teamTrade0", "teamAttack0", ... gelten für einen einzelnen Spieler.
@@ -378,6 +379,8 @@ private:
         getI("stonesAheadPerQuarry", p.stonesAheadPerQuarry);
         getI("maxOpenSites", p.maxOpenSites);
         getI("surplusBoards", p.surplusBoards);
+        getI("boardsForMoreFronts", p.boardsForMoreFronts);
+        getI("secondRowMinGain", p.secondRowMinGain);
         getI("surplusSoldiersPerMil", p.surplusSoldiersPerMil);
         getU("milSpacingSurplus", p.milSpacingSurplus);
         getI("buildingsPerExtraSite", p.buildingsPerExtraSite);
@@ -478,7 +481,6 @@ private:
         getI("armoryIronPlan", p.armoryIronPlan);
         getI("quarriesBeforeMines", p.quarriesBeforeMines);
         getI("attackStrengthPct", p.attackStrengthPct);
-        getI("milRuleCheck", p.milRuleCheck);
         getI("teamTrade", p.teamTrade);
         getI("teamAttack", p.teamAttack);
         p.playerTeamTrade.fill(p.teamTrade);

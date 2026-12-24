@@ -284,6 +284,7 @@ private:
     void runConnect();
     /// Reißt eine Baustelle ab, die sich nicht anbinden lässt
     void giveUpSite(MapPoint pt);
+    static constexpr unsigned kMinMilitarySpacing = 4; // wie GameWorldBase::isMilitaryBuildingNearNode
     static constexpr unsigned kConnectRadius = 11;
     static constexpr unsigned kLongConnectRadius = 25;
     bool isFlagConnected(MapPoint flagPos) const;
@@ -315,6 +316,8 @@ private:
 
     // ---- Militär ----
     bool placeMilitary(bool isOpeningBuilding = false);
+    /// Ist an der Grenze kein Platz mehr, zählt auch einer weiter hinten, der noch freies Land gewinnt
+    bool placeMilitaryInSecondRow(const std::vector<BuildingType>& buildTypes);
     void retireSafeInlandMilitary();
     /// Fehlt ein Bergwerk für Kohle oder Eisen und ein Soldat für ein fertiges Gebäude an der
     /// Grenze: das entbehrlichste im Hinterland abreißen. So wächst das Land auch ohne Waffen
@@ -575,6 +578,8 @@ private:
     bool findRoadAroundHarborSpots(MapPoint start, MapPoint target, std::vector<Direction>& route,
                                    unsigned& length) const;
     /// Steht an diesem Hafenplatz weder ein Hafen noch dessen Baustelle?
+    /// Hat ein Gegner einen Hafen, von dem aus er übers Meer angreifen kann?
+    bool enemyCanLand() const;
     bool isFreeHarborSpot(HarborId harborId) const;
     bool buildOnHarborSpot();
     bool buildShipyardNearHarbor();
@@ -635,6 +640,8 @@ private:
     /// Beauftragte Baustellen, die es in der Welt noch nicht gibt: Befehle wirken erst
     /// am nächsten Netzwerk-Frame, bis dahin würde alles doppelt gebaut und bezahlt.
     int countPendingSites(BuildingType bt) const;
+    /// Lassen die Spielregeln hier ein weiteres Militärgebäude zu? Auch Baustellen und beauftragte Gebäude zählen
+    bool isMilitaryAllowedAt(MapPoint pt) const;
     bool isNearPendingSite(MapPoint pt) const;
     void forgetExecutedSites();
     /// Ließ sich dieser Platz für ein Militärgebäude vor Kurzem nicht anbinden?

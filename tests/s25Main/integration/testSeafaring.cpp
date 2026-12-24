@@ -1637,6 +1637,19 @@ struct HomeHarborFixture : SeaWorldWide
         world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
     }
 
+    void occupy(const BuildingType type, const MapPoint pos, unsigned numSoldiers = 1)
+    {
+        auto* bld =
+          static_cast<nobMilitary*>(BuildingFactory::createBuilding(world, type, pos, curPlayer, Nation::Romans));
+        for(; numSoldiers > 0; --numSoldiers)
+        {
+            // Already arrived, so the building is no goal anymore
+            auto& soldier = world.addFigure(pos, std::make_unique<nofPassiveSoldier>(pos, curPlayer, nullptr, bld, 0));
+            world.getPlayer(curPlayer).increaseInventoryJob(soldier.getJobType(), 1);
+            bld->addPassiveSoldier(world.removeFigure(pos, soldier));
+        }
+    }
+
     template<class T_Predicate>
     void runUntil(unsigned maxGFs, T_Predicate&& predicate)
     {
@@ -1667,14 +1680,6 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIFillsHarborGarrisonsWithIdleArmy, HomeHarborFi
 BOOST_FIXTURE_TEST_CASE(AdvancedAIKeepsFortressAtHarbor, HomeHarborFixture)
 {
     addGoods(0);
-    const auto occupy = [&](const BuildingType type, const MapPoint pos) {
-        auto* bld =
-          static_cast<nobMilitary*>(BuildingFactory::createBuilding(world, type, pos, curPlayer, Nation::Romans));
-        // Already arrived, so the building is no goal anymore
-        auto& soldier = world.addFigure(pos, std::make_unique<nofPassiveSoldier>(pos, curPlayer, nullptr, bld, 0));
-        world.getPlayer(curPlayer).increaseInventoryJob(soldier.getJobType(), 1);
-        bld->addPassiveSoldier(world.removeFigure(pos, soldier));
-    };
     const std::vector<MapPoint> pts = world.getPointsInRadius(harborPos, BASE_ATTACKING_DISTANCE);
     const auto itFortressPos = helpers::findIf(pts, [&](const MapPoint pt) {
         return world.calcDistanceToNearestHarbor(pt) >= SEAATTACK_DISTANCE + 2
@@ -1709,6 +1714,7 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsShipyardFurtherAway, HomeHarborFixture)
     {
         if(canUseBq(world.getBQ(pt, curPlayer), BuildingQuality::House))
         {
+            world.destroyNO(pt, false);
             world.setNO(pt, new noStaticObject(pt, 500));
             world.recalcBQAroundPointBig(pt);
         }
@@ -1724,6 +1730,35 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsShipyardFurtherAway, HomeHarborFixture)
     };
     runUntil(5000, hasShipyard);
     BOOST_TEST(hasShipyard());
+}
+
+// The harbor would wait forever for the missing scout, and without a target the whole army stays at home
+BOOST_FIXTURE_TEST_CASE(AdvancedAIExploresForIdleArmyWithTooFewScouts, HomeHarborFixture)
+{
+    BOOST_TEST_REQUIRE(ggs.getNumScoutsExpedition() == 3u);
+    GoodsAndPeopleCounts goods;
+    goods[Job::Scout] = 2;
+    world.getSpecObj<nobHarborBuilding>(harborPos)->addToInventory(goods, true);
+    goods = GoodsAndPeopleCounts();
+    goods[GoodType::Bow] = 1;
+    world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
+    addGoods(60);
+    // Exploring is only useful if there is somebody who can attack
+    for(const int x : {-6, 6})
+        occupy(BuildingType::Watchtower, world.makeMapPoint(harborPos + Position(x, 0)), 6);
+    const HarborId harborId = world.getHarborPointID(harborPos);
+    MapPoint shipPos = MapPoint::invalid();
+    for(const Direction dir : helpers::enumRange<Direction>())
+    {
+        if(const SeaId seaId = world.getSeaId(harborId, dir))
+            shipPos = world.getCoastalPoint(harborId, seaId);
+    }
+    BOOST_TEST_REQUIRE(shipPos.isValid());
+    auto& ship = world.addFigure(shipPos, std::make_unique<noShip>(shipPos, curPlayer));
+    world.getPlayer(curPlayer).registerShip(ship);
+
+    runUntil(20000, [&] { return ship.isOnExplorationExpedition(); });
+    BOOST_TEST(ship.isOnExplorationExpedition());
 }
 
 BOOST_AUTO_TEST_SUITE_END()
