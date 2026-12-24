@@ -951,6 +951,34 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIMovesSoldiersToTheBorder, LargeWorldWithGCExec
     }
 }
 
+// Capturing land can destroy the only road to a building site
+BOOST_FIXTURE_TEST_CASE(AdvancedAIReconnectsBuildingSites, LargeWorldWithGCExecution)
+{
+    auto* hq = world.GetSpecObj<nobBaseWarehouse>(hqPos);
+    BOOST_TEST_REQUIRE(hq);
+    GoodsAndPeopleCounts goods;
+    goods.people[Job::Helper] = 50;
+    hq->AddToInventory(goods, true);
+    const MapPoint sitePos = world.MakeMapPoint(hqPos + Position(6, 0));
+    this->SetBuildingSite(sitePos, BuildingType::Armory);
+    const auto* site = world.GetSpecObj<noBuildingSite>(sitePos);
+    BOOST_TEST_REQUIRE(site);
+    BOOST_TEST_REQUIRE(!world.GetPlayer(curPlayer).FindWarehouse(*site, FW::NoCondition(), false, false));
+
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    for(unsigned gf = 0; gf < 5000; gf++)
+    {
+        em.ExecuteNextGF();
+        ai.RunGF(em.GetCurrentGF(), true);
+        for(gc::GameCommandPtr& gc : ai.FetchGameCommands())
+            gc->Execute(world, curPlayer);
+    }
+    BOOST_TEST_REQUIRE(world.GetSpecObj<noBuildingSite>(sitePos));
+    BOOST_TEST(world.GetPlayer(curPlayer).FindWarehouse(*world.GetSpecObj<noBuildingSite>(sitePos), FW::NoCondition(),
+                                                        false, false)
+               == hq);
+}
+
 // Losing a workplace is better than never getting any ore and hence no soldiers
 BOOST_FIXTURE_TEST_CASE(AdvancedAIMovesLastSoldierTowardsOre, LargeWorldWithGCExecution)
 {

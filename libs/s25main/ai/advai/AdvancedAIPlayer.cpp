@@ -2154,14 +2154,14 @@ void AdvancedAIPlayer::giveUpSite(MapPoint pt)
 // abgerissen (nÃ¤chster Lauf versucht es erneut, falls sich das Territorium Ã¤ndert).
 void AdvancedAIPlayer::reconnectOrphanedBuildings()
 {
-    auto consider = [&](MapPoint bldPos) {
+    auto consider = [&](MapPoint bldPos, const bool allowDestroy = false) {
         const MapPoint flagPos = gwb.GetNeighbour(bldPos, Direction::SouthEast);
         const noFlag* f = gwb.GetSpecObj<noFlag>(flagPos);
         if(!f || f->GetPlayer() != playerId)
             return;
         if(isFlagConnected(flagPos))
             return; // bereits am Netz
-        enqueueConnect(flagPos, /*allowDestroy=*/false);
+        enqueueConnect(flagPos, allowDestroy);
     };
     // MilitÃ¤rgebÃ¤ude NUR im sicheren Inland (Far) wieder anbinden. Ein abgetrenntes
     // FRONT-MilitÃ¤rgebÃ¤ude (z.B. frisch erobert) anzubinden lockt Soldaten in eine
@@ -2180,6 +2180,14 @@ void AdvancedAIPlayer::reconnectOrphanedBuildings()
             continue;
         for(const nobUsual* u : aii.GetBuildings(b))
             consider(u->GetPos());
+    }
+    // Eine Baustelle ohne Anschluss wird nie fertig, zählt aber als geplantes Gebäude und verhindert so
+    // Ersatz an anderer Stelle. Häfen baut notfalls eine Expedition ganz ohne Weg.
+    if(AIParams::get().reconnectSites != 0)
+    {
+        for(const noBuildingSite* site : aii.GetBuildingSites())
+            if(site->GetBuildingType() != BuildingType::HarborBuilding)
+                consider(site->GetPos(), true);
     }
 }
 

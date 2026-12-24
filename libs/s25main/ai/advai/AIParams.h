@@ -122,6 +122,7 @@ struct AIParams
     int connectFront = 1;         // dann auch eroberte Gebäude an der Front ans Wegenetz anschließen
     int advanceToEnemy = 1;       // dann neue Militärgebäude in Richtung des Gegners bauen
     int lookoutTowers = 1;        // Spähturm, wenn nahe Ziele nicht zu sehen sind
+    int reconnectSites = 1;       // abgeschnittene Baustellen wieder anschließen oder aufgeben
     int joinRoadNetworks = 1;     // getrennte Wegenetze der Lager wieder verbinden
     int reliefRoads = 1;          // Wege an vollen Fahnen vorbei bauen
     int surplusLimit = 250;       // ab so vielen ungenutzten Waren im Lager halten ihre Erzeuger an, 0 = aus
@@ -368,6 +369,7 @@ private:
         getI("connectFront", p.connectFront);
         getI("advanceToEnemy", p.advanceToEnemy);
         getI("lookoutTowers", p.lookoutTowers);
+        getI("reconnectSites", p.reconnectSites);
         getI("joinRoadNetworks", p.joinRoadNetworks);
         getI("reliefRoads", p.reliefRoads);
         getI("surplusLimit", p.surplusLimit);
