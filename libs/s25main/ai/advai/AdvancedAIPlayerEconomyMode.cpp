@@ -78,15 +78,29 @@ void AdvancedAIPlayer::updateEconomyGoals()
 
 void AdvancedAIPlayer::pauseForEconomyGoals()
 {
-    // Außerhalb der Schlussphase hält sonst niemand diese Betriebe an
+    // Nach der Wertung darf weitergespielt werden, dann laufen die Betriebe wieder
+    helpers::erase_if(pausedForGoals_, [&](const MapPoint pt) {
+        const auto* building = gwb.GetSpecObj<nobUsual>(pt);
+        if(!building || building->GetPlayer() != playerId)
+            return true;
+        if(economyGoals_.paused[building->GetBuildingType()])
+            return false;
+        if(building->IsProductionDisabled())
+            aii.SetProductionEnabled(pt, true);
+        return true;
+    });
     for(const BuildingType type : helpers::enumRange<BuildingType>())
     {
         if(!economyGoals_.paused[type] || type == BuildingType::Armory || type == BuildingType::Metalworks
            || type == BuildingType::Shipyard)
             continue;
-        for(const nobUsual* building : aii.GetBuildings(type))
-            if(!building->IsProductionDisabled())
-                aii.SetProductionEnabled(building->GetPos(), false);
+        for(const nobUsual* workplace : aii.GetBuildings(type))
+        {
+            if(!workplace->IsProductionDisabled())
+                aii.SetProductionEnabled(workplace->GetPos(), false);
+            if(!helpers::contains(pausedForGoals_, workplace->GetPos()))
+                pausedForGoals_.push_back(workplace->GetPos());
+        }
     }
 }
 

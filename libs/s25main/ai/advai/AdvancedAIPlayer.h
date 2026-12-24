@@ -312,7 +312,7 @@ private:
     /// Richtet die Wirtschaft auf die gesuchten Waren aus (s. EconomyGoals.h)
     void updateEconomyGoals();
     /// Hält Betriebe an, die gegen Ende gesuchte Waren verbrauchen. Schmiede, Schlosserei und Werft
-    /// haben eigene Regeln
+    /// haben eigene Regeln. Nach der Wertung laufen sie wieder
     void pauseForEconomyGoals();
     /// Werkzeug, das zu sammeln ist
     void addCollectedTools(helpers::EnumArray<int, Tool>& demand) const;
@@ -538,6 +538,7 @@ private:
     TacticSelector tacticSelector_;
     TacticProfile profile_;
     EconomyGoals economyGoals_;
+    std::vector<MapPoint> pausedForGoals_; ///< Betriebe, die deshalb stillstehen
     bool transportSet_ = false;
     boost::optional<Distributions> distribution_; // zuletzt eingestellte Verteilung
     std::vector<unsigned> walkDistances_; ///< je Feld, UINT_MAX = zu Fuß nicht erreichbar

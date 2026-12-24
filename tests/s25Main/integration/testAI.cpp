@@ -1529,6 +1529,9 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIStopsUsingCollectedGoodsAtTheEnd, BiggerWorldW
     BOOST_TEST(!workplace->IsProductionDisabled());
     runMinutes(5);
     BOOST_TEST(workplace->IsProductionDisabled());
+    // The game may go on afterwards
+    runMinutes(5);
+    BOOST_TEST(!workplace->IsProductionDisabled());
 }
 
 namespace {
