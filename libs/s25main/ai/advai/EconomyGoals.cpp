@@ -56,6 +56,27 @@ namespace {
       {GoodType::Iron, BuildingType::Ironsmelter, 1},
       {GoodType::Gold, BuildingType::GoldMine, 1},
       {GoodType::Coins, BuildingType::GoldMine, 1},
+      // Leder- und Weinwirtschaft (Addons)
+      {GoodType::Skins, BuildingType::Farm, 1},
+      {GoodType::Skins, BuildingType::Well, 1},
+      {GoodType::Skins, BuildingType::PigFarm, 1},
+      {GoodType::Skins, BuildingType::Skinner, 1},
+      {GoodType::Leather, BuildingType::Farm, 1},
+      {GoodType::Leather, BuildingType::Well, 1},
+      {GoodType::Leather, BuildingType::PigFarm, 1},
+      {GoodType::Leather, BuildingType::Skinner, 1},
+      {GoodType::Leather, BuildingType::Tannery, 1},
+      {GoodType::Armor, BuildingType::Farm, 1},
+      {GoodType::Armor, BuildingType::Well, 1},
+      {GoodType::Armor, BuildingType::PigFarm, 1},
+      {GoodType::Armor, BuildingType::Skinner, 1},
+      {GoodType::Armor, BuildingType::Tannery, 1},
+      {GoodType::Armor, BuildingType::LeatherWorks, 1},
+      {GoodType::Grapes, BuildingType::Well, 1},
+      {GoodType::Grapes, BuildingType::Vineyard, 2},
+      {GoodType::Wine, BuildingType::Well, 1},
+      {GoodType::Wine, BuildingType::Vineyard, 2},
+      {GoodType::Wine, BuildingType::Winery, 1},
     };
 
     bool makesSoldiersStronger(BuildingType type)
@@ -145,6 +166,7 @@ EconomyGoals planEconomyGoals(const std::vector<GoodType>& goodsToCollect, std::
         }
     }
     goals.keepCoins = *minutesLeft <= soldierStopMinutes && goals.collected[GoodType::Coins];
+    goals.keepArmor = *minutesLeft <= soldierStopMinutes && goals.collected[GoodType::Armor];
     goals.stopBuilding =
       *minutesLeft <= kMinutesToBuild && (goals.collected[GoodType::Boards] || goals.collected[GoodType::Stones]);
     goals.onlyCollectedTools = producesAnyOf(BuildingType::Metalworks, goals.collected);

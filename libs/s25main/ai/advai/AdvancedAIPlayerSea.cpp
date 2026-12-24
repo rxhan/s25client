@@ -901,13 +901,13 @@ bool AdvancedAIPlayer::trySeaAttack()
         std::vector<unsigned> strengths;
         strengths.reserve(attackers.size());
         for(const auto& attacker : attackers)
-            strengths.push_back(soldierStrength(attacker.soldier->getRank()));
+            strengths.push_back(soldierStrength(*attacker.soldier));
         const unsigned strength = std::accumulate(strengths.begin(), strengths.end(), 0u);
         unsigned defence = 1;
         if(isMilitary)
         {
             for(const nofPassiveSoldier& soldier : static_cast<const nobMilitary*>(target)->getTroops())
-                defence += soldierStrength(soldier.getRank());
+                defence += soldierStrength(soldier);
         } else if(defended)
         {
             // Hauptquartier und Hafen: Besatzung ist nicht sichtbar. Nur mit doppelt so vielen

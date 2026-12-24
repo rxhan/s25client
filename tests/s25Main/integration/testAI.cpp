@@ -21,6 +21,7 @@
 #include "buildings/noBuildingSite.h"
 #include "buildings/nobBaseWarehouse.h"
 #include "buildings/nobMilitary.h"
+#include "buildings/nobTemple.h"
 #include "buildings/nobUsual.h"
 #include "factories/AIFactory.h"
 #include "factories/BuildingFactory.h"
@@ -1807,6 +1808,167 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIPromotesSoldiersInOneBuilding, LargeWorldWithG
             return bld->isGoldDisabled() || bld->getTroopLimit(MAX_MILITARY_RANK) != bld->getMaxTroopsCt();
         });
     }));
+}
+
+// Armor is put on where soldiers are promoted instead of being hoarded in the hinterland
+BOOST_FIXTURE_TEST_CASE(AdvancedAIArmorsSoldiersDuringPromotion, LargeWorldWithGCExecution)
+{
+    ggs.setSelection(AddonId::LEATHER, 1);
+    const GamePlayer& player = world.getPlayer(curPlayer);
+    const MapPoint hqFlagPos = world.getNeighbour(hqPos, Direction::SouthEast);
+    GoodsAndPeopleCounts goods;
+    goods.goods[GoodType::Coins] = 20;
+    goods.goods[GoodType::Armor] = 20;
+    goods.people[Job::Helper] = 40;
+    goods.people[Job::Private] = 40;
+    world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
+
+    std::vector<const nobMilitary*> towers;
+    for(const auto& [offset, dir] : {std::make_pair(-6, Direction::West), std::make_pair(6, Direction::East)})
+    {
+        const MapPoint pos = world.makeMapPoint(hqPos + Position(offset, 0));
+        towers.push_back(static_cast<const nobMilitary*>(
+          BuildingFactory::createBuilding(world, BuildingType::Watchtower, pos, curPlayer, Nation::Romans)));
+        BOOST_TEST_REQUIRE(towers.back());
+        this->BuildRoad(hqFlagPos, false, std::vector<Direction>(6, dir));
+    }
+
+    auto ai = AIFactory::create(AI::Info(AI::Type::Advanced, AI::Level::Hard), curPlayer, world);
+    const auto runUntil = [&](unsigned maxGF, auto&& condition) {
+        for(unsigned i = 0; i < maxGF && !condition(); ++i)
+        {
+            em.executeNextGF();
+            ai->runGF(em.getCurrentGF(), true);
+            for(gc::GameCommandPtr& gc : ai->fetchGameCommands())
+                gc->execute(world, curPlayer);
+        }
+        return condition();
+    };
+    const auto isOnlyInHub = [&]() {
+        return towers[0]->isGoldDisabled() != towers[1]->isGoldDisabled()
+               && helpers::countIf(towers, [](const nobMilitary* bld) {
+                      return bld->isArmorAllowed() == bld->isGoldDisabled();
+                  }) == 0;
+    };
+    BOOST_TEST_REQUIRE(runUntil(20000, isOnlyInHub));
+    BOOST_TEST_REQUIRE(runUntil(25000, [&]() { return player.getInventory()[ArmoredSoldier::General] >= 3u; }));
+}
+
+struct AddonBuildingsFixture : LargeWorldWithGCExecution
+{
+    void addBuildings(BuildingType type, unsigned count)
+    {
+        for(unsigned i = 0; i < count; ++i, ++numAdded)
+        {
+            const MapPoint pos = world.makeMapPoint(hqPos + Position(20 + (numAdded % 8) * 3, (numAdded / 8) * 3 - 10));
+            BOOST_TEST_REQUIRE(BuildingFactory::createBuilding(world, type, pos, curPlayer, Nation::Romans));
+        }
+    }
+    void addWares()
+    {
+        GoodsAndPeopleCounts goods;
+        goods.goods[GoodType::Boards] = 300;
+        goods.goods[GoodType::Stones] = 300;
+        for(const GoodType good : {GoodType::Fish, GoodType::Meat, GoodType::Bread})
+            goods.goods[good] = 100;
+        for(const Tool tool : helpers::enumRange<Tool>())
+            goods.goods[TOOL_TO_GOOD[tool]] = 20;
+        goods.people[Job::Helper] = 100;
+        world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
+    }
+    /// Run the AI until it wants to build this or the time is over
+    bool builds(BuildingType type, unsigned maxGF)
+    {
+        const BuildingRegister& blds = world.getPlayer(curPlayer).getBuildingRegister();
+        advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+        for(unsigned gf = 0; gf < maxGF; ++gf)
+        {
+            em.executeNextGF();
+            ai.runGF(em.getCurrentGF(), true);
+            for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+                gc->execute(world, curPlayer);
+            if(containsBldType(blds.getBuildingSites(), type))
+                return true;
+        }
+        return false;
+    }
+
+private:
+    unsigned numAdded = 0;
+};
+
+BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsLeatherWorksOnlyWithAddon, AddonBuildingsFixture)
+{
+    addWares();
+    addBuildings(BuildingType::Armory, 1);
+    addBuildings(BuildingType::Farm, 2);
+    // Without a forest the hunter would be given up
+    for(const MapPoint pt : world.getPointsInRadius(world.makeMapPoint(hqPos + Position(-15, 0)), 3))
+    {
+        if(!world.getNode(pt).obj)
+            world.setNO(pt, new noTree(pt, 0, 3));
+    }
+    // The skinner is built close to the hunter
+    const MapPoint hunterPos = world.makeMapPoint(hqPos + Position(-6, 0));
+    BOOST_TEST_REQUIRE(
+      BuildingFactory::createBuilding(world, BuildingType::Hunter, hunterPos, curPlayer, Nation::Romans));
+    addBuildings(BuildingType::Well, 50);
+    BOOST_TEST(!builds(BuildingType::Skinner, 8000));
+    ggs.setSelection(AddonId::LEATHER, 1);
+    BOOST_TEST(builds(BuildingType::Skinner, 8000));
+    BOOST_TEST(builds(BuildingType::LeatherWorks, 8000));
+}
+
+// Without game only pigs yield skins
+BOOST_FIXTURE_TEST_CASE(AdvancedAIBreedsPigsForLeatherWithoutGame, AddonBuildingsFixture)
+{
+    ggs.setSelection(AddonId::LEATHER, 1);
+    addWares();
+    addBuildings(BuildingType::Armory, 1);
+    addBuildings(BuildingType::Well, 50);
+    // Pig farms are built close to farms
+    for(const int xOffset : {-6, 6})
+    {
+        const MapPoint pos = world.makeMapPoint(hqPos + Position(xOffset, 0));
+        BOOST_TEST_REQUIRE(BuildingFactory::createBuilding(world, BuildingType::Farm, pos, curPlayer, Nation::Romans));
+    }
+    BOOST_TEST(builds(BuildingType::PigFarm, 20000));
+    BOOST_TEST(builds(BuildingType::Skinner, 8000));
+}
+
+BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsCharburnerOnlyWithoutCoal, AddonBuildingsFixture)
+{
+    ggs.setSelection(AddonId::CHARBURNER, 1);
+    addWares();
+    addBuildings(BuildingType::Farm, 2);
+    addBuildings(BuildingType::Well, 50);
+    // Otherwise coal isn't needed
+    GoodsAndPeopleCounts goods;
+    goods.goods[GoodType::IronOre] = 50;
+    goods.goods[GoodType::Coal] = 50;
+    world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
+    BOOST_TEST(!builds(BuildingType::Charburner, 20000));
+
+    GamePlayer& player = world.getPlayer(curPlayer);
+    player.decreaseInventoryWare(GoodType::Coal, player.getInventory()[GoodType::Coal]);
+    BOOST_TEST(builds(BuildingType::Charburner, 20000));
+}
+
+BOOST_FIXTURE_TEST_CASE(AdvancedAIUsesTempleForMissingOre, AddonBuildingsFixture)
+{
+    ggs.setSelection(AddonId::WINE, 1);
+    GoodsAndPeopleCounts goods;
+    goods.goods[GoodType::IronOre] = 50;
+    goods.goods[GoodType::Stones] = 50;
+    world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
+    const MapPoint templePos = world.makeMapPoint(hqPos + Position(-6, 0));
+    const auto* temple = static_cast<const nobTemple*>(
+      BuildingFactory::createBuilding(world, BuildingType::Temple, templePos, curPlayer, Nation::Romans));
+    BOOST_TEST_REQUIRE(temple);
+    // There is neither coal nor iron, but only coal is needed
+    BOOST_TEST(!builds(BuildingType::CoalMine, 1000));
+    BOOST_TEST((temple->getProductionMode() == ProductionMode::Coal));
+    BOOST_TEST(!temple->isProductionDisabled());
 }
 
 // 24 military buildings waiting for soldiers which are far away from any enemy

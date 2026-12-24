@@ -237,6 +237,8 @@ void HeadlessGame::takeSnapshot()
         const GamePlayer& player = world_.getPlayer(playerId);
         const auto& produced = producedGoods_[playerId];
         const unsigned producedTotal = std::accumulate(produced.begin(), produced.end(), 0u);
+        const auto& armored = player.getInventory().armoredSoldiers;
+        const unsigned armoredSoldiers = std::accumulate(armored.begin(), armored.end(), 0u);
 
         std::ostringstream ss;
         ss << "{\"defeated\":" << (player.isDefeated() ? "true" : "false")
@@ -250,7 +252,8 @@ void HeadlessGame::takeSnapshot()
            << ",\"productivity\":" << player.getStatisticCurrentValue(StatisticType::Productivity)
            << ",\"vanquished\":" << player.getStatisticCurrentValue(StatisticType::Vanquished)
            << ",\"produced\":" << producedTotal << ",\"boards\":" << produced[MERCHANDISE_BOARDS]
-           << ",\"weapons\":" << produced[MERCHANDISE_WEAPONS] << ",\"coins\":" << produced[MERCHANDISE_COINS];
+           << ",\"weapons\":" << produced[MERCHANDISE_WEAPONS] << ",\"coins\":" << produced[MERCHANDISE_COINS]
+           << ",\"armored_soldiers\":" << armoredSoldiers;
         const auto* advAI = dynamic_cast<const advai::AdvancedAIPlayer*>(players_[playerId].get());
         if(advAI && advAI->getTactic())
             ss << ",\"tactic\":\"" << advai::toString(*advAI->getTactic()) << "\"";

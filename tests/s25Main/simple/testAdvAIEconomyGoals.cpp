@@ -98,6 +98,22 @@ BOOST_AUTO_TEST_CASE(StopsWeaponsAndPromotionsOnlyAtTheVeryEnd)
     BOOST_TEST(!goals.paused[BuildingType::Armory]);
 }
 
+BOOST_AUTO_TEST_CASE(CollectsArmorAndWine)
+{
+    EconomyGoals goals = planEconomyGoals({GoodType::Armor, GoodType::Wine}, 60u, stopMinutes, soldierStopMinutes);
+    for(const BuildingType type : {BuildingType::PigFarm, BuildingType::Skinner, BuildingType::Tannery,
+                                   BuildingType::LeatherWorks, BuildingType::Vineyard, BuildingType::Winery})
+        BOOST_TEST(goals.extra[type] > 0);
+    BOOST_TEST(goals.extra[BuildingType::Temple] == 0);
+    BOOST_TEST(!goals.keepArmor);
+
+    // The temple would only use up the wine. Armor given to soldiers doesn't count
+    goals = planEconomyGoals({GoodType::Armor, GoodType::Wine}, 3u, stopMinutes, soldierStopMinutes);
+    BOOST_TEST(goals.paused[BuildingType::Temple]);
+    BOOST_TEST(!goals.paused[BuildingType::LeatherWorks]);
+    BOOST_TEST(goals.keepArmor);
+}
+
 BOOST_AUTO_TEST_CASE(MakesOnlyCollectedToolsAtTheEnd)
 {
     BOOST_TEST(!planEconomyGoals({GoodType::Saw}, 30u, stopMinutes, soldierStopMinutes).onlyCollectedTools);

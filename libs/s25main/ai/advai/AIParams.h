@@ -198,6 +198,28 @@ struct AIParams
     // Ohne Platz an der Grenze Militärgebäude auch dahinter bauen, wenn sie so viele freie Felder gewinnen. 0 = nie
     int secondRowMinGain = 15;
 
+    // Leder- und Weinwirtschaft und Köhler, nur mit den Addons: 1 = an (Default), 0 = aus (für A/B-Messung).
+    // "leather0", "wine0", "charburner0", ... gelten für einen einzelnen Spieler.
+    int leather = 1;
+    int wine = 1;
+    int charburner = 1;
+    std::array<int, MAX_PLAYERS> playerLeather = make_filled(1);
+    std::array<int, MAX_PLAYERS> playerWine = make_filled(1);
+    std::array<int, MAX_PLAYERS> playerCharburner = make_filled(1);
+    int armoriesPerLeatherChain = 3; // je so viele Schmieden eine Kette vom Fell bis zur Rüstung
+    int leatherFromEconomy = 45;     // ... und erst ab so vielen Betrieben
+    // Eigene Schweine für die Felle: 0 = nie, 1 = immer, 2 = nur wenn der Kürschner zu wenig Wild findet
+    int leatherPigs = 2;
+    unsigned leatherPigsWaitGF = 12000; // ... und das schon so lange
+    int armorLimit = 30;                // ab so vielen Rüstungen im Lager pausiert die Kette, 0 = nie
+    int templeFromEconomy = 60;         // Tempel erst ab so vielen Betrieben
+    unsigned templeWaitGF = 36000;      // ... und wenn das Erz schon so lange fehlt
+    int maxTemples = 3;
+    int vineyardsPerTemple = 2;
+    int charburnerFromEconomy = 40;    // Köhler erst ab so vielen Betrieben
+    unsigned charburnerWaitGF = 12000; // ... und wenn die Kohle schon so lange knapp ist
+    int maxCharburners = 3;
+
     // Zusammenspiel mit Verbündeten, je 1 = an (Default), 0 = aus (für A/B-Messung)
     // "teamTrade0", "teamAttack0", ... gelten für einen einzelnen Spieler.
     int teamTrade = 1;  // Waren und Soldaten schicken und erbitten (nur mit Addon Handel)
@@ -460,6 +482,30 @@ private:
             getI(("teamTrade" + std::to_string(i)).c_str(), p.playerTeamTrade[i]);
             getI(("teamAttack" + std::to_string(i)).c_str(), p.playerTeamAttack[i]);
         }
+        getI("leather", p.leather);
+        getI("wine", p.wine);
+        getI("charburner", p.charburner);
+        p.playerLeather.fill(p.leather);
+        p.playerWine.fill(p.wine);
+        p.playerCharburner.fill(p.charburner);
+        for(unsigned i = 0; i < p.playerLeather.size(); ++i)
+        {
+            getI(("leather" + std::to_string(i)).c_str(), p.playerLeather[i]);
+            getI(("wine" + std::to_string(i)).c_str(), p.playerWine[i]);
+            getI(("charburner" + std::to_string(i)).c_str(), p.playerCharburner[i]);
+        }
+        getI("armoriesPerLeatherChain", p.armoriesPerLeatherChain);
+        getI("leatherFromEconomy", p.leatherFromEconomy);
+        getI("leatherPigs", p.leatherPigs);
+        getU("leatherPigsWaitGF", p.leatherPigsWaitGF);
+        getI("armorLimit", p.armorLimit);
+        getI("templeFromEconomy", p.templeFromEconomy);
+        getU("templeWaitGF", p.templeWaitGF);
+        getI("maxTemples", p.maxTemples);
+        getI("vineyardsPerTemple", p.vineyardsPerTemple);
+        getI("charburnerFromEconomy", p.charburnerFromEconomy);
+        getU("charburnerWaitGF", p.charburnerWaitGF);
+        getI("maxCharburners", p.maxCharburners);
         getI("teamFocusPct", p.teamFocusPct);
         getI("teamProposePct", p.teamProposePct);
         getI("seaAttack", p.seaAttack);
