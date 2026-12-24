@@ -126,6 +126,11 @@ void AdvancedAIPlayer::limitSurplus()
                                  BuildingType::Farm, BuildingType::Mill, BuildingType::Bakery, BuildingType::Fishery,
                                  BuildingType::Hunter, BuildingType::IronMine, BuildingType::GoldMine})
     {
+        if(economyGoals_.paused[bt])
+        {
+            hasSurplus_[bt] = false; // Darum kümmert sich pauseForEconomyGoals
+            continue;
+        }
         // Erst deutlich unter der Grenze weiterarbeiten, sonst gehen die Betriebe ständig an und aus
         const int unused = unusedStock(bt);
         const bool hadSurplus = hasSurplus_[bt];
