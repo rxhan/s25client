@@ -1170,6 +1170,36 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIOrdersOnlyAllowedMilitaryBuildings, LargeWorld
     BOOST_TEST(numRefused == 0u);
 }
 
+// Often there is no space left at the border, but buildings behind it can reach new land too
+BOOST_FIXTURE_TEST_CASE(AdvancedAIExpandsFromBehindTheBorder, LargeWorldWithGCExecution)
+{
+    // Leave only the places next to the HQ
+    for(const MapPoint& pt : world.getPointsInRadius(hqPos, HQ_RADIUS))
+    {
+        if(world.calcDistance(pt, hqPos) > 6)
+            world.setNO(pt, new noGranite(GraniteType::One, 5));
+    }
+    world.initAfterLoad();
+    GoodsAndPeopleCounts goods;
+    goods.goods[GoodType::Boards] = 200;
+    goods.goods[GoodType::Stones] = 200;
+    goods.people[Job::Helper] = 50;
+    goods.people[Job::Builder] = 10;
+    goods.people[Job::Private] = 50;
+    world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
+
+    const BuildingRegister& buildings = world.getPlayer(curPlayer).getBuildingRegister();
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    for(unsigned gf = 0; gf < 10000 && buildings.getMilitaryBuildings().empty(); gf++)
+    {
+        em.executeNextGF();
+        ai.runGF(em.getCurrentGF(), true);
+        for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+            gc->execute(world, curPlayer);
+    }
+    BOOST_TEST(!buildings.getMilitaryBuildings().empty());
+}
+
 // A second warehouse is no replacement for the connection to the goods in the first one
 BOOST_FIXTURE_TEST_CASE(AdvancedAIKeepsWarehousesConnected, LargeWorldWithGCExecution)
 {

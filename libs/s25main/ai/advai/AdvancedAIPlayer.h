@@ -309,6 +309,8 @@ private:
 
     // ---- Militär ----
     bool placeMilitary(bool isOpeningBuilding = false);
+    /// Ist an der Grenze kein Platz mehr, zählt auch einer weiter hinten, der noch freies Land gewinnt
+    bool placeMilitaryInSecondRow(const std::vector<BuildingType>& buildTypes);
     void retireSafeInlandMilitary();
     /// Fehlt ein Bergwerk für Kohle oder Eisen und ein Soldat für ein fertiges Gebäude an der
     /// Grenze: das entbehrlichste im Hinterland abreißen. So wächst das Land auch ohne Waffen

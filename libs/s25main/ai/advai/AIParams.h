@@ -195,6 +195,8 @@ struct AIParams
 
     // Mit weniger unverplanten Brettern auf die Baustelle neben dem besten Platz warten, statt woanders zu bauen
     int boardsForMoreFronts = 40;
+    // Ohne Platz an der Grenze Militärgebäude auch dahinter bauen, wenn sie so viele freie Felder gewinnen. 0 = nie
+    int secondRowMinGain = 15;
 
     // Zusammenspiel mit Verbündeten, je 1 = an (Default), 0 = aus (für A/B-Messung)
     // "teamTrade0", "teamAttack0", ... gelten für einen einzelnen Spieler.
@@ -352,6 +354,7 @@ private:
         getI("maxOpenSites", p.maxOpenSites);
         getI("surplusBoards", p.surplusBoards);
         getI("boardsForMoreFronts", p.boardsForMoreFronts);
+        getI("secondRowMinGain", p.secondRowMinGain);
         getI("surplusSoldiersPerMil", p.surplusSoldiersPerMil);
         getU("milSpacingSurplus", p.milSpacingSurplus);
         getI("buildingsPerExtraSite", p.buildingsPerExtraSite);
