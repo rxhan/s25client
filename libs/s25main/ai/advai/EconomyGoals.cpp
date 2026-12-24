@@ -60,7 +60,10 @@ namespace {
       {GoodType::Coins, BuildingType::GoldMine, 1},
     };
 
-    bool isFood(GoodType good) { return good == GoodType::Fish || good == GoodType::Meat || good == GoodType::Bread; }
+    bool isFood(GoodType good)
+    {
+        return good == GoodType::Fish || good == GoodType::Meat || good == GoodType::Bread;
+    }
 
     bool usesGood(BuildingType type, GoodType good)
     {

@@ -1973,8 +1973,7 @@ bool AdvancedAIPlayer::placementAllowed(BuildingType bt, MapPoint pt) const
         case BuildingType::Hunter:
             // Ohne Wald kommt kein Wild nach
             return hasForestForGame(pt);
-        case BuildingType::Shipyard:
-            return !isKnownUnreachable(pt) && (collectsBoats() || isShipyardAtHarbor(pt));
+        case BuildingType::Shipyard: return !isKnownUnreachable(pt) && (collectsBoats() || isShipyardAtHarbor(pt));
         default: return true;
     }
 }

@@ -99,9 +99,9 @@ struct AIParams
     // 0 = aus (für A/B-Messung). "economyGoals0", "economyGoals1", ... legen es für einen einzelnen Spieler fest.
     int economyGoals = 1;
     std::array<int, MAX_PLAYERS> playerEconomyGoals = make_filled(1);
-    int economyGoalsFrom = 45;        // zusätzliche Betriebe dafür erst ab so vielen Wirtschaftsgebäuden
-    int economyGoalsStopMinutes = 7;  // so lange vor der Wertung enden Verbrauch und Ausbau ohne Nutzen dafür
-    int economyGoalsTools = 3;        // so viele gesuchte Werkzeuge werden zusätzlich bestellt
+    int economyGoalsFrom = 45;       // zusätzliche Betriebe dafür erst ab so vielen Wirtschaftsgebäuden
+    int economyGoalsStopMinutes = 7; // so lange vor der Wertung enden Verbrauch und Ausbau ohne Nutzen dafür
+    int economyGoalsTools = 3;       // so viele gesuchte Werkzeuge werden zusätzlich bestellt
     int goldSpread = 1;        // ohne Kaserne: Münzen an alle Militärgebäude statt nur an ein Beförderungs-Gebäude
     int promotionHub = 1;      // Kaserne: Münzen dort bündeln, wo jede bis zu vier Soldaten befördert
     int hubSupply = 1;         // Fehlen der Kaserne Gefreite, schicken die übrigen Gebäude ihre dorthin

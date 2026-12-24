@@ -12,8 +12,8 @@
 #include "ai/AIInterface.h"
 #include "ai/AIPlayer.h"
 #include "ai/advai/AdvancedAIPlayer.h"
-#include "ai/advai/EconomyGoals.h"
 #include "ai/advai/ChatComments.h"
+#include "ai/advai/EconomyGoals.h"
 #include "ai/aijh/AIPlayerJH.h"
 #include "buildings/noBuilding.h"
 #include "buildings/noBuildingSite.h"
@@ -1511,8 +1511,8 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIStopsUsingCollectedGoodsAtTheEnd, BiggerWorldW
     }
     BOOST_TEST_REQUIRE(type.has_value());
     const MapPoint pos = world.MakeMapPoint(hqPos + Position(4, 0));
-    const auto* workplace = dynamic_cast<nobUsual*>(
-      BuildingFactory::CreateBuilding(world, *type, pos, curPlayer, Nation::Romans));
+    const auto* workplace =
+      dynamic_cast<nobUsual*>(BuildingFactory::CreateBuilding(world, *type, pos, curPlayer, Nation::Romans));
     BOOST_TEST_REQUIRE(workplace);
 
     advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
