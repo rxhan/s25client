@@ -472,6 +472,8 @@ private:
     bool isReachableBySea(MapPoint target) const;
     /// Gibt es Gegner, die nur Schiffe erreichen?
     bool hasEnemyOnlyBySea() const;
+    /// Die Armee soll von den Häfen aus angreifen, weil es an Land keinen Gegner oder noch keine Front gibt
+    bool fightsFromHarbors() const;
     /// Sucht Gegner, die ihren Startplatz verloren haben, zum Beispiel mit einem letzten Hafen auf einer Insel
     void updateEnemyPositions();
     /// Merkt sich Militärgebäude, die weitab vom eigenen Wegenetz liegen und deshalb keinen Nachschub bekommen
@@ -505,6 +507,10 @@ private:
     void manageShipyards();
     /// Große Militärgebäude am Hafen: Nur aus ihrem Umkreis fahren Soldaten mit
     bool buildHarborGarrison();
+    /// Können Soldaten aus einem Gebäude an diesem Platz mit Schiffen angreifen?
+    bool isGarrisonAtHarbor(MapPoint pt) const;
+    /// Für so viele Soldaten fehlt an den Häfen Platz, negativ bei zu viel Platz
+    int missingHarborGarrison() const;
     /// Startet Expeditionen, solange sich eine Kolonie lohnt, und bricht vergebliche ab
     void manageExpeditions();
     /// Schickt wartende Expeditionsschiffe zum besten freien Hafenplatz

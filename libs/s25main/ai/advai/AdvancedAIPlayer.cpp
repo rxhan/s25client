@@ -2851,6 +2851,10 @@ void AdvancedAIPlayer::retireSafeInlandMilitary()
             continue;
         if(!mb->isDemolitionAllowed())
             continue;
+        // Von hier aus fahren die Soldaten übers Meer
+        if(isGarrisonAtHarbor(mb->getPos()) && allowsSeaAttacks() && ggs.isEnabled(AddonId::SEA_ATTACK)
+           && missingHarborGarrison() + static_cast<int>(mb->getMaxTroopsCt()) - 1 > 0)
+            continue;
 
         aii.DestroyBuilding(mb->getPos());
         return;
@@ -3979,7 +3983,7 @@ void AdvancedAIPlayer::adjustMilitarySettings()
     // Wird jenseits des Meers mit Nachschub gekämpft, fehlen dort die Soldaten, die sonst an den Häfen warten
     constexpr unsigned kEnoughStoredSoldiers = 10;
     // Gefreite bleiben sonst im Lager, bis die Kaserne sie befördert
-    if(P.maxHarborGarrison > 0 && numStoredSoldiers() >= 2 * kEnoughStoredSoldiers && hasEnemyOnlyBySea())
+    if(P.maxHarborGarrison > 0 && numStoredSoldiers() >= 2 * kEnoughStoredSoldiers && fightsFromHarbors())
         ms[6] = MILITARY_SETTINGS_SCALE[6];
     // Gibt es dort gerade nichts anzugreifen, gehen sie besser wieder von den Häfen aus an andere Küsten
     constexpr unsigned kLandFrontGF = 5000;

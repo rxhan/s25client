@@ -30,6 +30,8 @@
 #include "gameTypes/GameTypesOutput.h"
 #include "gameTypes/Resource.h"
 #include "gameData/BuildingProperties.h"
+#include "gameData/MilitaryConsts.h"
+#include "gameData/SettingTypeConv.h"
 #include "gameData/WorldDescription.h"
 #include "rttr/test/testHelpers.hpp"
 #include <boost/test/unit_test.hpp>
@@ -1600,6 +1602,126 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIConnectsRoadsOfGarrisonToHarbor, SeaWorldWithG
             gc->execute(world, curPlayer);
     }
     BOOST_TEST(isConnected());
+}
+
+namespace {
+/// Our harbor stands next to the headquarters, the enemy is far away but reachable by land and sea
+struct HomeHarborFixture : SeaWorldWide
+{
+    const MapPoint hqPos;
+    MapPoint harborPos = MapPoint::invalid();
+
+    HomeHarborFixture() : hqPos(world.getPlayer(curPlayer).getHQPos())
+    {
+        initGameRNG();
+        ggs.setSelection(AddonId::SEA_ATTACK, 0);
+        for(const HarborId harborId : helpers::idRange<HarborId>(world.getNumHarborPoints()))
+        {
+            if(world.getNode(world.getHarborPoint(harborId)).owner == curPlayer + 1)
+                harborPos = world.getHarborPoint(harborId);
+        }
+        BOOST_TEST_REQUIRE(harborPos.isValid());
+        BOOST_TEST_REQUIRE(
+          BuildingFactory::createBuilding(world, BuildingType::HarborBuilding, harborPos, curPlayer, Nation::Romans));
+        world.initAfterLoad();
+    }
+
+    void addGoods(unsigned numGenerals)
+    {
+        GoodsAndPeopleCounts goods;
+        goods[GoodType::Boards] = 100;
+        goods[GoodType::Stones] = 100;
+        goods[Job::Helper] = 50;
+        goods[Job::General] = numGenerals;
+        world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
+    }
+
+    template<class T_Predicate>
+    void runUntil(unsigned maxGFs, T_Predicate&& predicate)
+    {
+        advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+        for(unsigned gf = 0; gf < maxGFs && !predicate(); gf++)
+        {
+            em.executeNextGF();
+            ai.runGF(em.getCurrentGF(), true);
+            for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+                gc->execute(world, curPlayer);
+        }
+    }
+};
+} // namespace
+
+// Soldiers in the headquarters cannot board a ship, only those from buildings around the harbor
+BOOST_FIXTURE_TEST_CASE(AdvancedAIFillsHarborGarrisonsWithIdleArmy, HomeHarborFixture)
+{
+    const GamePlayer& player = world.getPlayer(curPlayer);
+    const auto isFilled = [&] { return player.getMilitarySetting(6) == MILITARY_SETTINGS_SCALE[6]; };
+    runUntil(500, [] { return false; });
+    BOOST_TEST(!isFilled());
+    addGoods(60);
+    runUntil(1000, isFilled);
+    BOOST_TEST(isFilled());
+}
+
+BOOST_FIXTURE_TEST_CASE(AdvancedAIKeepsFortressAtHarbor, HomeHarborFixture)
+{
+    addGoods(0);
+    const auto occupy = [&](const BuildingType type, const MapPoint pos) {
+        auto* bld =
+          static_cast<nobMilitary*>(BuildingFactory::createBuilding(world, type, pos, curPlayer, Nation::Romans));
+        auto& soldier = world.addFigure(pos, std::make_unique<nofPassiveSoldier>(pos, curPlayer, bld, bld, 0));
+        world.getPlayer(curPlayer).increaseInventoryJob(soldier.getJobType(), 1);
+        bld->addPassiveSoldier(world.removeFigure(pos, soldier));
+    };
+    const std::vector<MapPoint> pts = world.getPointsInRadius(harborPos, BASE_ATTACKING_DISTANCE);
+    const auto itFortressPos = helpers::findIf(pts, [&](const MapPoint pt) {
+        return world.calcDistanceToNearestHarbor(pt) >= SEAATTACK_DISTANCE + 2
+               && world.getNode(pt).bq == BuildingQuality::Castle;
+    });
+    BOOST_TEST_REQUIRE((itFortressPos != pts.end()));
+    const MapPoint fortressPos = *itFortressPos;
+    // Other buildings around the fortress cover its territory
+    occupy(BuildingType::Fortress, fortressPos);
+    std::vector<MapPoint> otherPositions;
+    for(const MapPoint pt : world.getPointsInRadius(fortressPos, 9))
+    {
+        if(world.calcDistance(pt, fortressPos) >= 4 && canUseBq(world.getBQ(pt, curPlayer), BuildingQuality::Hut)
+           && helpers::countIf(otherPositions, [&](const MapPoint other) { return world.calcDistance(pt, other) < 4; })
+                == 0)
+        {
+            otherPositions.push_back(pt);
+            occupy(BuildingType::Barracks, pt);
+        }
+    }
+    const auto getFortress = [&] { return world.getSpecObj<nobMilitary>(fortressPos); };
+    BOOST_TEST_REQUIRE(getFortress()->isUseless());
+    runUntil(3000, [&] { return !getFortress(); });
+    BOOST_TEST(getFortress());
+}
+
+// Without a shipyard there will never be a ship
+BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsShipyardFurtherAway, HomeHarborFixture)
+{
+    // Next to the harbor there is only space for roads and huts
+    for(const MapPoint pt : world.getPointsInRadius(harborPos, 7))
+    {
+        if(canUseBq(world.getBQ(pt, curPlayer), BuildingQuality::House))
+        {
+            world.setNO(pt, new noStaticObject(pt, 500));
+            world.recalcBQAroundPointBig(pt);
+        }
+    }
+    world.initAfterLoad();
+    addGoods(0);
+    const BuildingRegister& blds = world.getPlayer(curPlayer).getBuildingRegister();
+    const auto hasShipyard = [&] {
+        return !blds.getBuildings(BuildingType::Shipyard).empty()
+               || helpers::containsIf(blds.getBuildingSites(), [](const noBuildingSite* site) {
+                      return site->getBuildingType() == BuildingType::Shipyard;
+                  });
+    };
+    runUntil(5000, hasShipyard);
+    BOOST_TEST(hasShipyard());
 }
 
 BOOST_AUTO_TEST_SUITE_END()
