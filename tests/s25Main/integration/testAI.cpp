@@ -7,7 +7,9 @@
 #include "GameCommands.h"
 #include "GamePlayer.h"
 #include "PointOutput.h"
+#include "RoadSegment.h"
 #include "RttrForeachPt.h"
+#include "Ware.h"
 #include "addons/const_addons.h"
 #include "ai/AIInterface.h"
 #include "ai/AIPlayer.h"
@@ -723,6 +725,87 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIPlansBreweriesForUnusedSwords, BiggerWorldWith
     }
     // One brewery is enough for a single armory, the others need water too
     BOOST_TEST(countWells() >= 4u);
+}
+
+// Wares nobody needs only block the roads to the warehouse
+BOOST_FIXTURE_TEST_CASE(AdvancedAIPausesProducersOfSurplus, BiggerWorldWithGCExecution)
+{
+    auto* hq = world.GetSpecObj<nobBaseWarehouse>(hqPos);
+    BOOST_TEST_REQUIRE(hq);
+    const MapPoint millPos = world.MakeMapPoint(hqPos + Position(4, 0));
+    const auto* mill = dynamic_cast<nobUsual*>(
+      BuildingFactory::CreateBuilding(world, BuildingType::Mill, millPos, curPlayer, Nation::Romans));
+    BOOST_TEST_REQUIRE(mill);
+
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    const auto runUntilDisabledIs = [&](const bool disabled) {
+        for(unsigned gf = 0; gf < 3000 && mill->IsProductionDisabled() != disabled; gf++)
+        {
+            em.ExecuteNextGF();
+            ai.RunGF(em.GetCurrentGF(), true);
+            for(gc::GameCommandPtr& gc : ai.FetchGameCommands())
+                gc->Execute(world, curPlayer);
+        }
+        return mill->IsProductionDisabled() == disabled;
+    };
+    this->SetProductionEnabled(millPos, false);
+    BOOST_TEST(runUntilDisabledIs(false));
+
+    GoodsAndPeopleCounts goods;
+    goods.goods[GoodType::Flour] = 300;
+    hq->AddToInventory(goods, true);
+    BOOST_TEST(runUntilDisabledIs(true));
+    BOOST_TEST(world.GetSpecObj<nobUsual>(millPos) == mill);
+}
+
+// A second road pays off if the wares have to wait at the flags of the first one, although it is not shorter
+BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsRoadAroundTrafficJam, BiggerWorldWithGCExecution)
+{
+    auto* hq = world.GetSpecObj<nobBaseWarehouse>(hqPos);
+    BOOST_TEST_REQUIRE(hq);
+    BOOST_TEST_REQUIRE(BuildingFactory::CreateBuilding(
+      world, BuildingType::Mill, world.MakeMapPoint(hqPos + Position(6, 0)), curPlayer, Nation::Romans));
+    const MapPoint hqFlagPos = world.GetNeighbour(hqPos, Direction::SouthEast);
+    std::vector<MapPoint> flagPositions;
+    MapPoint flagPos = hqFlagPos;
+    for(unsigned i = 0; i < 3; i++)
+    {
+        this->BuildRoad(flagPos, false, std::vector<Direction>(2, Direction::East));
+        flagPos = world.MakeMapPoint(flagPos + Position(2, 0));
+        flagPositions.push_back(flagPos);
+        BOOST_TEST_REQUIRE(world.GetSpecObj<noFlag>(flagPos));
+    }
+    const auto countRoads = [&]() {
+        return helpers::count_if(world.GetSpecObj<noFlag>(hqFlagPos)->getRoutes(),
+                                 [](const RoadSegment* road) { return road != nullptr; });
+    };
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    const auto runAI = [&](const bool isJammed) {
+        for(unsigned gf = 0; gf < 1500; gf++)
+        {
+            for(const MapPoint pt : flagPositions)
+            {
+                auto* flag = world.GetSpecObj<noFlag>(pt);
+                BOOST_TEST_REQUIRE(flag);
+                while(isJammed && flag->HasSpaceForWare())
+                {
+                    auto ware = std::make_unique<Ware>(GoodType::Stones, hq, flag);
+                    ware->WaitAtFlag(flag);
+                    ware->RecalcRoute();
+                    flag->AddWare(std::move(ware));
+                    world.GetPlayer(curPlayer).IncreaseInventoryWare(GoodType::Stones, 1);
+                }
+            }
+            em.ExecuteNextGF();
+            ai.RunGF(em.GetCurrentGF(), true);
+            for(gc::GameCommandPtr& gc : ai.FetchGameCommands())
+                gc->Execute(world, curPlayer);
+        }
+    };
+    runAI(false);
+    BOOST_TEST(countRoads() == 2u); // To the HQ and to the mill
+    runAI(true);
+    BOOST_TEST(countRoads() > 2u);
 }
 
 // Iron ore is useless without coal, so the food goes to the coal mines if ore is piling up
