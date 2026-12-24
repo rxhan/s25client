@@ -701,7 +701,7 @@ bool AdvancedAIPlayer::sendScoutsAway(const nobHarborBuilding& harbor)
 bool AdvancedAIPlayer::trySeaAttack()
 {
     const AIParams& P = AIParams::get();
-    if(P.seaAttack == 0 || !profile_.attack || usefulHarbors_.empty() || currentGF_ < nextSeaAttackGF_
+    if(P.seaAttack == 0 || !allowsSeaAttacks() || usefulHarbors_.empty() || currentGF_ < nextSeaAttackGF_
        || aii.GetNumShips() == 0 || aii.GetHarbors().empty() || !ggs.isEnabled(AddonId::SEA_ATTACK)
        || soldiersAvailable() < P.attackMinSoldiers * static_cast<int>(profile_.attackMinSoldiersPct) / 100)
         return false;

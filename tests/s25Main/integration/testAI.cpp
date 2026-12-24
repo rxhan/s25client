@@ -2,13 +2,16 @@
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "EconomyModeHandler.h"
 #include "FindWhConditions.h"
+#include "GameCommands.h"
 #include "GamePlayer.h"
 #include "PointOutput.h"
 #include "RttrForeachPt.h"
 #include "addons/const_addons.h"
 #include "ai/AIPlayer.h"
 #include "ai/advai/AdvancedAIPlayer.h"
+#include "ai/advai/ChatComments.h"
 #include "ai/aijh/AIPlayerJH.h"
 #include "buildings/noBuilding.h"
 #include "buildings/noBuildingSite.h"
@@ -17,10 +20,12 @@
 #include "buildings/nobUsual.h"
 #include "factories/AIFactory.h"
 #include "factories/BuildingFactory.h"
+#include "figures/nofHunter.h"
 #include "figures/nofPassiveSoldier.h"
 #include "helpers/EnumRange.h"
 #include "helpers/containerUtils.h"
 #include "network/GameMessage_Chat.h"
+#include "notifications/BuildingNote.h"
 #include "notifications/NodeNote.h"
 #include "worldFixtures/WorldWithGCExecution.h"
 #include "nodeObjs/noFlag.h"
@@ -126,6 +131,88 @@ BOOST_FIXTURE_TEST_CASE(AIChat, EmptyWorldFixture2P)
         BOOST_TEST(msg->destination == dest);
         BOOST_TEST(msg->text == "Hello again!");
     }
+}
+
+BOOST_FIXTURE_TEST_CASE(AdvancedAICommentsInChat, BiggerWorldWithGCExecution)
+{
+    GamePlayer& player = world.GetPlayer(curPlayer);
+    const auto runAI = [&](AIPlayer& ai, unsigned numGFs) {
+        std::vector<std::string> messages;
+        for(unsigned i = 0; i < numGFs; ++i)
+        {
+            em.ExecuteNextGF();
+            ai.RunGF(em.GetCurrentGF(), true);
+            ai.FetchGameCommands();
+            for(const auto& msg : ai.getAIInterface().FetchChatMessages())
+            {
+                BOOST_TEST(msg->player == curPlayer);
+                BOOST_TEST(msg->destination == ChatDestination::All);
+                messages.push_back(msg->text);
+            }
+        }
+        return messages;
+    };
+    const auto isLineOf = [](const std::string& text, advai::ChatEvent event) {
+        return helpers::contains(advai::chatLines(event, false), text)
+               || helpers::contains(advai::chatLines(event, true), text);
+    };
+    player.ps = PlayerState::AI;
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    auto messages = runAI(ai, 1000);
+    BOOST_TEST_REQUIRE(messages.size() == 1u);
+    BOOST_TEST(isLineOf(messages[0], advai::ChatEvent::Greeting));
+
+    world.DestroyNO(player.GetHQPos());
+    messages = runAI(ai, 1000);
+    BOOST_TEST_REQUIRE(messages.size() == 1u);
+    BOOST_TEST(isLineOf(messages[0], advai::ChatEvent::Defeat));
+
+    // No greeting and no old news in a loaded game
+    advai::AdvancedAIPlayer loadedAI(curPlayer, world, AI::Level::Hard);
+    BOOST_TEST(runAI(loadedAI, 1000).empty());
+}
+
+using WorldWithGCExecution3P = WorldWithGCExecution<3, 48, 44>;
+BOOST_FIXTURE_TEST_CASE(AdvancedAICommentsDefeatOfEnemies, WorldWithGCExecution3P)
+{
+    RTTR_SKIP_GFS(700); // Too late for a greeting
+    world.GetPlayer(0).ps = PlayerState::AI;
+    world.GetPlayer(1).name = "Alice";
+    advai::AdvancedAIPlayer ai(0, world, AI::Level::Hard);
+    const auto runAI = [&] {
+        std::vector<std::string> messages;
+        for(unsigned i = 0; i < 300; ++i)
+        {
+            em.ExecuteNextGF();
+            ai.RunGF(em.GetCurrentGF(), true);
+            for(const auto& msg : ai.getAIInterface().FetchChatMessages())
+                messages.push_back(msg->text);
+        }
+        return messages;
+    };
+    BOOST_TEST(runAI().empty());
+    world.GetPlayer(1).Surrender();
+    auto messages = runAI();
+    BOOST_TEST_REQUIRE(messages.size() == 1u);
+    BOOST_TEST(messages[0].find("Alice") != std::string::npos);
+
+    world.GetPlayer(2).Surrender();
+    messages = runAI();
+    BOOST_TEST_REQUIRE(messages.size() == 1u);
+    BOOST_TEST((helpers::contains(advai::chatLines(advai::ChatEvent::Victory, false), messages[0])
+                || helpers::contains(advai::chatLines(advai::ChatEvent::Victory, true), messages[0])));
+}
+
+BOOST_FIXTURE_TEST_CASE(AdvancedAIDoesNotChatForHuman, BiggerWorldWithGCExecution)
+{
+    BOOST_TEST_REQUIRE(world.GetPlayer(curPlayer).isHuman());
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    for(unsigned gf = 0; gf < 1000; ++gf)
+    {
+        em.ExecuteNextGF();
+        ai.RunGF(em.GetCurrentGF(), true);
+    }
+    BOOST_TEST(ai.getAIInterface().FetchChatMessages().empty());
 }
 
 BOOST_FIXTURE_TEST_CASE(AdvancedAISurvivesLossOfHQ, BiggerWorldWithGCExecution)
@@ -383,6 +470,74 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIReenablesArmory, BiggerWorldWithGCExecution)
 }
 
 // Tools are ordered once and not again and again until the metalworks is busy for hours
+namespace {
+/// A manned hunter without any animal around
+struct HunterFixture : LargeWorldWithGCExecution
+{
+    const MapPoint hunterPos;
+    unsigned numFailedHunts = 0;
+
+    HunterFixture() : hunterPos(world.MakeMapPoint(hqPos + Position(4, 0)))
+    {
+        auto* hunter = static_cast<nobUsual*>(
+          BuildingFactory::CreateBuilding(world, BuildingType::Hunter, hunterPos, curPlayer, Nation::Romans));
+        world.AddFigure(hunterPos, std::make_unique<nofHunter>(hunterPos, curPlayer, hunter)).WalkToGoal();
+        world.GetPlayer(curPlayer).IncreaseInventoryJob(Job::Hunter, 1);
+    }
+
+    void plantTrees(unsigned char type)
+    {
+        for(int i = 0; i < 30; ++i)
+        {
+            const MapPoint pt = world.MakeMapPoint(hunterPos + Position(-7 + i % 10, 8 + i / 10));
+            BOOST_TEST_REQUIRE(!world.GetNode(pt).obj);
+            world.SetNO(pt, new noTree(pt, type, 3));
+        }
+        world.InitAfterLoad();
+    }
+
+    /// GF at which the AI gave up the hunter or 0 if it is still there
+    unsigned runUntilGivenUp(unsigned maxGFs)
+    {
+        const auto sub = world.GetNotifications().subscribe<BuildingNote>([this](const BuildingNote& note) noexcept {
+            if(note.type == BuildingNote::NoRessources && note.pos == hunterPos)
+                ++numFailedHunts;
+        });
+        advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+        for(unsigned gf = 1; gf <= maxGFs; ++gf)
+        {
+            em.ExecuteNextGF();
+            ai.RunGF(em.GetCurrentGF(), true);
+            // Execute only the demolition of the hunter to keep its surroundings as they are
+            for(gc::GameCommandPtr& gc : ai.FetchGameCommands())
+            {
+                if(dynamic_cast<gc::DestroyBuilding*>(gc.get()))
+                    gc->Execute(world, curPlayer);
+            }
+            if(!world.GetSpecObj<nobUsual>(hunterPos))
+                return gf;
+        }
+        return 0;
+    }
+};
+} // namespace
+
+// New animals appear in the forest again and again
+BOOST_FIXTURE_TEST_CASE(AdvancedAIKeepsIdleHunterNearForest, HunterFixture)
+{
+    plantTrees(0);
+    BOOST_TEST(runUntilGivenUp(30000) == 0u);
+    BOOST_TEST(numFailedHunts > 10u);
+}
+
+BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpHunterWithoutForest, HunterFixture)
+{
+    plantTrees(3); // No animals live near palms
+    const unsigned gf = runUntilGivenUp(30000);
+    BOOST_TEST(gf > 12000u);
+    BOOST_TEST(gf < 14000u);
+}
+
 BOOST_FIXTURE_TEST_CASE(AdvancedAIDoesNotRepeatToolOrders, BiggerWorldWithGCExecution)
 {
     ggs.setSelection(AddonId::TOOL_ORDERING, 1);
@@ -1290,6 +1445,56 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpNeedlessBuildingsInTheHinterland, Front
                                         curPlayer, Nation::Romans);
     connectEastwards(needlessPos, 3);
     BOOST_TEST(runUntil(30000, [&] { return world.GetSpecObj<nobMilitary>(needlessPos) == nullptr; }));
+}
+
+namespace {
+/// The enemy has a warehouse behind a weakly manned building
+struct EconomyModeFrontFixture : FrontFixture
+{
+    MapPoint enemyPos;
+
+    void startGame(unsigned numMinutes, unsigned numCounterAttackers)
+    {
+        ggs.objective = GameObjective::EconomyMode;
+        world.setEconHandler(std::make_unique<EconomyModeHandler>(em.GetCurrentGF() + numMinutes * 1200));
+        const MapPoint frontPos = world.MakeMapPoint(hqPos + Position(12, 0));
+        enemyPos = world.MakeMapPoint(frontPos + Position(16, 0));
+        addMilitary(BuildingType::Barracks, enemyPos, curPlayer + 1, 1, 0);
+        BuildingFactory::CreateBuilding(world, BuildingType::Storehouse, world.MakeMapPoint(enemyPos + Position(4, 0)),
+                                        curPlayer + 1, Nation::Romans);
+        if(numCounterAttackers > 0)
+            addMilitary(BuildingType::Fortress, world.MakeMapPoint(enemyPos + Position(0, 8)), curPlayer + 1,
+                        numCounterAttackers, 4);
+        addMilitary(BuildingType::Fortress, frontPos, curPlayer, 8, 4);
+        // The border is close enough to see the target
+        world.MakeVisibleAroundPoint(enemyPos, 10, curPlayer);
+        for(const MapPoint pt : world.GetPointsInRadius(enemyPos, 10))
+            world.GetNodeWriteable(pt).fow[curPlayer].visibility = Visibility::Visible;
+    }
+    bool isAttacked()
+    {
+        const auto* target = world.GetSpecObj<nobMilitary>(enemyPos);
+        return !target || target->GetPlayer() == curPlayer || target->IsUnderAttack();
+    }
+};
+} // namespace
+
+BOOST_FIXTURE_TEST_CASE(AdvancedAIAttacksWarehouseInEconomyMode, EconomyModeFrontFixture)
+{
+    startGame(60, 0);
+    BOOST_TEST(runUntil(3000, [&] { return isAttacked(); }));
+}
+
+BOOST_FIXTURE_TEST_CASE(AdvancedAIDoesNotAttackShortlyBeforeTheEndOfEconomyMode, EconomyModeFrontFixture)
+{
+    startGame(2, 0);
+    BOOST_TEST(!runUntil(3000, [&] { return isAttacked(); }));
+}
+
+BOOST_FIXTURE_TEST_CASE(AdvancedAIAvoidsCounterAttackInEconomyMode, EconomyModeFrontFixture)
+{
+    startGame(60, 9);
+    BOOST_TEST(!runUntil(3000, [&] { return isAttacked(); }));
 }
 
 namespace {

@@ -76,7 +76,7 @@ def read_maps(path):
     return maps
 
 
-def play(binary, job, max_gf, timeout, sea_attack):
+def play(binary, job, max_gf, timeout, sea_attack, economy_minutes):
     env = dict(os.environ)
     # Würde auch den Gegner JH durch die AdvancedAI ersetzen
     env.pop("RTTR_USE_ADVAI", None)
@@ -93,6 +93,8 @@ def play(binary, job, max_gf, timeout, sea_attack):
                "--result", str(out)]
         if sea_attack:
             cmd.insert(-2, "--sea_attack")
+        if economy_minutes:
+            cmd[-2:-2] = ["--objective", "economy", "--economy_minutes", str(economy_minutes)]
         result["cmd"] = " ".join(cmd[:-2])
         try:
             proc = subprocess.run(cmd, env=env, cwd=tmp, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -312,6 +314,8 @@ def main():
     parser.add_argument("--timeout", type=int, default=1800, help="Rechenzeit je Partie in Sekunden")
     parser.add_argument("--sea-attack", action="store_true",
                         help="Seeangriffe erlauben (Addon), nötig für Karten ohne Landverbindung")
+    parser.add_argument("--economy-minutes", type=int, default=0, metavar="MINUTEN",
+                        help="im Wirtschaftsmodus mit dieser Spieldauer spielen, Gleichstand zählt als offen")
     parser.add_argument("--jobs", type=int, default=os.cpu_count())
     parser.add_argument("--share", type=parse_share, default=parse_share("1/1"), metavar="TEIL/ANZAHL",
                         help="nur diesen Teil der Partien spielen, etwa 1/4 oder 2-4/4")
@@ -337,6 +341,8 @@ def main():
     # Nur der Commit zählt, davor steht das Datum des Builds
     setup = {"revision": version.splitlines()[0].rsplit("-", 1)[-1], "max_gf": args.max_gf, "sea_attack": args.sea_attack,
              "ai_params": Path(params).read_text() if params else None}
+    if args.economy_minutes:
+        setup["economy_minutes"] = args.economy_minutes
     setup_file = args.out / "setup.json"
     if setup_file.exists() and json.loads(setup_file.read_text()) != setup:
         sys.exit(f"{args.out} enthält Partien eines anderen Stands, bitte einen neuen Ordner angeben")
@@ -367,7 +373,8 @@ def main():
     jobs = [job for i, job in enumerate(jobs) if i % num_parts in parts and game_key(job) not in done]
 
     with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool, log.open("a") as file:
-        futures = [pool.submit(play, binary, job, args.max_gf, args.timeout, args.sea_attack) for job in jobs]
+        futures = [pool.submit(play, binary, job, args.max_gf, args.timeout, args.sea_attack,
+                               args.economy_minutes) for job in jobs]
         for i, future in enumerate(concurrent.futures.as_completed(futures), 1):
             game = future.result()
             games.append(game)
