@@ -1537,6 +1537,41 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpCoalMineForGold, LargeWorldWithGCExecut
     BOOST_TEST(blds.getBuildings(BuildingType::IronMine).size() == 1u);
 }
 
+// If the mints take all crucibles, no iron smelter can ever work, so there will never be iron for new ones
+BOOST_FIXTURE_TEST_CASE(AdvancedAIKeepsCruciblesForIron, LargeWorldWithGCExecution)
+{
+    constexpr unsigned numCrucibles = 4;
+    for(unsigned i = 0; i < numCrucibles; i++)
+    {
+        BuildingFactory::createBuilding(world, BuildingType::GoldMine,
+                                        world.makeMapPoint(hqPos + Position(4, -6 + 4 * static_cast<int>(i))),
+                                        curPlayer, Nation::Romans);
+    }
+    world.initAfterLoad();
+    GoodsAndPeopleCounts goods;
+    goods.goods[GoodType::Boards] = 200;
+    goods.goods[GoodType::Stones] = 200;
+    goods.goods[GoodType::Gold] = 60;
+    goods.goods[GoodType::Coal] = 60;
+    goods.goods[GoodType::Crucible] = numCrucibles;
+    goods.people[Job::Helper] = 50;
+    goods.people[Job::Builder] = 10;
+    goods.people[Job::Planer] = 10;
+    world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
+
+    const GamePlayer& player = world.getPlayer(curPlayer);
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    for(unsigned gf = 0; gf < 20000; gf++)
+    {
+        em.executeNextGF();
+        ai.runGF(em.getCurrentGF(), true);
+        for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+            gc->execute(world, curPlayer);
+    }
+    BOOST_TEST(player.getBuildingRegister().getBuildings(BuildingType::Mint).size() == 2u);
+    BOOST_TEST(player.getInventory()[GoodType::Crucible] == numCrucibles - 2u);
+}
+
 // Without iron there are neither tools nor weapons, so the first iron mine gets scarce boards before anything else
 BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsFirstIronMineEarly, LargeWorldWithGCExecution)
 {
@@ -2288,6 +2323,30 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsLookoutTowerForHiddenTarget, FrontFixtur
         return towerPos.isValid();
     }));
     BOOST_TEST(world.calcDistance(towerPos, enemyPos) < VISUALRANGE_LOOKOUTTOWER);
+}
+
+// Without a scout for the new tower the hidden target stays hidden, so a tower without enemies in sight has to give up
+// its
+BOOST_FIXTURE_TEST_CASE(AdvancedAIMovesScoutToHiddenTarget, FrontFixture)
+{
+    GoodsAndPeopleCounts goods;
+    goods.people[Job::Scout] = 1;
+    world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
+    const MapPoint oldTowerPos = world.makeMapPoint(hqPos - Position(6, 0));
+    BuildingFactory::createBuilding(world, BuildingType::LookoutTower, oldTowerPos, curPlayer, Nation::Romans);
+    world.initAfterLoad();
+    const auto& towers = world.getPlayer(curPlayer).getBuildingRegister().getBuildings(BuildingType::LookoutTower);
+    BOOST_TEST_REQUIRE(runUntil(10000, [&] { return towers.front()->hasWorker(); }));
+
+    const MapPoint frontPos = world.makeMapPoint(hqPos + Position(12, 0));
+    const MapPoint enemyPos = world.makeMapPoint(frontPos + Position(14, 0));
+    addMilitary(BuildingType::Barracks, enemyPos, curPlayer + 1, 1, 0);
+    addMilitary(BuildingType::Barracks, frontPos, curPlayer, 2, 4);
+    BOOST_TEST(runUntil(40000, [&] {
+        return helpers::containsIf(towers, [&](const nobUsual* tower) {
+            return tower->hasWorker() && world.calcDistance(tower->getPos(), enemyPos) < VISUALRANGE_LOOKOUTTOWER;
+        });
+    }));
 }
 
 // On crowded roads tools must not wait behind bulk goods

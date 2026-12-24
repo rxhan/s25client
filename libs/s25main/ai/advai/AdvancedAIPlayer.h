@@ -349,6 +349,8 @@ private:
     void adjustMidGarrisons();
     /// Enemy buildings can only be attacked when seen
     void buildLookoutTower();
+    /// Fehlt einem Spähturm der Späher, gibt einer, der keinen Gegner mehr sieht, seinen ab
+    void giveUpNeedlessLookoutTower();
     int extraMidGarrison_ = 0;
     /// Freie Kohle auf der eigenen Insel, wenn die im eigenen Land bald ausgeht. Leer, wenn der Gegner zu
     /// Fuß kommen kann und das neue Land verteidigt werden müsste
