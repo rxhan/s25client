@@ -119,6 +119,7 @@ struct AIParams
     int dominantStrengthPct = 300; // ab dieser Übermacht genügt für Angriffe dominantAttackPct, 0 = aus
     int dominantAttackPct = 90;
     int dominantHinterland = 150;    // ... und im Hinterland darf so viel Land samt Betrieben verloren gehen, 0 = aus
+    int dominantHomeland = 1;        // ... auch wenn der Gegner nur per Schiff zu erreichen ist oder landen kann
     int fillMidGarrisons = 1;        // dann auch Gebäude in Angriffsreichweite des Gegners voll besetzen
     int connectFront = 1;            // dann auch eroberte Gebäude an der Front ans Wegenetz anschließen
     int advanceToEnemy = 1;          // dann neue Militärgebäude in Richtung des Gegners bauen
@@ -141,7 +142,6 @@ struct AIParams
     int goldApproachWeight = 8; // ... und je Feld, das ein Militärgebäude weiter entferntem Gold näher kommt, 0 = aus
     int weaponsBeforeGranite = 1;  // Granitbergwerk erst, wenn Kohle und Eisen je einen Bergmann haben
     int clearingWoodcutters = 4;   // so viele Holzfäller gleichzeitig roden Wald auf dem Weg nach vorn, 0 = aus
-    int noForestersAtClearing = 1; // ... und dort keine Förster, die den Wald wieder aufforsten
     int siteClearers = 3;          // so viele Hütten je Art machen Plätze für Militärgebäude frei, 0 = aus
     int giveUpForMilitary = 1;     // ... und Betriebe weichen, wenn sonst nirgends Platz ist
     int hubMinPrivates = 10;       // so viele Gefreite braucht es, damit sich eine Kaserne lohnt
@@ -217,6 +217,8 @@ struct AIParams
     int coalPerUser =
       15; // ... und so viel Kohle je Schmelze und Schmiede als Vorrat, bevor kein Bergwerk mehr dazukommt
     int goldYieldsToCoal = 1; // ... und Goldbergwerke geben Bergleute ab, wenn Erz ohne Kohle liegen bleibt, 0 = aus
+    int seaFillTarget = 6; // bis zu so viele Soldaten je Gruppe, damit ein erobertes Gebäude gleich voll ist und weiter
+                           // angreifen kann, 0 = aus
     int seaWaves = 1;         // 1 = mehrere Ziele nacheinander mit passenden Gruppen angreifen, 0 = alle auf eins
     int seaStrengthPct = 150; // wie attackStrengthPct, mit Reserve: Nachschub kommt nur per Schiff
     int bridgeheadHarbor = 1; // 1 = Hafen auf erobertem Land jenseits des Meers bauen, für Nachschub (Default), 0 = aus
@@ -377,6 +379,7 @@ private:
         getI("dominantStrengthPct", p.dominantStrengthPct);
         getI("dominantAttackPct", p.dominantAttackPct);
         getI("dominantHinterland", p.dominantHinterland);
+        getI("dominantHomeland", p.dominantHomeland);
         getI("fillMidGarrisons", p.fillMidGarrisons);
         getI("connectFront", p.connectFront);
         getI("advanceToEnemy", p.advanceToEnemy);
@@ -392,7 +395,6 @@ private:
         getI("donkeysPerBreeder", p.donkeysPerBreeder);
         getI("joinCutOffLand", p.joinCutOffLand);
         getI("clearingWoodcutters", p.clearingWoodcutters);
-        getI("noForestersAtClearing", p.noForestersAtClearing);
         getI("siteClearers", p.siteClearers);
         getI("giveUpForMilitary", p.giveUpForMilitary);
         getI("earlyGoldMine", p.earlyGoldMine);
@@ -461,6 +463,7 @@ private:
         getI("coalSpotsWanted", p.coalSpotsWanted);
         getI("coalPerUser", p.coalPerUser);
         getI("goldYieldsToCoal", p.goldYieldsToCoal);
+        getI("seaFillTarget", p.seaFillTarget);
         getI("seaWaves", p.seaWaves);
         getI("seaStrengthPct", p.seaStrengthPct);
         getI("bridgeheadHarbor", p.bridgeheadHarbor);

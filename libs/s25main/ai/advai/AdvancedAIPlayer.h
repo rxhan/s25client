@@ -97,8 +97,6 @@ private:
     std::vector<unsigned> walkDistancesToCutOff() const;
     /// Wald auf dem Weg nach vorn lässt weder Straßen noch Militärgebäude zu
     void clearForestAhead(bool foundMilitarySite);
-    /// Pflanzt ein Förster hier in einen Wald, der gerade gerodet wird?
-    bool isNearClearing(MapPoint pt) const;
 
     // ---- Wald und Granit als Hindernis (AdvancedAIPlayerForest.cpp) ----
     /// Wäre hier Platz für eine Hütte, wenn keine Bäume, Steine oder Gebäude im Weg wären?
@@ -300,7 +298,6 @@ private:
     unsigned nextSiteClearingGF_ = 0;
     MapPoint vacatedSite_ = MapPoint::invalid();
     unsigned nextGiveUpGF_ = 0;
-    std::vector<MapPoint> clearings_; // Holzfäller, die Wald auf dem Weg nach vorn roden
     /// Soldiers waiting in warehouses who could fight
     int idleSoldiers() const;
     /// Are there more soldiers than the current garrisons need?
@@ -513,6 +510,8 @@ private:
     bool isGarrisonAtHarbor(MapPoint pt) const;
     /// Für so viele Soldaten fehlt an den Häfen Platz, negativ bei zu viel Platz
     int missingHarborGarrison() const;
+    /// So viele Soldaten können höchstens von den Häfen aus angreifen
+    int harborGarrisonPlaces() const;
     /// Startet Expeditionen, solange sich eine Kolonie lohnt, und bricht vergebliche ab
     void manageExpeditions();
     /// Schickt wartende Expeditionsschiffe zum besten freien Hafenplatz

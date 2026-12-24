@@ -680,4 +680,39 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIAttacksViaSea, SeaAttackFixture)
     BOOST_TEST(countSeaAttacks() == 1u);
 }
 
+// A few soldiers would be stuck in the conquered building as there are no reinforcements
+BOOST_FIXTURE_TEST_CASE(AdvancedAIFillsConqueredBuildingViaSea, SeaAttackFixture)
+{
+    // Some soldiers so the AI doesn't save the last ones
+    world.getSpecObj<nobBaseWarehouse>(hqPos[2])->addToInventory(PeopleCounts::make(Job::Private, 20), true);
+    addSoldiers(milBld1NearPos, 1, 0);
+    RTTR_FOREACH_PT(MapPoint, world.getSize())
+        world.setVisibility(pt, 2, Visibility::Visible);
+    // Don't attack the harbor
+    world.getSpecObj<nobBaseWarehouse>(harborPos[1])->addToInventory(PeopleCounts::make(Job::General, 3), true);
+    // There is space for more attackers but nobody is there yet
+    const MapPoint otherPos = findBldPos(milBld2Pos, BuildingQuality::House, 2);
+    BOOST_TEST_REQUIRE(otherPos.isValid());
+    BOOST_TEST_REQUIRE(
+      BuildingFactory::createBuilding(world, BuildingType::Watchtower, otherPos, 2, Nation::Babylonians));
+
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    const auto runUntilAttack = [&]() {
+        const unsigned numTroops = milBld2->getNumTroops();
+        for(unsigned gf = 0; gf < 200 && milBld2->getNumTroops() == numTroops; gf++)
+        {
+            em.executeNextGF();
+            ai.runGF(em.getCurrentGF(), true);
+            for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+                gc->execute(world, curPlayer);
+        }
+        return milBld2->getNumTroops() < numTroops;
+    };
+    BOOST_TEST_REQUIRE(gwv.getNumSoldiersForSeaAttack(milBld1NearPos) == 5u);
+    BOOST_TEST(!runUntilAttack());
+    addSoldiers(otherPos, 0, 2);
+    BOOST_TEST_REQUIRE(gwv.getNumSoldiersForSeaAttack(milBld1NearPos) == 6u);
+    BOOST_TEST(runUntilAttack());
+}
+
 BOOST_AUTO_TEST_SUITE_END()

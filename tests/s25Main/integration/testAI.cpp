@@ -33,6 +33,7 @@
 #include "notifications/NodeNote.h"
 #include "worldFixtures/WorldWithGCExecution.h"
 #include "worldFixtures/terrainHelpers.h"
+#include "world/MapLoader.h"
 #include "nodeObjs/noFlag.h"
 #include "nodeObjs/noTree.h"
 #include "gameTypes/GameTypesOutput.h"
@@ -2067,21 +2068,49 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpNeedlessBuildingsInTheHinterland, Front
     BOOST_TEST(runUntil(30000, [&] { return world.getSpecObj<nobMilitary>(needlessPos) == nullptr; }));
 }
 
-// With overwhelming strength another attacker is worth more than some land and workplaces
-BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpHinterlandWhenDominant, FrontFixture)
+namespace {
+/// The enemy is much weaker and a building in the hinterland protects a woodcutter
+struct DominantFixture : FrontFixture
 {
-    const MapPoint frontPos = world.makeMapPoint(hqPos + Position(12, 0));
-    addMilitary(BuildingType::Barracks, world.makeMapPoint(frontPos + Position(16, 0)), curPlayer + 1, 1, 0);
-    addMilitary(BuildingType::Fortress, frontPos, curPlayer, 1, 4);
     const MapPoint rearPos = world.makeMapPoint(hqPos - Position(4, 0));
-    addMilitary(BuildingType::Guardhouse, rearPos, curPlayer, 1, 4);
-    connectEastwards(rearPos, 4);
-    // Stands on land only the guardhouse holds
-    BuildingFactory::createBuilding(world, BuildingType::Woodcutter, world.makeMapPoint(hqPos - Position(11, 0)),
-                                    curPlayer, Nation::Romans);
-    for(const auto& mine : {std::make_pair(BuildingType::CoalMine, -6), std::make_pair(BuildingType::IronMine, 6)})
-        BuildingFactory::createBuilding(world, mine.first, world.makeMapPoint(hqPos + Position(0, mine.second)),
+
+    DominantFixture()
+    {
+        const MapPoint frontPos = world.makeMapPoint(hqPos + Position(12, 0));
+        addMilitary(BuildingType::Barracks, world.makeMapPoint(frontPos + Position(16, 0)), curPlayer + 1, 1, 0);
+        addMilitary(BuildingType::Fortress, frontPos, curPlayer, 1, 4);
+        addMilitary(BuildingType::Guardhouse, rearPos, curPlayer, 1, 4);
+        connectEastwards(rearPos, 4);
+        // Stands on land only the guardhouse holds
+        BuildingFactory::createBuilding(world, BuildingType::Woodcutter, world.makeMapPoint(hqPos - Position(11, 0)),
                                         curPlayer, Nation::Romans);
+        for(const auto& mine : {std::make_pair(BuildingType::CoalMine, -6), std::make_pair(BuildingType::IronMine, 6)})
+            BuildingFactory::createBuilding(world, mine.first, world.makeMapPoint(hqPos + Position(0, mine.second)),
+                                            curPlayer, Nation::Romans);
+    }
+};
+} // namespace
+
+// With overwhelming strength another attacker is worth more than some land and workplaces
+BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpHinterlandWhenDominant, DominantFixture)
+{
+    BOOST_TEST(runUntil(30000, [&] { return world.getSpecObj<nobMilitary>(rearPos) == nullptr; }));
+}
+
+// Enemies could land with ships but not in the hinterland
+BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpHinterlandFarFromHarbors, DominantFixture)
+{
+    ggs.setSelection(AddonId::SEA_ATTACK, 1);
+    const MapPoint seaPos = world.makeMapPoint(hqPos - Position(30, 0));
+    const auto water = world.getDescription().terrain.find(
+      [](const TerrainDesc& desc) { return desc.kind == TerrainKind::Water && desc.is(ETerrain::Shippable); });
+    BOOST_TEST_REQUIRE(!!water);
+    for(const MapPoint& pt : world.getPointsInRadiusWithCenter(seaPos, 4))
+        world.getNodeWriteable(pt).t1 = world.getNodeWriteable(pt).t2 = water;
+    world.initAfterLoad();
+    BOOST_TEST_REQUIRE(MapLoader::initSeasAndHarbors(world, {world.makeMapPoint(seaPos - Position(5, 0))}));
+    BOOST_TEST_REQUIRE(world.getNumHarborPoints() == 1u);
+    ai = AIFactory::create(AI::Info(AI::Type::Advanced, AI::Level::Hard), curPlayer, world);
     BOOST_TEST(runUntil(30000, [&] { return world.getSpecObj<nobMilitary>(rearPos) == nullptr; }));
 }
 
@@ -2336,6 +2365,29 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIClearsForestTowardsCutOffLand, CutOffLandFixtu
     BOOST_TEST(runUntilConnected(45000));
 }
 
+// Without foresters there would soon be no more boards, not even for new foresters
+BOOST_FIXTURE_TEST_CASE(AdvancedAIKeepsForestersWhileClearing, CutOffLandFixture)
+{
+    plantForest(7, 20);
+    for(const int y : {-6, -3, 3, 6})
+    {
+        for(const auto& building :
+            {std::make_pair(BuildingType::Woodcutter, -4), std::make_pair(BuildingType::Forester, 0),
+             std::make_pair(BuildingType::Forester, 4)})
+        {
+            const MapPoint pos = world.makeMapPoint(hqPos + Position(building.second, y));
+            BOOST_TEST_REQUIRE(canUseBq(world.getBQ(pos, curPlayer), BuildingQuality::Hut));
+            BuildingFactory::createBuilding(world, building.first, pos, curPlayer, Nation::Romans);
+            world.recalcBQAroundPointBig(pos);
+            BOOST_TEST_REQUIRE(world.getSpecObj<noFlag>(world.getNeighbour(pos, Direction::SouthEast)));
+        }
+    }
+    const auto& foresters = world.getPlayer(curPlayer).getBuildingRegister().getBuildings(BuildingType::Forester);
+    BOOST_TEST_REQUIRE(foresters.size() == 8u);
+    BOOST_TEST(!runUntilConnected(20000));
+    BOOST_TEST(foresters.size() == 8u);
+}
+
 // The same applies if the own land isn't interrupted
 BOOST_FIXTURE_TEST_CASE(AdvancedAIClearsForestOnOwnLand, CutOffLandFixture)
 {
@@ -2348,23 +2400,6 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIClearsForestOnOwnLand, CutOffLandFixture)
         BOOST_TEST_REQUIRE(world.getNode(world.makeMapPoint(hqPos + Position(x, 0))).owner == curPlayer + 1);
     plantForest(6, 16);
     BOOST_TEST(runUntilConnected(45000));
-}
-
-BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpForesterWhereItClearsForest, CutOffLandFixture)
-{
-    const MapPoint pos = world.makeMapPoint(hqPos + Position(19, 4));
-    auto* bld = static_cast<nobMilitary*>(
-      BuildingFactory::createBuilding(world, BuildingType::Fortress, pos, curPlayer, Nation::Romans));
-    world.addFigure(pos, std::make_unique<nofPassiveSoldier>(pos, curPlayer, bld, bld, 0)).walkToGoal();
-    world.getPlayer(curPlayer).increaseInventoryJob(Job::Private, 1);
-    // It would replant the forest as fast as it gets cleared
-    const MapPoint foresterPos = world.makeMapPoint(hqPos + Position(11, 2));
-    BOOST_TEST_REQUIRE(
-      BuildingFactory::createBuilding(world, BuildingType::Forester, foresterPos, curPlayer, Nation::Romans));
-    plantForest(6, 16);
-    runUntilConnected(25000);
-    const auto* forester = world.getSpecObj<noBuilding>(foresterPos);
-    BOOST_TEST((!forester || forester->getBuildingType() != BuildingType::Forester));
 }
 
 // Soldiers in a warehouse without a connection to the others would never get to the front

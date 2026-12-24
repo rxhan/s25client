@@ -1712,7 +1712,7 @@ bool AdvancedAIPlayer::placeNear(BuildingType bt, const std::vector<MapPoint>& c
             continue;
         if(isNearPendingSite(pt) || isReservedForHarbor(bt, pt) || !placementAllowed(bt, pt)
            || (!BuildingProperties::isMilitary(bt) && isVacatedForMilitary(pt))
-           || (bt == BuildingType::Forester && (isNearClearing(pt) || isNearBlockingTree(pt))))
+           || (bt == BuildingType::Forester && isNearBlockingTree(pt)))
             continue; // typ-spezifischer Freiraum/Abstand (z.B. Bauernhof)
         if(minDistToWarehouse > 0)
         {
@@ -2786,17 +2786,8 @@ std::vector<unsigned> AdvancedAIPlayer::walkDistancesToCutOff() const
     return flags.empty() ? std::vector<unsigned>() : walkDistancesFrom(std::move(flags));
 }
 
-bool AdvancedAIPlayer::isNearClearing(MapPoint pt) const
-{
-    constexpr unsigned kMinDistance = 12; // Arbeitsradius von Förster und Holzfäller zusammen
-    return AIParams::get().noForestersAtClearing != 0
-           && std::any_of(clearings_.begin(), clearings_.end(),
-                          [&](MapPoint clearing) { return gwb.calcDistance(pt, clearing) <= kMinDistance; });
-}
-
 void AdvancedAIPlayer::clearForestAhead(bool foundMilitarySite)
 {
-    clearings_.clear();
     const int maxWoodcutters = AIParams::get().clearingWoodcutters;
     if(maxWoodcutters <= 0 || !openingPlaced_ || !isSuperior() || !aii.canBuildBuildingtype(BuildingType::Woodcutter))
     {
@@ -2842,16 +2833,10 @@ void AdvancedAIPlayer::clearForestAhead(bool foundMilitarySite)
     for(const noBuildingSite* site : aii.getBuildingSites())
         if(site->getBuildingType() == BuildingType::Woodcutter)
             woodcutters.push_back(site->getPos());
-    std::copy_if(woodcutters.begin(), woodcutters.end(), std::back_inserter(clearings_), [&](MapPoint pt) {
-        return distances[gwb.getIdx(pt)] <= closest + kFrontDepth && numTrees(pt) >= kMinTrees;
-    });
-    const auto numClearing = static_cast<int>(clearings_.size());
-    // Sonst wächst der Wald so schnell nach, wie er gerodet wird. Bis dahin zählt das Holz mehr
-    if(!isLongCutOff)
-        clearings_.clear();
-    for(const nobUsual* forester : aii.getBuildings(BuildingType::Forester))
-        if(isNearClearing(forester->getPos()))
-            aii.DestroyBuilding(forester->getPos());
+    const auto numClearing =
+      static_cast<int>(std::count_if(woodcutters.begin(), woodcutters.end(), [&](MapPoint pt) {
+          return distances[gwb.getIdx(pt)] <= closest + kFrontDepth && numTrees(pt) >= kMinTrees;
+      }));
     if(numClearing >= maxWoodcutters || !canAfford(BuildingType::Woodcutter))
         return;
 
@@ -3069,11 +3054,17 @@ void AdvancedAIPlayer::concentrateSoldiers()
     const std::optional<unsigned> strength = strengthPercent();
     const bool isDominant = P.dominantHinterland > 0 && P.dominantStrengthPct > 0 && strength
                             && static_cast<int>(*strength) >= P.dominantStrengthPct;
-    const int maxHinterlandLoss = enemyCanLand ? 0 : (isDominant ? P.dominantHinterland : P.freeHinterland);
+    // Kämpft die Armee jenseits des Meers, stehen daheim die meisten Soldaten untätig. Die Küste bleibt bewacht:
+    // Gebäude in Reichweite eines Hafens zählen nicht zum Hinterland.
+    const bool isOverseas = hasEnemyOnlyBySea();
+    const bool freesHomeland = isDominant && P.dominantHomeland != 0;
+    const int maxHinterlandLoss =
+      isDominant && (!enemyCanLand || freesHomeland) ? P.dominantHinterland : (enemyCanLand ? 0 : P.freeHinterland);
     const bool isCalm = currentGF_ - lastAttackGF_ >= kMaxCalmGF;
     const bool freeHinterland = maxHinterlandLoss > 0;
     if(AIParams::get().concentrateSoldiers == 0 || currentGF_ < nextConcentrationGF_ || (!isCalm && !freeHinterland)
-       || hasEnemyOnlyBySea() || !isSuperior() || hasIdleArmy())
+       || (isOverseas && !(freesHomeland && hasBridgeheadHarbor())) || !isSuperior() || hasIdleArmy()
+       || (isOverseas && idleSoldiers() >= P.idleSoldiers))
         return;
     nextConcentrationGF_ = currentGF_ + kWaitGF;
     const nobMilitary* cheapest = nullptr;
@@ -3081,7 +3072,7 @@ void AdvancedAIPlayer::concentrateSoldiers()
     for(const nobMilitary* mb : aii.getMilitaryBuildings())
     {
         const bool isHinterland = mb->getFrontierDistance() == FrontierDistance::Far;
-        if(mb->isNewBuilt() || !(isHinterland ? freeHinterland : isCalm) || mb->getNumTroops() != 1
+        if(mb->isNewBuilt() || !(isHinterland ? freeHinterland : isCalm && !isOverseas) || mb->getNumTroops() != 1
            || mb->getPos() == upgradeBldPos_ || mb->getPos() == promotionHubPos_ || mb->isUnderAttack()
            || !mb->isDemolitionAllowed() || !isFlagConnected(mb->getFlag()->getPos()))
             continue;
