@@ -8,7 +8,7 @@
 #include "helpers/EnumArray.h"
 #include "gameTypes/BuildingType.h"
 #include "gameTypes/GoodTypes.h"
-#include <boost/optional.hpp>
+#include <optional>
 #include <vector>
 
 namespace advai {
@@ -23,7 +23,7 @@ unsigned rateWorkplace(BuildingType type, const GoodImportance& importance);
 struct EconomyAttack
 {
     /// Verbleibende Spielzeit nach dem Kampf. Leer: ohne Zeitlimit
-    boost::optional<unsigned> minutesLeft;
+    std::optional<unsigned> minutesLeft;
 
     // --- Was der Gegner verliert ---
     unsigned warehouses = 0;    ///< Lager, die mit ihrem Bestand verschwinden, auch Hauptquartier und Hafen
@@ -42,7 +42,7 @@ struct EconomyAttack
     unsigned counterStrength = 0; ///< Sichtbare Gegner in Reichweite der Gebäude, aus denen die Angreifer kommen
     unsigned homeStrength = 0;    ///< Eigene Soldaten, die dort zurückbleiben
     /// Eigene Militärstärke in Prozent des stärksten erreichbaren Gegners. Leer: unbekannt.
-    boost::optional<unsigned> strengthPercent;
+    std::optional<unsigned> strengthPercent;
 };
 
 /// Nutzen abzüglich Kosten und Risiko in Punkten. Nur bei einem Wert über 0 lohnt sich der Angriff.

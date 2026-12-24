@@ -67,7 +67,7 @@ BOOST_AUTO_TEST_CASE(MapChangesTactic)
 BOOST_AUTO_TEST_CASE(SafeBuildupOnlyWithoutPossibleAttacks)
 {
     Situation island = defaultSituation();
-    island.enemyDistance = boost::none;
+    island.enemyDistance = std::nullopt;
     BOOST_TEST((choose(island) == Tactic::SafeBuildup));
     // Ships can carry the soldiers to the enemy
     island.enemyBySea = true;
@@ -120,7 +120,7 @@ BOOST_AUTO_TEST_CASE(ReactsAtOnceIfEnemyBecomesReachableOrUnreachable)
     TacticSelector selector;
     selector.update(s);
     s.minutes = 1;
-    s.enemyDistance = boost::none; // E.g. non-aggression pact
+    s.enemyDistance = std::nullopt; // E.g. non-aggression pact
     BOOST_TEST(selector.update(s));
     BOOST_TEST((*selector.current() == Tactic::SafeBuildup));
     s.minutes = 2;

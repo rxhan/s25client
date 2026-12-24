@@ -1,4 +1,4 @@
-// Copyright (C) 2005 - 2024 Settlers Freaks (sf-team at siedler25.org)
+// Copyright (C) 2005 - 2026 Settlers Freaks (sf-team at siedler25.org)
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
 
@@ -7,63 +7,138 @@
 #include "QuickStartGame.h"
 #include "RTTR_Version.h"
 #include "RttrConfig.h"
+#include "addons/Addon.h"
+#include "addons/AddonBool.h"
 #include "addons/AddonEconomyModeGameLength.h"
+#include "addons/AddonList.h"
 #include "addons/const_addons.h"
 #include "ai/random.h"
 #include "files.h"
 #include "helpers/containerUtils.h"
 #include "random/Random.h"
+#include "gameTypes/TeamTypes.h"
+#include "s25util/Log.h"
+#include "s25util/StringConversion.h"
 #include "s25util/System.h"
 
 #include <boost/filesystem.hpp>
 #include <boost/nowide/args.hpp>
 #include <boost/nowide/filesystem.hpp>
 #include <boost/nowide/iostream.hpp>
-#include <boost/optional.hpp>
 #include <boost/program_options.hpp>
+#include <boost/property_tree/ini_parser.hpp>
+#include <iomanip>
+#include <sstream>
+#if BOOST_VERSION >= 109000
+#    include <optional>
+using std::optional;
+#else
+#    include <boost/optional.hpp>
+using boost::optional;
+#endif
 
 namespace bnw = boost::nowide;
 namespace bfs = boost::filesystem;
 namespace po = boost::program_options;
+
+static void loadAddonsFromIni(GlobalGameSettings& ggs, const bfs::path& iniPath)
+{
+    if(!bfs::exists(iniPath))
+        throw std::runtime_error("Settings file not found: " + iniPath.string());
+
+    boost::property_tree::ptree tree;
+    boost::property_tree::read_ini(iniPath.string(), tree);
+
+    if(tree.empty()) // empty file -> nothing to configure, that's fine
+        return;
+
+    // Anything else is intentional configuration, so surface mistakes as hard errors instead of
+    // silently ignoring them (a mistyped section or key/value would otherwise go unnoticed).
+    const auto addons = tree.get_child_optional("addons");
+    if(!addons)
+        throw std::runtime_error("No [addons] section in " + iniPath.string());
+
+    unsigned loaded = 0;
+    for(const auto& entry : *addons)
+    {
+        AddonId id{};
+        unsigned value = 0;
+        try
+        {
+            id = static_cast<AddonId>(s25util::fromStringClassic<unsigned>(entry.first));
+            value = entry.second.get_value<unsigned>();
+        } catch(const std::exception&)
+        {
+            throw std::runtime_error("Invalid addon entry '" + entry.first + "' in " + iniPath.string());
+        }
+        if(!ggs.getAddon(id)) // unknown/unsupported addon id
+            throw std::runtime_error("Unknown addon id '" + entry.first + "' in " + iniPath.string());
+        ggs.setSelection(id, value);
+        ++loaded;
+    }
+    bnw::cout << "Loaded " << loaded << " addon settings from " << iniPath << '\n';
+}
 
 int main(int argc, char** argv)
 {
     bnw::nowide_filesystem();
     bnw::args _(argc, argv);
 
-    boost::optional<std::string> replay_path;
-    boost::optional<std::string> savegame_path;
-    boost::optional<std::string> result_path;
-    unsigned random_init = static_cast<unsigned>(std::chrono::high_resolution_clock::now().time_since_epoch().count());
-    unsigned random_ai_init = random_init;
-
     po::options_description desc("Allowed options");
+    struct
+    {
+        std::string map;
+        std::vector<std::string> ais;
+        optional<std::string> teams;
+        std::string objective, wares;
+        optional<std::string> startWares;
+        optional<std::string> replayPath;
+        optional<std::string> savegamePath;
+        optional<std::string> resultPath;
+        optional<std::string> lua_path;
+        optional<std::string> settingsPath;
+        unsigned random_init =
+          static_cast<unsigned>(std::chrono::high_resolution_clock::now().time_since_epoch().count());
+        unsigned randomAiInit = random_init;
+        unsigned maxGF = std::numeric_limits<unsigned>::max();
+    } opts;
     // clang-format off
     desc.add_options()
         ("help,h", "Show help")
-        ("map,m", po::value<std::string>()->required(),"Map to load")
-        ("ai", po::value<std::vector<std::string>>()->required(),"AI player(s) to add")
-        ("objective", po::value<std::string>()->default_value("domination"),"domination(default)|conquer|economy")
-        ("economy_minutes", po::value<unsigned>()->default_value(120),"Length of a game in economy mode, see the addon")
-        ("start_wares", po::value<std::string>()->default_value("normal"),"vlow|low|normal(default)|alot")
+        ("map,m", po::value(&opts.map)->required(),"Map to load")
+        ("ai", po::value(&opts.ais)->required(),"AI player(s) to add (aijh | advai | dummy)")
+        ("teams", po::value(&opts.teams),"Team assignment, e.g. \"0,1;2,3\" for a 2v2 (groups separated by ';', player indices by ','). Allied players get start pacts.")
         ("team", po::value<std::vector<unsigned>>()->default_value({}, ""),"Team of each AI in the same order: 1-4 or 0 for none (optional)")
+        ("objective", po::value(&opts.objective)->default_value("domination"),"domination(default) | conquer | economy")
+        ("economy_minutes", po::value<unsigned>()->default_value(120),"Length of a game in economy mode, see the addon")
+        ("wares", po::value(&opts.wares)->default_value("normal"),"Starting wares: vlow | low | normal (default) | alot")
+        ("start_wares", po::value(&opts.startWares),"Same as wares")
+        ("settings", po::value(&opts.settingsPath),"INI file with an [addons] section to configure addon settings (optional)")
         ("trade", "Allow trading with allies (addon, disabled by default)")
-        ("chat", "Print the chat messages of the AIs")
         ("sea_attack", "Allow sea attacks including attacks on harbors (addon, disabled by default)")
-        ("result", po::value(&result_path),"Filename to write the outcome and statistics to as JSON (optional)")
+        ("replay", po::value(&opts.replayPath),"Filename to write replay to (optional)")
+        ("save", po::value(&opts.savegamePath),"Filename to write savegame to (optional)")
+        ("result", po::value(&opts.resultPath),"Filename to write the outcome and statistics to as JSON (optional)")
+        ("lua", po::value(&opts.lua_path),"Lua script to execute during the game (optional)")
+        ("random_init", po::value(&opts.random_init),"Seed value for the random number generator (optional)")
+        ("random_ai_init", po::value(&opts.randomAiInit),"Seed value for the AI random number generator (optional)")
+        ("maxGF", po::value(&opts.maxGF),"Maximum number of game frames to run (optional)")
+        ("chat", "Print the chat messages of the AIs")
         ("quiet,q", "Do not print the state of the game while running")
-        ("replay", po::value(&replay_path),"Filename to write replay to (optional)")
-        ("save", po::value(&savegame_path),"Filename to write savegame to (optional)")
-        ("random_init", po::value(&random_init),"Seed value for the random number generator (optional)")
-        ("random_ai_init", po::value(&random_ai_init),"Seed value for the AI random number generator (optional)")
-        ("maxGF", po::value<unsigned>()->default_value(std::numeric_limits<unsigned>::max()),"Maximum number of game frames to run (optional)")
         ("version", "Show version information and exit")
         ;
     // clang-format on
 
+    const auto printHelp = [&](std::ostream& os) {
+        os << desc
+           << "\nNote: path arguments support the <RTTR_USERDATA> placeholder "
+              "(game data folder: SAVES, REPLAYS, MAPS, PRESETS)."
+           << std::endl;
+    };
+
     if(argc == 1)
     {
-        bnw::cerr << desc << std::endl;
+        printHelp(bnw::cerr);
         return 1;
     }
 
@@ -74,13 +149,13 @@ int main(int argc, char** argv)
 
         if(options.count("help"))
         {
-            bnw::cout << desc << std::endl;
+            printHelp(bnw::cout);
             return 0;
         }
         if(options.count("version"))
         {
-            bnw::cout << rttr::version::GetTitle() << " v" << rttr::version::GetVersion() << "-"
-                      << rttr::version::GetRevision() << std::endl
+            bnw::cout << rttr::version::getTitle() << " v" << rttr::version::getVersion() << "-"
+                      << rttr::version::getRevision() << std::endl
                       << "Compiled with " << System::getCompilerName() << " for " << System::getOSName() << std::endl;
             return 0;
         }
@@ -89,7 +164,7 @@ int main(int argc, char** argv)
     } catch(const std::exception& e)
     {
         bnw::cerr << "Error: " << e.what() << std::endl;
-        bnw::cerr << desc << std::endl;
+        printHelp(bnw::cerr);
         return 1;
     }
 
@@ -99,28 +174,32 @@ int main(int argc, char** argv)
         for(int i = 0; i < argc; ++i)
             bnw::cout << argv[i] << " ";
         bnw::cout << std::endl;
-        bnw::cout << "random_init: " << random_init << std::endl;
-        bnw::cout << "random_ai_init: " << random_ai_init << std::endl;
+        bnw::cout << "random_init: " << opts.random_init << std::endl;
+        bnw::cout << "random_ai_init: " << opts.randomAiInit << std::endl;
         bnw::cout << std::endl;
 
-        RTTRCONFIG.Init();
-        RANDOM.Init(random_init);
-        AI::getRandomGenerator().seed(random_ai_init);
+        RTTRCONFIG.init();
+        // Lua errors and the AI log to file; without this that is ./logs, and a missing folder there turned
+        // every Lua error into "Could not open logs/... for writing"
+        const bfs::path logDir = RTTRCONFIG.expandPath(s25::folders::logs);
+        bfs::create_directories(logDir);
+        LOG.setLogFilepath(logDir);
+        RANDOM.init(opts.random_init);
+        AI::getRandomGenerator().seed(opts.randomAiInit);
 
-        const bfs::path mapPath = RTTRCONFIG.ExpandPath(options["map"].as<std::string>());
-        const std::vector<AI::Info> ais = ParseAIOptions(options["ai"].as<std::vector<std::string>>());
+        const bfs::path mapPath = RTTRCONFIG.expandPath(opts.map);
+        const std::vector<AI::Info> ais = parseAIOptions(opts.ais);
 
         GlobalGameSettings ggs;
-        const auto objective = options["objective"].as<std::string>();
-        if(objective == "domination")
+        if(opts.objective == "domination")
             ggs.objective = GameObjective::TotalDomination;
-        else if(objective == "conquer")
+        else if(opts.objective == "conquer")
             ggs.objective = GameObjective::Conquer3_4;
-        else if(objective == "economy")
+        else if(opts.objective == "economy")
         {
             ggs.objective = GameObjective::EconomyMode;
             const std::chrono::minutes length(options["economy_minutes"].as<unsigned>());
-            const int selection = helpers::indexOf(AddonEconomyModeGameLengthList, length);
+            const auto selection = helpers::indexOf(AddonEconomyModeGameLengthList, length);
             if(selection <= 0)
             {
                 bnw::cerr << "unsupported length for the economy mode: " << length.count() << std::endl;
@@ -129,23 +208,49 @@ int main(int argc, char** argv)
             ggs.setSelection(AddonId::ECONOMY_MODE_GAME_LENGTH, static_cast<unsigned>(selection));
         } else
         {
-            bnw::cerr << "unknown objective: " << objective << std::endl;
+            bnw::cerr << "unknown objective: " << opts.objective << std::endl;
             return 1;
         }
 
-        const auto startWares = options["start_wares"].as<std::string>();
-        if(startWares == "vlow")
+        if(opts.startWares)
+            opts.wares = *opts.startWares;
+        if(opts.wares == "vlow")
             ggs.startWares = StartWares::VLow;
-        else if(startWares == "low")
+        else if(opts.wares == "low")
             ggs.startWares = StartWares::Low;
-        else if(startWares == "normal")
+        else if(opts.wares == "normal")
             ggs.startWares = StartWares::Normal;
-        else if(startWares == "alot")
+        else if(opts.wares == "alot")
             ggs.startWares = StartWares::ALot;
         else
         {
-            bnw::cerr << "unknown start wares: " << startWares << std::endl;
+            bnw::cerr << "Unknown wares value: " << opts.wares << std::endl;
             return 1;
+        }
+
+        if(opts.settingsPath)
+        {
+            loadAddonsFromIni(ggs, RTTRCONFIG.expandPath(*opts.settingsPath));
+
+            bnw::cout << "settings: " << RTTRCONFIG.expandPath(*opts.settingsPath) << std::endl;
+            bnw::cout << "addon selections (non-default only):" << std::endl;
+            for(unsigned i = 0; i < ggs.getNumAddons(); ++i)
+            {
+                unsigned status = 0;
+                const Addon* addon = ggs.getAddon(i, status);
+                if(addon && status != addon->getDefaultStatus())
+                {
+                    bnw::cout << "  [0x" << std::hex << std::setw(8) << std::setfill('0')
+                              << static_cast<unsigned>(addon->getId()) << std::dec << "] " << addon->getName() << " = ";
+                    if(const auto* listAddon = dynamic_cast<const AddonList*>(addon))
+                        bnw::cout << listAddon->getOptionName(status);
+                    else if(dynamic_cast<const AddonBool*>(addon))
+                        bnw::cout << (status ? "True" : "False");
+                    else
+                        bnw::cout << status;
+                    bnw::cout << std::endl;
+                }
+            }
         }
 
         if(options.count("sea_attack"))
@@ -154,7 +259,31 @@ int main(int argc, char** argv)
         if(options.count("trade"))
             ggs.setSelection(AddonId::TRADE, 1);
 
+        // Team assignment, e.g. "0,1;2,3". Player index -> Team (Team1, Team2, ...).
         std::vector<Team> teams;
+        if(opts.teams)
+        {
+            std::stringstream groups(*opts.teams);
+            std::string group;
+            unsigned teamIdx = 0;
+            while(std::getline(groups, group, ';'))
+            {
+                const Team team = static_cast<Team>(static_cast<uint8_t>(Team::Team1) + teamIdx);
+                std::stringstream members(group);
+                std::string idx;
+                while(std::getline(members, idx, ','))
+                {
+                    if(idx.empty())
+                        continue;
+                    const auto p = static_cast<unsigned>(std::stoul(idx));
+                    if(p >= teams.size())
+                        teams.resize(p + 1, Team::None);
+                    teams[p] = team;
+                }
+                ++teamIdx;
+            }
+        }
+
         for(const unsigned team : options["team"].as<std::vector<unsigned>>())
         {
             if(team > NUM_TEAMS)
@@ -167,18 +296,19 @@ int main(int argc, char** argv)
         // Otherwise allied players can't win together
         ggs.lockedTeams = !teams.empty();
 
-        HeadlessGame game(ggs, mapPath, ais, teams);
-        game.SetPrintChat(options.count("chat") > 0);
-        game.SetQuiet(options.count("quiet") > 0);
-        if(replay_path)
-            game.RecordReplay(*replay_path, random_init);
+        HeadlessGame game(ggs, mapPath, ais, opts.lua_path ? RTTRCONFIG.expandPath(*opts.lua_path) : bfs::path{},
+                          teams);
+        game.setPrintChat(options.count("chat") > 0);
+        game.setQuiet(options.count("quiet") > 0);
+        if(opts.replayPath)
+            game.recordReplay(RTTRCONFIG.expandPath(*opts.replayPath), opts.random_init);
 
-        game.Run(options["maxGF"].as<unsigned>());
-        game.Close();
-        if(result_path)
-            game.WriteResult(*result_path);
-        if(savegame_path)
-            game.SaveGame(*savegame_path);
+        game.run(opts.maxGF);
+        game.close();
+        if(opts.resultPath)
+            game.writeResult(*opts.resultPath);
+        if(opts.savegamePath)
+            game.saveGame(RTTRCONFIG.expandPath(*opts.savegamePath));
     } catch(const std::exception& e)
     {
         bnw::cerr << e.what() << std::endl;

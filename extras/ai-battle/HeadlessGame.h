@@ -1,10 +1,12 @@
-// Copyright (C) 2005 - 2024 Settlers Freaks (sf-team at siedler25.org)
+// Copyright (C) 2005 - 2026 Settlers Freaks (sf-team at siedler25.org)
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #pragma once
 
 #include "Game.h"
+#include "HeadlessConsole.h"
+#include "ILocalGameState.h"
 #include "Replay.h"
 #include "ai/AIPlayer.h"
 #include "gameTypes/AIInfo.h"
@@ -25,22 +27,23 @@ class EventManager;
 class HeadlessGame
 {
 public:
-    /// teams holds the team of each AI, missing entries mean no team
+    /// teams: optional per-player team assignment (index -> Team). Players sharing a team get start
+    /// pacts (ally + non-aggression), so only opposing teams fight. Defaults to no teams.
     HeadlessGame(const GlobalGameSettings& ggs, const boost::filesystem::path& map, const std::vector<AI::Info>& ais,
-                 const std::vector<Team>& teams = {});
+                 const boost::filesystem::path& luaPath = {}, const std::vector<Team>& teams = {});
     ~HeadlessGame();
 
-    void Run(unsigned maxGF = std::numeric_limits<unsigned>::max());
+    void run(unsigned maxGF = std::numeric_limits<unsigned>::max());
     /// Do not print the state table while running
-    void SetQuiet(bool quiet) { quiet_ = quiet; }
+    void setQuiet(bool quiet) { quiet_ = quiet; }
     /// Print all chat messages of the AIs
-    void SetPrintChat(bool printChat) { printChat_ = printChat; }
-    void Close();
+    void setPrintChat(bool printChat) { printChat_ = printChat; }
+    void close();
 
-    void RecordReplay(const boost::filesystem::path& path, unsigned random_init);
-    void SaveGame(const boost::filesystem::path& path) const;
+    void recordReplay(const boost::filesystem::path& path, unsigned random_init);
+    void saveGame(const boost::filesystem::path& path) const;
     /// Write the outcome and the recorded statistics of all players as JSON
-    void WriteResult(const boost::filesystem::path& path) const;
+    void writeResult(const boost::filesystem::path& path) const;
 
 private:
     /// Values of all players at a given time
@@ -51,11 +54,12 @@ private:
     };
 
     /// Deliver the chat messages of the given player to all recipients like the real game does
-    void DeliverChat(unsigned playerId);
-    void PrintState();
-    void CountProducedGoods();
-    void TakeSnapshot();
+    void deliverChat(unsigned playerId);
+    void printState();
+    void countProducedGoods();
+    void takeSnapshot();
 
+    NullLocalGameState localState_;
     boost::filesystem::path map_;
     Game game_;
     GameWorld& world_;
@@ -64,6 +68,7 @@ private:
 
     Replay replay_;
     boost::filesystem::path replayPath_;
+    boost::filesystem::path luaPath_;
 
     bool quiet_ = false;
     bool printChat_ = false;
@@ -73,4 +78,5 @@ private:
 
     unsigned lastReportGf_ = 0;
     std::chrono::steady_clock::time_point gameStartTime_;
+    StatsTablePrinter statsPrinter_;
 };

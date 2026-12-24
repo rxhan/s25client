@@ -31,9 +31,9 @@
 #include "gameTypes/MapCoordinates.h"
 #include "gameTypes/SettingsTypes.h"
 #include "gameTypes/ShipDirection.h"
-#include <boost/optional.hpp>
 #include <limits>
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
 #include <unordered_map>
@@ -57,11 +57,11 @@ public:
     AdvancedAIPlayer(unsigned char playerId, const GameWorldBase& gwb, AI::Level level);
 
     /// Herzschlag – wird von der Engine für jeden Game-Frame aufgerufen.
-    void RunGF(unsigned gf, bool gfisnwf) override;
-    void OnChatMessage(unsigned sendPlayerId, ChatDestination destination, const std::string& msg) override;
+    void runGF(unsigned gf, bool gfisnwf) override;
+    void onChatMessage(unsigned sendPlayerId, ChatDestination destination, const std::string& msg) override;
 
     /// Aktuelle Grundtaktik. Leer, solange keine gewählt oder die Taktikwahl abgeschaltet ist.
-    const boost::optional<Tactic>& getTactic() const { return tacticSelector_.current(); }
+    const std::optional<Tactic>& getTactic() const { return tacticSelector_.current(); }
 
 private:
     // ---- Schicht-Einstiegspunkte (amortisiert getaktet) ----
@@ -120,7 +120,7 @@ private:
     /// Kohle, die sofort jemand verbrauchen kann
     int usableCoal() const;
 
-    // ---- Kommentare im allgemeinen Chat (s. ChatComments.h) ----
+    // ---- Kommentare im allgemeinen chat (s. ChatComments.h) ----
     void initChatComments();
     void runChatComments();
     void sendChatComment();
@@ -208,6 +208,8 @@ private:
     /// neue Kreuzungsfahne (auf einer bestehenden Straße) gesetzt werden muss.
     bool planConnection(MapPoint bldFlag, std::vector<Direction>& outRoute, MapPoint* outTarget = nullptr,
                         bool* outJunction = nullptr, unsigned radius = kConnectRadius) const;
+    /// Baut die Straße, sofern sie lang genug ist
+    bool buildRoad(MapPoint startFlag, const std::vector<Direction>& route);
     /// Setzt Zwischenfahnen entlang einer frisch gebauten Straße (Abstand ~2).
     void setFlagsAlongRoad(MapPoint startFlag, const std::vector<Direction>& route);
     int scorePlacement(BuildingType bt, MapPoint pt, MapPoint center) const;
@@ -223,7 +225,7 @@ private:
     /// Typ-spezifische Platz-Eignung (Abstand/Freiraum), v.a. für Bauernhöfe
     /// (brauchen offene Felder) und Förster (nicht an Höfe).
     bool placementAllowed(BuildingType bt, MapPoint pt) const;
-    int countForesterPlantSpots(MapPoint foresterPos, MapPoint blockedBuildingPos = MapPoint::Invalid()) const;
+    int countForesterPlantSpots(MapPoint foresterPos, MapPoint blockedBuildingPos = MapPoint::invalid()) const;
     bool preservesForesterPlantReserve(MapPoint pt) const;
 
     // ---- Aufgeschobene Anbindung (korrekte Reihenfolge!) ----
@@ -284,15 +286,15 @@ private:
     /// Many buildings with few soldiers each are weak and leave nobody for promotions
     bool spreadsSoldiersTooThin() const;
     /// Own military strength compared to the strongest enemy
-    boost::optional<unsigned> strengthPercent() const;
+    std::optional<unsigned> strengthPercent() const;
     bool isSuperior() const;
     /// Gives up redundant buildings at the front when nobody is left to attack
     void concentrateSoldiers();
     unsigned nextConcentrationGF_ = 0;
-    unsigned cutOffSinceGF_ = 0;      // seit dann sind Gebäude vorn ohne Landverbindung
+    unsigned cutOffSinceGF_ = 0;          // seit dann sind Gebäude vorn ohne Landverbindung
     std::vector<MapPoint> blockingTrees_; // versperren Plätze für Militärgebäude
     unsigned nextSiteClearingGF_ = 0;
-    MapPoint vacatedSite_ = MapPoint::Invalid();
+    MapPoint vacatedSite_ = MapPoint::invalid();
     unsigned nextGiveUpGF_ = 0;
     std::vector<MapPoint> clearings_; // Holzfäller, die Wald auf dem Weg nach vorn roden
     /// Soldiers waiting in warehouses who could fight
@@ -314,7 +316,7 @@ private:
     /// Land, das ohne dieses Gebäude verloren ginge. Leer: Es stehen eigene Gebäude darauf
     /// oder andere hängen an einem Weg, der dort entlangführt.
     /// Mit buildingCost > 0 zählen eigene Betriebe auf dem Land stattdessen je so viele Felder.
-    boost::optional<int> landLostWithout(const nobMilitary& building, int buildingCost = 0) const;
+    std::optional<int> landLostWithout(const nobMilitary& building, int buildingCost = 0) const;
     /// Gibt es weder ein Bergwerk noch einen Bauplatz für eines?
     bool lacksOre(BuildingType mine, AIResource ore) const;
     /// Freie Felder mit Kohle oder Eisen, falls davon im eigenen Land gar nichts zu holen ist
@@ -391,15 +393,15 @@ private:
     {
         unsigned sender;
         TeamMessage msg;
-        boost::optional<unsigned> enemy; ///< im Text genannter Gegner
-        bool isForMe; ///< Der Text nennt den eigenen Namen
+        std::optional<unsigned> enemy; ///< im Text genannter Gegner
+        bool isForMe;                  ///< Der Text nennt den eigenen Namen
         unsigned dueGF;
     };
     /// Beantwortet Nachrichten der Verbündeten, bittet um Waren und Hilfe
     void runTeam();
     void onTeamChat(unsigned sender, const std::string& text);
     void handleTeamMessage(const TeamInboxEntry& entry);
-    boost::optional<unsigned> findEnemyInText(const std::string& text) const;
+    std::optional<unsigned> findEnemyInText(const std::string& text) const;
     bool isTeammate(unsigned other) const;
     bool hasTeammate() const;
     bool canTrade() const;
@@ -434,10 +436,10 @@ private:
     bool tradeNeedsDonkeys_ = false; ///< Eine Lieferung ist an fehlenden Eseln gescheitert
     unsigned lastHelpGF_ = 0;
     unsigned lastProposalGF_ = 0;
-    MapPoint proposedTarget_ = MapPoint::Invalid();
+    MapPoint proposedTarget_ = MapPoint::invalid();
     unsigned lastAnnouncementGF_ = 0;
-    boost::optional<unsigned> announcedEnemy_;
-    boost::optional<unsigned> focusEnemy_; ///< Gegner, den das Team gemeinsam angreift
+    std::optional<unsigned> announcedEnemy_;
+    std::optional<unsigned> focusEnemy_; ///< Gegner, den das Team gemeinsam angreift
     unsigned focusUntilGF_ = 0;
 
     // ---- See (AdvancedAIPlayerSea.cpp) ----
@@ -601,11 +603,11 @@ private:
     bool expandsForGoals_ = false;         ///< Zusätzliche Betriebe und Werkzeuge für gesuchte Waren
     std::vector<MapPoint> pausedForGoals_; ///< Betriebe, die deshalb stillstehen
     bool transportSet_ = false;
-    boost::optional<Distributions> distribution_; // zuletzt eingestellte Verteilung
-    std::vector<unsigned> walkDistances_; ///< je Feld, UINT_MAX = zu Fuß nicht erreichbar
-    std::vector<unsigned> landRegions_;   ///< je Feld Nummer des Landes, 0 = nicht begehbar
-    std::vector<HarborId> usefulHarbors_; ///< Hafenplätze, von denen Schiffe einen anderen erreichen
-    unsigned numLandTargets_ = 0;         ///< Angreifbare Gebäude in Reichweite beim letzten Angriffsversuch zu Fuß
+    std::optional<Distributions> distribution_; // zuletzt eingestellte Verteilung
+    std::vector<unsigned> walkDistances_;       ///< je Feld, UINT_MAX = zu Fuß nicht erreichbar
+    std::vector<unsigned> landRegions_;         ///< je Feld Nummer des Landes, 0 = nicht begehbar
+    std::vector<HarborId> usefulHarbors_;       ///< Hafenplätze, von denen Schiffe einen anderen erreichen
+    unsigned numLandTargets_ = 0; ///< Angreifbare Gebäude in Reichweite beim letzten Angriffsversuch zu Fuß
     unsigned lastLandTargetGF_ = 0;
     mutable std::vector<char> roadLand_; ///< je Feld, 1 = eine Straße kann von hier zu einem Lager führen
     mutable unsigned roadLandGF_ = 0;    ///< Stand von roadLand_
@@ -617,7 +619,7 @@ private:
     };
     std::vector<SeaTarget> seaTargets_;    ///< Zuletzt über See angegriffene Gebäude
     std::vector<MapPoint> startPositions_; ///< je Spieler, auch nach Verlust des HQ
-    std::vector<MapPoint> enemyPositions_; ///< je Spieler: Start oder, wenn der verloren ist, übriges Land
+    std::vector<MapPoint> enemyPositions_; ///< je Spieler: start oder, wenn der verloren ist, übriges Land
     unsigned nextEnemyPositionsGF_ = 0;
     std::vector<MapPoint> cutOffGarrisons_;
     unsigned explorationStartGF_ = 0;
@@ -631,9 +633,9 @@ private:
     int foresterSpots_ = 0;   ///< baubare Hütten-Plätze mit Pflanzfläche (Förster-Kapazität)
     int woodUnits_ = 1;       ///< unterstützte Holzketten-Einheiten (1 Säge + 2 Holzfäller + 1 Förster)
     /// Aktuelles Beförderungs-Gebäude (Gold-Upgrade). Invalid = keines.
-    MapPoint upgradeBldPos_ = MapPoint::Invalid();
+    MapPoint upgradeBldPos_ = MapPoint::invalid();
     /// Kaserne, s. managePromotionHub
-    MapPoint promotionHubPos_ = MapPoint::Invalid();
+    MapPoint promotionHubPos_ = MapPoint::invalid();
     /// Orte erschöpfter Fischgründe (Fische regenerieren sich nicht!). Hier bzw. in
     /// Arbeitsradius-Nähe wird KEINE neue Fischerhütte mehr gebaut.
     std::vector<MapPoint> depletedFishSpots_;

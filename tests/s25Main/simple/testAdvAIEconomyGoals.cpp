@@ -25,7 +25,7 @@ unsigned countPaused(const EconomyGoals& goals)
 
 BOOST_AUTO_TEST_CASE(PlansWorkplacesForCollectedGoods)
 {
-    for(const boost::optional<unsigned> minutesLeft : {boost::optional<unsigned>(), boost::optional<unsigned>(60)})
+    for(const std::optional<unsigned> minutesLeft : {std::optional<unsigned>(), std::optional<unsigned>(60)})
     {
         const EconomyGoals goals =
           planEconomyGoals({GoodType::Water, GoodType::Boat}, minutesLeft, stopMinutes, soldierStopMinutes);

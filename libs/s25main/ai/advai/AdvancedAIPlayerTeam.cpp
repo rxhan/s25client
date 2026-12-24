@@ -51,13 +51,13 @@ namespace {
 
 bool AdvancedAIPlayer::isTeammate(const unsigned other) const
 {
-    return other != playerId && other < gwb.GetNumPlayers() && gwb.GetPlayer(other).isUsed()
-           && !gwb.GetPlayer(other).IsDefeated() && player.IsAlly(other);
+    return other != playerId && other < gwb.getNumPlayers() && gwb.getPlayer(other).isUsed()
+           && !gwb.getPlayer(other).isDefeated() && player.isAlly(other);
 }
 
 bool AdvancedAIPlayer::hasTeammate() const
 {
-    for(unsigned i = 0; i < gwb.GetNumPlayers(); ++i)
+    for(unsigned i = 0; i < gwb.getNumPlayers(); ++i)
         if(isTeammate(i))
             return true;
     return false;
@@ -75,20 +75,20 @@ bool AdvancedAIPlayer::plansAttacksWithTeam() const
 
 void AdvancedAIPlayer::sendTeamMessage(const TeamMessage& msg)
 {
-    aii.Chat(formatTeamMessage(msg, isGermanGame()), ChatDestination::Allies);
+    aii.chat(formatTeamMessage(msg, isGermanGame()), ChatDestination::Allies);
 }
 
 void AdvancedAIPlayer::answerHuman(const unsigned other, const std::string& german, const std::string& english)
 {
-    if(gwb.GetPlayer(other).isHuman())
-        aii.Chat(isGermanGame() ? german : english, ChatDestination::Allies);
+    if(gwb.getPlayer(other).isHuman())
+        aii.chat(isGermanGame() ? german : english, ChatDestination::Allies);
 }
 
 void AdvancedAIPlayer::onTeamChat(const unsigned sender, const std::string& text)
 {
     if(!isTeammate(sender) || text.size() > kMaxChatLength || teamInbox_.size() >= kMaxPendingMessages)
         return;
-    const boost::optional<TeamMessage> msg = parseTeamMessage(text);
+    const std::optional<TeamMessage> msg = parseTeamMessage(text);
     if(!msg)
         return;
     // Nacheinander antworten, damit nicht alle dieselbe Ware schicken
@@ -97,16 +97,16 @@ void AdvancedAIPlayer::onTeamChat(const unsigned sender, const std::string& text
     teamInbox_.push_back({sender, *msg, findEnemyInText(text), isForMe, currentGF_ + delay});
 }
 
-boost::optional<unsigned> AdvancedAIPlayer::findEnemyInText(const std::string& text) const
+std::optional<unsigned> AdvancedAIPlayer::findEnemyInText(const std::string& text) const
 {
     const std::string normalized = normalizeChatText(text);
-    boost::optional<unsigned> result;
+    std::optional<unsigned> result;
     std::size_t longest = 0;
-    for(unsigned i = 0; i < gwb.GetNumPlayers(); ++i)
+    for(unsigned i = 0; i < gwb.getNumPlayers(); ++i)
     {
-        const GamePlayer& other = gwb.GetPlayer(i);
+        const GamePlayer& other = gwb.getPlayer(i);
         const std::string name = normalizeChatText(other.name);
-        if(i == playerId || !other.isUsed() || other.IsDefeated() || !aii.IsPlayerAttackable(i)
+        if(i == playerId || !other.isUsed() || other.isDefeated() || !aii.isPlayerAttackable(i)
            || name.size() <= longest || name == " " || normalized.find(name) == std::string::npos)
             continue;
         longest = name.size();
@@ -141,11 +141,11 @@ void AdvancedAIPlayer::handleTeamMessage(const TeamInboxEntry& entry)
 {
     const TeamMessage& msg = entry.msg;
     const auto setFocus = [&]() {
-        boost::optional<unsigned> enemy = entry.enemy;
-        if(!enemy && msg.pos.isValid() && msg.pos.x < gwb.GetWidth() && msg.pos.y < gwb.GetHeight())
+        std::optional<unsigned> enemy = entry.enemy;
+        if(!enemy && msg.pos.isValid() && msg.pos.x < gwb.getWidth() && msg.pos.y < gwb.getHeight())
         {
-            const unsigned owner = gwb.GetNode(msg.pos).owner;
-            if(owner != 0 && owner - 1 != playerId && aii.IsPlayerAttackable(owner - 1))
+            const unsigned owner = gwb.getNode(msg.pos).owner;
+            if(owner != 0 && owner - 1 != playerId && aii.isPlayerAttackable(owner - 1))
                 enemy = owner - 1;
         }
         if(!enemy || !plansAttacksWithTeam())
@@ -158,7 +158,7 @@ void AdvancedAIPlayer::handleTeamMessage(const TeamInboxEntry& entry)
         case TeamMessageType::NeedGood: sendGoods(entry.sender, msg.good, msg.count); break;
         case TeamMessageType::SendGood:
             // Ein anderer Verbündeter liefert schon
-            helpers::erase_if(teamInbox_, [&](const TeamInboxEntry& other) {
+            helpers::eraseIf(teamInbox_, [&](const TeamInboxEntry& other) {
                 return other.msg.type == TeamMessageType::NeedGood && other.msg.good == msg.good
                        && other.sender != entry.sender;
             });
@@ -186,14 +186,14 @@ void AdvancedAIPlayer::handleTeamMessage(const TeamInboxEntry& entry)
         case TeamMessageType::Attack:
             setFocus();
             // Ein Mensch, der ein Ziel nennt, möchte dort Unterstützung
-            if(msg.pos.isValid() && gwb.GetPlayer(entry.sender).isHuman())
+            if(msg.pos.isValid() && gwb.getPlayer(entry.sender).isHuman())
                 joinAttack(entry.sender, msg.pos, msg.percent);
             break;
         case TeamMessageType::JoinAttack:
             if(msg.pos == proposedTarget_ && currentGF_ <= lastProposalGF_ + kProposalValidGF)
             {
-                proposedTarget_ = MapPoint::Invalid();
-                const auto* target = gwb.GetSpecObj<nobBaseMilitary>(msg.pos);
+                proposedTarget_ = MapPoint::invalid();
+                const auto* target = gwb.getSpecObj<nobBaseMilitary>(msg.pos);
                 const LandAttack own = target && canAttackOnLand(*target) ? rateLandAttack(*target) : LandAttack{};
                 if(own.attackers > 0 && aii.Attack(msg.pos, own.attackers, true))
                     lastAttackGF_ = currentGF_;
@@ -287,24 +287,24 @@ void AdvancedAIPlayer::requestGoods()
 MapPoint AdvancedAIPlayer::tradeGoal(const unsigned other) const
 {
     std::vector<std::pair<unsigned, const nobBaseWarehouse*>> goals;
-    for(const nobBaseWarehouse* goal : gwb.GetPlayer(other).GetBuildingRegister().GetStorehouses())
+    for(const nobBaseWarehouse* goal : gwb.getPlayer(other).getBuildingRegister().getStorehouses())
     {
         unsigned distance = std::numeric_limits<unsigned>::max();
-        for(const nobBaseWarehouse* own : aii.GetStorehouses())
-            distance = std::min(distance, gwb.CalcDistance(own->GetPos(), goal->GetPos()));
+        for(const nobBaseWarehouse* own : aii.getStorehouses())
+            distance = std::min(distance, gwb.calcDistance(own->getPos(), goal->getPos()));
         goals.emplace_back(distance, goal);
     }
     std::sort(goals.begin(), goals.end(), [](const auto& lhs, const auto& rhs) {
-        return lhs.first < rhs.first || (lhs.first == rhs.first && lhs.second->GetObjId() < rhs.second->GetObjId());
+        return lhs.first < rhs.first || (lhs.first == rhs.first && lhs.second->getObjId() < rhs.second->getObjId());
     });
     // Jede Wegsuche geht über die ganze Karte
     constexpr std::size_t kMaxGoals = 3;
     if(goals.size() > kMaxGoals)
         goals.resize(kMaxGoals);
     for(const auto& goal : goals)
-        if(!player.GetWarehousesForTrading(*goal.second).empty())
-            return goal.second->GetPos();
-    return MapPoint::Invalid();
+        if(!player.getWarehousesForTrading(*goal.second).empty())
+            return goal.second->getPos();
+    return MapPoint::invalid();
 }
 
 void AdvancedAIPlayer::sendGoods(const unsigned receiver, GoodType good, unsigned count)
@@ -325,8 +325,8 @@ void AdvancedAIPlayer::sendGoods(const unsigned receiver, GoodType good, unsigne
 
     // Esel bleiben beim Empfänger. Die Hälfte behalten, sie tragen auf den eigenen Straßen
     unsigned available = 0;
-    for(const nobBaseWarehouse* wh : aii.GetStorehouses())
-        available += std::min(wh->GetAvailableWaresForTrading(good), (wh->GetNumRealFigures(Job::PackDonkey) + 1) / 2);
+    for(const nobBaseWarehouse* wh : aii.getStorehouses())
+        available += std::min(wh->getAvailableWaresForTrading(good), (wh->getNumRealFigures(Job::PackDonkey) + 1) / 2);
     const int amount =
       std::min<int>({static_cast<int>(std::min(count, kMaxCaravan)), static_cast<int>(available), spareGoods(good)});
     if(std::getenv("RTTR_AI_DEBUG"))
@@ -352,8 +352,8 @@ void AdvancedAIPlayer::sendGoods(const unsigned receiver, GoodType good, unsigne
     TeamMessage msg{TeamMessageType::SendGood};
     msg.good = good;
     msg.count = static_cast<unsigned>(amount);
-    msg.player = gwb.GetPlayer(receiver).name;
-    aii.Chat(formatTeamMessage(msg, german), ChatDestination::Allies);
+    msg.player = gwb.getPlayer(receiver).name;
+    aii.chat(formatTeamMessage(msg, german), ChatDestination::Allies);
 }
 
 bool AdvancedAIPlayer::sendSoldiers(const unsigned receiver)
@@ -367,8 +367,8 @@ bool AdvancedAIPlayer::sendSoldiers(const unsigned receiver)
     for(const Job job : SOLDIER_JOBS)
     {
         unsigned count = 0;
-        for(const nobBaseWarehouse* wh : aii.GetStorehouses())
-            count += wh->GetAvailableFiguresForTrading(job);
+        for(const nobBaseWarehouse* wh : aii.getStorehouses())
+            count += wh->getAvailableFiguresForTrading(job);
         if(count > bestCount)
         {
             best = job;
@@ -385,7 +385,7 @@ bool AdvancedAIPlayer::sendSoldiers(const unsigned receiver)
         return false;
     TeamMessage msg{TeamMessageType::SendSoldiers};
     msg.count = amount;
-    msg.player = gwb.GetPlayer(receiver).name;
+    msg.player = gwb.getPlayer(receiver).name;
     sendTeamMessage(msg);
     return true;
 }
@@ -398,17 +398,17 @@ void AdvancedAIPlayer::reinforceTeammate()
     if(!canTrade() || currentGF_ < nextReinforceGF_ || currentGF_ < lastContactGF_ + kNoContactGF
        || numStoredSoldiers() < kManyStored)
         return;
-    boost::optional<unsigned> receiver;
-    for(unsigned i = 0; i < gwb.GetNumPlayers(); ++i)
+    std::optional<unsigned> receiver;
+    for(unsigned i = 0; i < gwb.getNumPlayers(); ++i)
     {
         if(!isTeammate(i))
             continue;
-        const auto& buildings = gwb.GetPlayer(i).GetBuildingRegister().GetMilitaryBuildings();
+        const auto& buildings = gwb.getPlayer(i).getBuildingRegister().getMilitaryBuildings();
         const bool isAtFront = std::any_of(buildings.begin(), buildings.end(), [](const nobMilitary* building) {
-            return building->GetFrontierDistance() == FrontierDistance::Near;
+            return building->getFrontierDistance() == FrontierDistance::Near;
         });
         const auto strength = [&](unsigned id) {
-            return gwb.GetPlayer(id).GetStatisticCurrentValue(StatisticType::Military);
+            return gwb.getPlayer(id).getStatisticCurrentValue(StatisticType::Military);
         };
         if(isAtFront && (!receiver || strength(i) < strength(*receiver)))
             receiver = i;
@@ -424,24 +424,24 @@ void AdvancedAIPlayer::callForHelp()
 {
     if(!plansAttacksWithTeam() || (lastHelpGF_ != 0 && currentGF_ < lastHelpGF_ + kHelpGF))
         return;
-    for(const nobMilitary* building : aii.GetMilitaryBuildings())
+    for(const nobMilitary* building : aii.getMilitaryBuildings())
     {
         // Nach einer Eroberung stehen dort noch eigene Soldaten auf der Liste
         const nofAttacker* enemy = nullptr;
         unsigned numEnemies = 0;
-        for(const nofAttacker* aggressor : building->GetAggressors())
+        for(const nofAttacker* aggressor : building->getAggressors())
         {
-            if(!aii.IsPlayerAttackable(aggressor->GetPlayer()))
+            if(!aii.isPlayerAttackable(aggressor->getPlayer()))
                 continue;
             enemy = aggressor;
             ++numEnemies;
         }
         // Einzelne Angreifer wehrt die Besatzung allein ab
-        if(!enemy || numEnemies < building->GetNumTroops())
+        if(!enemy || numEnemies < building->getNumTroops())
             continue;
         TeamMessage msg{TeamMessageType::Help};
-        msg.pos = building->GetPos();
-        msg.player = gwb.GetPlayer(enemy->GetPlayer()).name;
+        msg.pos = building->getPos();
+        msg.player = gwb.getPlayer(enemy->getPlayer()).name;
         sendTeamMessage(msg);
         lastHelpGF_ = currentGF_;
         return;
@@ -450,8 +450,8 @@ void AdvancedAIPlayer::callForHelp()
 
 bool AdvancedAIPlayer::canAttackOnLand(const nobBaseMilitary& target) const
 {
-    return target.GetPlayer() != playerId && aii.IsPlayerAttackable(target.GetPlayer()) && target.IsAttackable(playerId)
-           && aii.IsVisible(target.GetPos());
+    return target.getPlayer() != playerId && aii.isPlayerAttackable(target.getPlayer()) && target.isAttackable(playerId)
+           && aii.isVisible(target.getPos());
 }
 
 void AdvancedAIPlayer::proposeAttack(const nobBaseMilitary& target, const unsigned ratio)
@@ -460,15 +460,15 @@ void AdvancedAIPlayer::proposeAttack(const nobBaseMilitary& target, const unsign
        || !hasTeammate())
         return;
     // Nur fragen, wenn ein Verbündeter nah genug am Ziel steht
-    const auto nearbyBuildings = gwb.LookForMilitaryBuildings(target.GetPos(), 2);
-    if(!helpers::contains_if(nearbyBuildings, [&](const nobBaseMilitary* building) {
-           return isTeammate(building->GetPlayer()) && BuildingProperties::IsMilitary(building->GetBuildingType())
-                  && gwb.CalcDistance(building->GetPos(), target.GetPos()) < BASE_ATTACKING_DISTANCE;
+    const auto nearbyBuildings = gwb.lookForMilitaryBuildings(target.getPos(), 2);
+    if(!helpers::containsIf(nearbyBuildings, [&](const nobBaseMilitary* building) {
+           return isTeammate(building->getPlayer()) && BuildingProperties::isMilitary(building->getBuildingType())
+                  && gwb.calcDistance(building->getPos(), target.getPos()) < BASE_ATTACKING_DISTANCE;
        }))
         return;
     TeamMessage msg{TeamMessageType::ProposeAttack};
-    msg.pos = target.GetPos();
-    msg.player = gwb.GetPlayer(target.GetPlayer()).name;
+    msg.pos = target.getPos();
+    msg.player = gwb.getPlayer(target.getPlayer()).name;
     msg.percent = ratio * 100 / static_cast<unsigned>(std::max(1, AIParams::get().attackStrengthPct));
     sendTeamMessage(msg);
     proposedTarget_ = msg.pos;
@@ -477,13 +477,13 @@ void AdvancedAIPlayer::proposeAttack(const nobBaseMilitary& target, const unsign
 
 void AdvancedAIPlayer::announceAttack(const nobBaseMilitary& target)
 {
-    const unsigned enemy = target.GetPlayer();
+    const unsigned enemy = target.getPlayer();
     if(!plansAttacksWithTeam() || (announcedEnemy_ == enemy && currentGF_ < lastAnnouncementGF_ + kAnnounceGF)
        || !hasTeammate())
         return;
     TeamMessage msg{TeamMessageType::Attack};
-    msg.pos = target.GetPos();
-    msg.player = gwb.GetPlayer(enemy).name;
+    msg.pos = target.getPos();
+    msg.player = gwb.getPlayer(enemy).name;
     sendTeamMessage(msg);
     announcedEnemy_ = enemy;
     lastAnnouncementGF_ = currentGF_;
@@ -492,13 +492,13 @@ void AdvancedAIPlayer::announceAttack(const nobBaseMilitary& target)
 void AdvancedAIPlayer::joinAttack(const unsigned leader, const MapPoint pos, const unsigned leaderPercent)
 {
     const AIParams& P = AIParams::get();
-    if(!plansAttacksWithTeam() || pos.x >= gwb.GetWidth() || pos.y >= gwb.GetHeight())
+    if(!plansAttacksWithTeam() || pos.x >= gwb.getWidth() || pos.y >= gwb.getHeight())
         return;
     // Was ein Mensch mitbringt, ist nicht bekannt
     constexpr unsigned kHumanPercent = 60;
     // Sehr kleine Gruppen helfen nicht und fehlen dann in der eigenen Verteidigung
     constexpr unsigned kMinPercent = 25;
-    const auto* target = gwb.GetSpecObj<nobBaseMilitary>(pos);
+    const auto* target = gwb.getSpecObj<nobBaseMilitary>(pos);
     // Im Wirtschaftsmodus entscheidet attackForEconomy, welche Angriffe sich lohnen
     if(profile_.attack && ggs.objective != GameObjective::EconomyMode && target && canAttackOnLand(*target))
     {

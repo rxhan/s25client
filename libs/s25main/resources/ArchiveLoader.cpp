@@ -46,7 +46,8 @@ bool isBobOverride(fs::path filePath)
     return s25util::toLower(filePath.extension().string()) == ".bob";
 }
 
-std::map<uint16_t, uint16_t> extractBobMapping(libsiedler2::Archiv& archive, const fs::path& filepath)
+std::map<uint16_t, libsiedler2::ArchivItem_Bob::OverlayData> extractBobMapping(libsiedler2::Archiv& archive,
+                                                                               const fs::path& filepath)
 {
     std::unique_ptr<libsiedler2::ArchivItem_Text> txtItem;
     for(auto& entry : archive)
@@ -72,7 +73,7 @@ libsiedler2::Archiv ArchiveLoader::loadFile(const fs::path& filePath,
     logger_.write(_("Loading %1%: ")) % filePath;
 
     libsiedler2::Archiv archive;
-    if(int ec = libsiedler2::Load(filePath, archive, palette))
+    if(int ec = libsiedler2::load(filePath, archive, palette))
         throw LoadError(libsiedler2::getErrorString(ec));
 
     return archive;
@@ -82,12 +83,12 @@ libsiedler2::Archiv ArchiveLoader::loadDirectory(const fs::path& filePath,
                                                  const libsiedler2::ArchivItem_Palette* palette) const
 {
     logger_.write(_("Loading directory %s\n")) % filePath;
-    std::vector<libsiedler2::FileEntry> files = libsiedler2::ReadFolderInfo(filePath);
+    std::vector<libsiedler2::FileEntry> files = libsiedler2::readFolderInfo(filePath);
     logger_.write(_("  Loading %1% entries: ")) % files.size();
 
     libsiedler2::Archiv archive;
 
-    if(int ec = libsiedler2::LoadFolder(std::move(files), archive, palette))
+    if(int ec = libsiedler2::loadFolder(std::move(files), archive, palette))
         throw LoadError(libsiedler2::getErrorString(ec));
 
     return archive;
@@ -127,7 +128,7 @@ libsiedler2::Archiv ArchiveLoader::loadFileOrDir(const fs::path& filePath,
 void ArchiveLoader::mergeArchives(libsiedler2::Archiv& targetArchiv, libsiedler2::Archiv& otherArchiv)
 {
     if(targetArchiv.size() < otherArchiv.size())
-        targetArchiv.alloc_inc(otherArchiv.size() - targetArchiv.size());
+        targetArchiv.allocInc(otherArchiv.size() - targetArchiv.size());
     for(unsigned i = 0; i < otherArchiv.size(); i++)
     {
         // Skip empty entries
@@ -161,7 +162,7 @@ libsiedler2::Archiv ArchiveLoader::load(const ResolvedFile& file, const libsiedl
         {
             libsiedler2::Archiv newEntries = loadFileOrDir(curFilepath, palette);
 
-            std::map<uint16_t, uint16_t> bobMapping;
+            std::map<uint16_t, libsiedler2::ArchivItem_Bob::OverlayData> bobMapping;
             if(isBobOverride(curFilepath))
             {
                 bobMapping = extractBobMapping(newEntries, curFilepath);
@@ -173,7 +174,18 @@ libsiedler2::Archiv ArchiveLoader::load(const ResolvedFile& file, const libsiedl
             }
             mergeArchives(archive, newEntries);
             if(!bobMapping.empty() && !archive.empty() && archive[0]->getBobType() == libsiedler2::BobType::Bob)
-                checkedCast<glArchivItem_Bob*>(archive[0])->mergeLinks(bobMapping);
+            {
+                auto& bobs = assertNonNull<glArchivItem_Bob>(archive[0]);
+                for(const auto& [idx, data] : bobMapping)
+                {
+                    if(bobs.getOverlayArchiveIndex(data.idx) >= bobs.size())
+                    {
+                        throw LoadError(_("Overlay override idx %1% is invalid: Overlay %2% does not exist!\n"), idx,
+                                        data.idx.value);
+                    }
+                }
+                bobs.mergeLinks(bobMapping);
+            }
         } catch(const LoadError& e)
         {
             if(e.what() != std::string())

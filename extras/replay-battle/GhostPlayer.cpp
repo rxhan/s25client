@@ -71,11 +71,11 @@ GhostPlayer::GhostPlayer(GameWorld& world, const unsigned char playerId, const b
     : world_(world), playerId_(playerId), repair_(repair), aii_(world, gcs_, playerId)
 {}
 
-void GhostPlayer::Execute(const gc::GameCommandPtr& cmd, const unsigned gf)
+void GhostPlayer::execute(const gc::GameCommandPtr& cmd, const unsigned gf)
 {
     // The members of the commands are not accessible, so get them from the serialized command
     Serializer ser;
-    cmd->Serialize(ser);
+    cmd->serialize(ser);
     const auto type = helpers::popEnum<GCType>(ser);
     switch(type)
     {
@@ -84,12 +84,12 @@ void GhostPlayer::Execute(const gc::GameCommandPtr& cmd, const unsigned gf)
             const MapPoint pt = helpers::popPoint<MapPoint>(ser);
             const auto building = helpers::popEnum<BuildingType>(ser);
             if(repair_)
-                PlaceSite(pt, building, gf);
+                placeSite(pt, building, gf);
             else
             {
                 ++stats_.sites;
-                cmd->Execute(world_, playerId_);
-                if(!aii_.IsBuildingOnNode(pt, building))
+                cmd->execute(world_, playerId_);
+                if(!aii_.isBuildingOnNode(pt, building))
                     ++stats_.sitesFailed;
             }
             return;
@@ -97,17 +97,17 @@ void GhostPlayer::Execute(const gc::GameCommandPtr& cmd, const unsigned gf)
         case GCType::BuildRoad:
         {
             const MapPoint pt = helpers::popPoint<MapPoint>(ser);
-            const bool isBoatRoad = ser.PopBool();
-            std::vector<Direction> route(ser.PopUnsignedInt());
+            const bool isBoatRoad = ser.popBool();
+            std::vector<Direction> route(ser.popUnsignedInt());
             for(Direction& dir : route)
                 dir = helpers::popEnum<Direction>(ser);
             if(repair_)
-                PlaceRoad(pt, isBoatRoad, route, gf);
+                placeRoad(pt, isBoatRoad, route, gf);
             else
             {
                 ++stats_.roads;
-                cmd->Execute(world_, playerId_);
-                if(route.empty() || world_.GetPointRoad(pt, route.front()) == PointRoad::None)
+                cmd->execute(world_, playerId_);
+                if(route.empty() || world_.getPointRoad(pt, route.front()) == PointRoad::None)
                     ++stats_.roadsFailed;
             }
             return;
@@ -115,15 +115,15 @@ void GhostPlayer::Execute(const gc::GameCommandPtr& cmd, const unsigned gf)
         case GCType::Attack:
         {
             const MapPoint pt = helpers::popPoint<MapPoint>(ser);
-            const unsigned numSoldiers = ser.PopUnsignedInt();
+            const unsigned numSoldiers = ser.popUnsignedInt();
             if(repair_)
-                Attack(pt, numSoldiers, ser.PopBool(), gf);
+                Attack(pt, numSoldiers, ser.popBool(), gf);
             else
             {
                 ++stats_.attacks;
-                if(NumSoldiersForAttack(pt) == 0)
+                if(numSoldiersForAttack(pt) == 0)
                     ++stats_.attacksFailed;
-                cmd->Execute(world_, playerId_);
+                cmd->execute(world_, playerId_);
             }
             return;
         }
@@ -131,86 +131,86 @@ void GhostPlayer::Execute(const gc::GameCommandPtr& cmd, const unsigned gf)
     }
     if(!repair_ || !refersToBuilding(type))
     {
-        cmd->Execute(world_, playerId_);
+        cmd->execute(world_, playerId_);
         return;
     }
     const MapPoint pt = helpers::popPoint<MapPoint>(ser);
     if(type == GCType::DestroyBuilding || type == GCType::DestroyFlag)
     {
         // The player changed their mind
-        helpers::erase_if(pendingSites_, [&](const PendingSite& site) {
-            return site.pt == pt || world_.GetNeighbour(site.pt, Direction::SouthEast) == pt;
+        helpers::eraseIf(pendingSites_, [&](const PendingSite& site) {
+            return site.pt == pt || world_.getNeighbour(site.pt, Direction::SouthEast) == pt;
         });
     }
-    const MapPoint newPt = Translate(pt);
+    const MapPoint newPt = translate(pt);
     if(newPt == pt)
-        cmd->Execute(world_, playerId_);
+        cmd->execute(world_, playerId_);
     else
     {
         gc::Deserializer movedCmd{gc::Deserializer::getCurrentVersion()};
         helpers::pushEnum<uint8_t>(movedCmd, type);
         helpers::pushPoint(movedCmd, newPt);
-        while(ser.GetBytesLeft() > 0)
-            movedCmd.PushUnsignedChar(ser.PopUnsignedChar());
-        gc::GameCommand::Deserialize(movedCmd)->Execute(world_, playerId_);
+        while(ser.getBytesLeft() > 0)
+            movedCmd.pushUnsignedChar(ser.popUnsignedChar());
+        gc::GameCommand::deserialize(movedCmd)->execute(world_, playerId_);
     }
 }
 
-void GhostPlayer::RunGF(const unsigned gf)
+void GhostPlayer::runGF(const unsigned gf)
 {
-    if(!repair_ || world_.GetPlayer(playerId_).IsDefeated())
+    if(!repair_ || world_.getPlayer(playerId_).isDefeated())
         return;
     if(gf % RETRY_INTERVAL == playerId_)
     {
-        RetrySites(gf);
-        RetryRoads(gf);
-        RetryAttacks(gf);
+        retrySites(gf);
+        retryRoads(gf);
+        retryAttacks(gf);
     }
     if(gf % CONNECT_INTERVAL == playerId_)
-        ConnectBuildings(gf);
+        connectBuildings(gf);
 }
 
-void GhostPlayer::PlaceSite(const MapPoint pt, const BuildingType type, const unsigned gf)
+void GhostPlayer::placeSite(const MapPoint pt, const BuildingType type, const unsigned gf)
 {
     ++stats_.sites;
     moved_.erase(pt);
-    moved_.erase(world_.GetNeighbour(pt, Direction::SouthEast));
-    helpers::erase_if(pendingSites_, [pt](const PendingSite& site) { return site.pt == pt; });
-    if(!TrySite(pt, type))
+    moved_.erase(world_.getNeighbour(pt, Direction::SouthEast));
+    helpers::eraseIf(pendingSites_, [pt](const PendingSite& site) { return site.pt == pt; });
+    if(!trySite(pt, type))
     {
         ++stats_.sitesRetried;
         pendingSites_.push_back({pt, type, gf});
     }
 }
 
-bool GhostPlayer::TrySite(const MapPoint pt, const BuildingType type)
+bool GhostPlayer::trySite(const MapPoint pt, const BuildingType type)
 {
     // Do not replace existing buildings of the player
-    if(world_.GetNode(pt).owner != playerId_ + 1 || !canUseBq(aii_.GetBuildingQuality(pt), BUILDING_SIZE[type]))
+    if(world_.getNode(pt).owner != playerId_ + 1 || !canUseBq(aii_.getBuildingQuality(pt), BUILDING_SIZE[type]))
         return false;
     aii_.SetBuildingSite(pt, type);
-    Flush();
-    return aii_.IsBuildingOnNode(pt, type);
+    flush();
+    return aii_.isBuildingOnNode(pt, type);
 }
 
-void GhostPlayer::RetrySites(const unsigned gf)
+void GhostPlayer::retrySites(const unsigned gf)
 {
-    helpers::erase_if(pendingSites_, [&](const PendingSite& site) {
-        if(TrySite(site.pt, site.type))
+    helpers::eraseIf(pendingSites_, [&](const PendingSite& site) {
+        if(trySite(site.pt, site.type))
             return true;
         const unsigned age = gf - site.firstTry;
-        if(age >= MOVE_SITE_AFTER && world_.GetNode(site.pt).owner == playerId_ + 1)
+        if(age >= MOVE_SITE_AFTER && world_.getNode(site.pt).owner == playerId_ + 1)
         {
             // Sorted by distance
-            for(const MapPoint pt : world_.GetPointsInRadius(site.pt, MAX_SITE_MOVE_DISTANCE))
+            for(const MapPoint pt : world_.getPointsInRadius(site.pt, MAX_SITE_MOVE_DISTANCE))
             {
-                if(!TrySite(pt, site.type))
+                if(!trySite(pt, site.type))
                     continue;
                 ++stats_.sitesMoved;
-                failedRoadEnds_.insert(world_.GetNeighbour(pt, Direction::SouthEast));
+                failedRoadEnds_.insert(world_.getNeighbour(pt, Direction::SouthEast));
                 moved_[site.pt] = pt;
-                moved_[world_.GetNeighbour(site.pt, Direction::SouthEast)] =
-                  world_.GetNeighbour(pt, Direction::SouthEast);
+                moved_[world_.getNeighbour(site.pt, Direction::SouthEast)] =
+                  world_.getNeighbour(pt, Direction::SouthEast);
                 return true;
             }
         }
@@ -221,70 +221,70 @@ void GhostPlayer::RetrySites(const unsigned gf)
     });
 }
 
-void GhostPlayer::PlaceRoad(const MapPoint pt, const bool isBoatRoad, const std::vector<Direction>& route,
+void GhostPlayer::placeRoad(const MapPoint pt, const bool isBoatRoad, const std::vector<Direction>& route,
                             const unsigned gf)
 {
     ++stats_.roads;
     const PendingRoad road{pt, isBoatRoad, route, gf};
-    if(!TryRoad(road) && (isBoatRoad || !TryDetour(road)))
+    if(!tryRoad(road) && (isBoatRoad || !tryDetour(road)))
     {
         ++stats_.roadsRetried;
         pendingRoads_.push_back(road);
     }
 }
 
-bool GhostPlayer::TryRoad(const PendingRoad& road)
+bool GhostPlayer::tryRoad(const PendingRoad& road)
 {
-    if(road.route.empty() || !world_.GetSpecObj<noFlag>(road.pt))
+    if(road.route.empty() || !world_.getSpecObj<noFlag>(road.pt))
         return false;
-    if(world_.GetPointRoad(road.pt, road.route.front()) != PointRoad::None)
+    if(world_.getPointRoad(road.pt, road.route.front()) != PointRoad::None)
         return true; // Already built, possibly by connecting the building
     aii_.BuildRoad(road.pt, road.isBoatRoad, road.route);
-    Flush();
-    return world_.GetPointRoad(road.pt, road.route.front()) != PointRoad::None;
+    flush();
+    return world_.getPointRoad(road.pt, road.route.front()) != PointRoad::None;
 }
 
-bool GhostPlayer::TryDetour(const PendingRoad& road)
+bool GhostPlayer::tryDetour(const PendingRoad& road)
 {
     MapPoint end = road.pt;
     for(const Direction dir : road.route)
-        end = world_.GetNeighbour(end, dir);
+        end = world_.getNeighbour(end, dir);
     for(const MapPoint pt : {road.pt, end})
     {
-        if(!world_.GetSpecObj<noFlag>(pt))
+        if(!world_.getSpecObj<noFlag>(pt))
         {
             aii_.SetFlag(pt);
-            Flush();
+            flush();
         }
-        const noFlag* flag = world_.GetSpecObj<noFlag>(pt);
-        if(!flag || flag->GetPlayer() != playerId_)
+        const noFlag* flag = world_.getSpecObj<noFlag>(pt);
+        if(!flag || flag->getPlayer() != playerId_)
             return false;
     }
     std::vector<Direction> route;
-    if(!aii_.FindFreePathForNewRoad(road.pt, end, &route) || route.size() > 2 * road.route.size() + 2)
+    if(!aii_.findFreePathForNewRoad(road.pt, end, &route) || route.size() > 2 * road.route.size() + 2)
         return false;
     ++stats_.detours;
-    BuildRoadWithFlags(road.pt, route);
+    buildRoadWithFlags(road.pt, route);
     return true;
 }
 
-void GhostPlayer::BuildRoadWithFlags(const MapPoint start, const std::vector<Direction>& route)
+void GhostPlayer::buildRoadWithFlags(const MapPoint start, const std::vector<Direction>& route)
 {
     aii_.BuildRoad(start, false, route);
     MapPoint pt = start;
     for(unsigned i = 0; i + 1 < route.size(); ++i)
     {
-        pt = world_.GetNeighbour(pt, route[i]);
+        pt = world_.getNeighbour(pt, route[i]);
         if(i % 2 == 1)
             aii_.SetFlag(pt);
     }
-    Flush();
+    flush();
 }
 
-void GhostPlayer::RetryRoads(const unsigned gf)
+void GhostPlayer::retryRoads(const unsigned gf)
 {
-    helpers::erase_if(pendingRoads_, [&](const PendingRoad& road) {
-        if(TryRoad(road) || (!road.isBoatRoad && TryDetour(road)))
+    helpers::eraseIf(pendingRoads_, [&](const PendingRoad& road) {
+        if(tryRoad(road) || (!road.isBoatRoad && tryDetour(road)))
             return true;
         if(gf - road.firstTry < GIVE_UP_ROAD_AFTER)
             return false;
@@ -292,70 +292,70 @@ void GhostPlayer::RetryRoads(const unsigned gf)
         failedRoadEnds_.insert(road.pt);
         MapPoint end = road.pt;
         for(const Direction dir : road.route)
-            end = world_.GetNeighbour(end, dir);
+            end = world_.getNeighbour(end, dir);
         failedRoadEnds_.insert(end);
         return true;
     });
 }
 
-void GhostPlayer::ConnectBuildings(const unsigned gf)
+void GhostPlayer::connectBuildings(const unsigned gf)
 {
     std::map<MapPoint, unsigned, MapPointLess> unconnected;
     const auto check = [&](const noBaseBuilding& building) {
-        const MapPoint flagPt = building.GetFlagPos();
-        const noFlag* flag = world_.GetSpecObj<noFlag>(flagPt);
-        if(!flag || IsConnected(*flag))
+        const MapPoint flagPt = building.getFlagPos();
+        const noFlag* flag = world_.getSpecObj<noFlag>(flagPt);
+        if(!flag || isConnected(*flag))
             return;
         const auto itFirstSeen = unconnected_.find(flagPt);
         const unsigned firstSeen = (itFirstSeen == unconnected_.end()) ? gf : itFirstSeen->second;
         const unsigned delay = helpers::contains(failedRoadEnds_, flagPt) ? CONNECT_AFTER_FAILED_ROAD : CONNECT_AFTER;
-        if(gf - firstSeen >= delay && Connect(flagPt))
+        if(gf - firstSeen >= delay && connect(flagPt))
             ++stats_.connected;
         else
             unconnected[flagPt] = firstSeen;
     };
-    const BuildingRegister& buildings = world_.GetPlayer(playerId_).GetBuildingRegister();
-    for(const noBuildingSite* site : buildings.GetBuildingSites())
+    const BuildingRegister& buildings = world_.getPlayer(playerId_).getBuildingRegister();
+    for(const noBuildingSite* site : buildings.getBuildingSites())
         check(*site);
-    for(const nobMilitary* building : buildings.GetMilitaryBuildings())
+    for(const nobMilitary* building : buildings.getMilitaryBuildings())
         check(*building);
     for(const auto type : helpers::enumRange<BuildingType>())
     {
-        if(BuildingProperties::IsUsual(type))
+        if(BuildingProperties::isUsual(type))
         {
-            for(const nobUsual* building : buildings.GetBuildings(type))
+            for(const nobUsual* building : buildings.getBuildings(type))
                 check(*building);
         }
     }
     unconnected_ = std::move(unconnected);
 }
 
-bool GhostPlayer::IsConnected(const noFlag& flag) const
+bool GhostPlayer::isConnected(const noFlag& flag) const
 {
-    for(const nobBaseWarehouse* warehouse : aii_.GetStorehouses())
+    for(const nobBaseWarehouse* warehouse : aii_.getStorehouses())
     {
-        const noFlag* warehouseFlag = warehouse->GetFlag();
-        if(warehouseFlag == &flag || aii_.FindPathOnRoads(flag, *warehouseFlag))
+        const noFlag* warehouseFlag = warehouse->getFlag();
+        if(warehouseFlag == &flag || aii_.findPathOnRoads(flag, *warehouseFlag))
             return true;
     }
     return false;
 }
 
-bool GhostPlayer::Connect(const MapPoint flagPt)
+bool GhostPlayer::connect(const MapPoint flagPt)
 {
     std::vector<Direction> bestRoute;
     unsigned bestLength = std::numeric_limits<unsigned>::max();
-    for(const MapPoint pt : world_.GetPointsInRadius(flagPt, MAX_CONNECT_DISTANCE))
+    for(const MapPoint pt : world_.getPointsInRadius(flagPt, MAX_CONNECT_DISTANCE))
     {
         // Points are sorted by distance
-        if(world_.CalcDistance(pt, flagPt) >= bestLength)
+        if(world_.calcDistance(pt, flagPt) >= bestLength)
             break;
-        const noFlag* target = world_.GetSpecObj<noFlag>(pt);
-        if(!target || target->GetPlayer() != playerId_)
+        const noFlag* target = world_.getSpecObj<noFlag>(pt);
+        if(!target || target->getPlayer() != playerId_)
             continue;
         std::vector<Direction> route;
         unsigned length;
-        if(aii_.FindFreePathForNewRoad(flagPt, pt, &route, &length) && length < bestLength && IsConnected(*target))
+        if(aii_.findFreePathForNewRoad(flagPt, pt, &route, &length) && length < bestLength && isConnected(*target))
         {
             bestLength = length;
             bestRoute = std::move(route);
@@ -363,7 +363,7 @@ bool GhostPlayer::Connect(const MapPoint flagPt)
     }
     if(bestRoute.empty())
         return false;
-    BuildRoadWithFlags(flagPt, bestRoute);
+    buildRoadWithFlags(flagPt, bestRoute);
     return true;
 }
 
@@ -371,36 +371,36 @@ void GhostPlayer::Attack(const MapPoint pt, const unsigned numSoldiers, const bo
 {
     ++stats_.attacks;
     const PendingAttack attack{pt, numSoldiers, strong, gf};
-    if(!TryAttack(attack))
+    if(!tryAttack(attack))
         pendingAttacks_.push_back(attack);
 }
 
-bool GhostPlayer::TryAttack(const PendingAttack& attack)
+bool GhostPlayer::tryAttack(const PendingAttack& attack)
 {
     MapPoint target = attack.pt;
-    if(NumSoldiersForAttack(target) == 0)
+    if(numSoldiersForAttack(target) == 0)
     {
         // Use the closest building that can be attacked
-        target = MapPoint::Invalid();
+        target = MapPoint::invalid();
         unsigned bestDistance = std::numeric_limits<unsigned>::max();
         const auto check = [&](const nobBaseMilitary& building) {
-            const unsigned distance = world_.CalcDistance(attack.pt, building.GetPos());
-            if(distance < bestDistance && NumSoldiersForAttack(building.GetPos()) > 0)
+            const unsigned distance = world_.calcDistance(attack.pt, building.getPos());
+            if(distance < bestDistance && numSoldiersForAttack(building.getPos()) > 0)
             {
                 bestDistance = distance;
-                target = building.GetPos();
+                target = building.getPos();
             }
         };
-        for(unsigned i = 0; i < world_.GetNumPlayers(); ++i)
+        for(unsigned i = 0; i < world_.getNumPlayers(); ++i)
         {
-            if(i == playerId_ || !world_.GetPlayer(i).isUsed() || !aii_.IsPlayerAttackable(i))
+            if(i == playerId_ || !world_.getPlayer(i).isUsed() || !aii_.isPlayerAttackable(i))
                 continue;
-            const BuildingRegister& buildings = world_.GetPlayer(i).GetBuildingRegister();
-            for(const nobMilitary* building : buildings.GetMilitaryBuildings())
+            const BuildingRegister& buildings = world_.getPlayer(i).getBuildingRegister();
+            for(const nobMilitary* building : buildings.getMilitaryBuildings())
                 check(*building);
-            for(const nobBaseWarehouse* building : buildings.GetStorehouses())
+            for(const nobBaseWarehouse* building : buildings.getStorehouses())
             {
-                if(const auto* base = world_.GetSpecObj<nobBaseMilitary>(building->GetPos()))
+                if(const auto* base = world_.getSpecObj<nobBaseMilitary>(building->getPos()))
                     check(*base);
             }
         }
@@ -409,14 +409,14 @@ bool GhostPlayer::TryAttack(const PendingAttack& attack)
         ++stats_.attacksRedirected;
     }
     aii_.Attack(target, attack.numSoldiers, attack.strong);
-    Flush();
+    flush();
     return true;
 }
 
-void GhostPlayer::RetryAttacks(const unsigned gf)
+void GhostPlayer::retryAttacks(const unsigned gf)
 {
-    helpers::erase_if(pendingAttacks_, [&](const PendingAttack& attack) {
-        if(TryAttack(attack))
+    helpers::eraseIf(pendingAttacks_, [&](const PendingAttack& attack) {
+        if(tryAttack(attack))
             return true;
         if(gf - attack.firstTry < GIVE_UP_ATTACK_AFTER)
             return false;
@@ -425,29 +425,29 @@ void GhostPlayer::RetryAttacks(const unsigned gf)
     });
 }
 
-unsigned GhostPlayer::NumSoldiersForAttack(const MapPoint target) const
+unsigned GhostPlayer::numSoldiersForAttack(const MapPoint target) const
 {
-    const auto* building = world_.GetSpecObj<nobBaseMilitary>(target);
-    if(!building || building->GetPlayer() == playerId_ || !aii_.IsPlayerAttackable(building->GetPlayer())
-       || !building->IsAttackable(playerId_) || !aii_.IsVisible(target))
+    const auto* building = world_.getSpecObj<nobBaseMilitary>(target);
+    if(!building || building->getPlayer() == playerId_ || !aii_.isPlayerAttackable(building->getPlayer())
+       || !building->isAttackable(playerId_) || !aii_.isVisible(target))
         return 0;
     unsigned result = 0;
-    for(const nobBaseMilitary* own : world_.LookForMilitaryBuildings(target, 3))
+    for(const nobBaseMilitary* own : world_.lookForMilitaryBuildings(target, 3))
     {
-        if(own->GetPlayer() == playerId_ && BuildingProperties::IsMilitary(own->GetBuildingType()))
-            result += static_cast<const nobMilitary*>(own)->GetNumSoldiersForAttack(target);
+        if(own->getPlayer() == playerId_ && BuildingProperties::isMilitary(own->getBuildingType()))
+            result += static_cast<const nobMilitary*>(own)->getNumSoldiersForAttack(target);
     }
     return result;
 }
 
-void GhostPlayer::Flush()
+void GhostPlayer::flush()
 {
     for(const gc::GameCommandPtr& gc : gcs_)
-        gc->Execute(world_, playerId_);
+        gc->execute(world_, playerId_);
     gcs_.clear();
 }
 
-MapPoint GhostPlayer::Translate(const MapPoint pt) const
+MapPoint GhostPlayer::translate(const MapPoint pt) const
 {
     const auto it = moved_.find(pt);
     return it == moved_.end() ? pt : it->second;

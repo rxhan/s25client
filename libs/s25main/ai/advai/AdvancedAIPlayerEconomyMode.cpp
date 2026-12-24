@@ -39,7 +39,7 @@ bool AdvancedAIPlayer::allowsAttackTactics() const
     // dem Gegner: Wer nur aufbaut, wird selbst zum Ziel
     const EconomyModeHandler* economyMode = gwb.getEconHandler();
     return !economyMode || economyMode->isInfinite()
-           || economyMode->GetEndFrame() >= static_cast<unsigned>(std::max(0, P.economyTacticMinutes)) * 1200;
+           || economyMode->getEndFrame() >= static_cast<unsigned>(std::max(0, P.economyTacticMinutes)) * 1200;
 }
 
 bool AdvancedAIPlayer::preparesAttacks() const
@@ -48,7 +48,7 @@ bool AdvancedAIPlayer::preparesAttacks() const
     const EconomyModeHandler* economyMode = gwb.getEconHandler();
     if(!economyMode || !profile_.attack)
         return profile_.attack;
-    return economyMode->isInfinite() || currentGF_ + kMinGF < economyMode->GetEndFrame();
+    return economyMode->isInfinite() || currentGF_ + kMinGF < economyMode->getEndFrame();
 }
 
 bool AdvancedAIPlayer::allowsSeaAttacks() const
@@ -67,15 +67,15 @@ void AdvancedAIPlayer::updateEconomyGoals()
     if(ggs.objective != GameObjective::EconomyMode || !economyMode || economyMode->isOver()
        || P.playerEconomyGoals[playerId] == 0)
         return;
-    boost::optional<unsigned> minutesLeft;
+    std::optional<unsigned> minutesLeft;
     if(!economyMode->isInfinite())
-        minutesLeft = (economyMode->GetEndFrame() - std::min(currentGF_, economyMode->GetEndFrame())) / 1200;
-    economyGoals_ = planEconomyGoals(economyMode->GetGoodTypesToCollect(), minutesLeft,
+        minutesLeft = (economyMode->getEndFrame() - std::min(currentGF_, economyMode->getEndFrame())) / 1200;
+    economyGoals_ = planEconomyGoals(economyMode->getGoodTypesToCollect(), minutesLeft,
                                      static_cast<unsigned>(std::max(0, P.economyGoalsStopMinutes)),
                                      static_cast<unsigned>(std::max(0, P.economyGoalsSoldierStopMinutes)));
     // Der Grundausbau geht vor, er trägt auch die gesuchten Waren
     const auto lastMinutes = static_cast<unsigned>(std::max(0, P.economyGoalsLastMinutes));
-    const boost::optional<unsigned> strength = strengthPercent();
+    const std::optional<unsigned> strength = strengthPercent();
     expandsForGoals_ = openingPlaced_ && numEconomy() >= P.economyGoalsFrom
                        && (lastMinutes == 0 || !minutesLeft || *minutesLeft <= lastMinutes)
                        && (!strength || static_cast<int>(*strength) >= P.economyGoalsMinStrength);
@@ -86,13 +86,13 @@ void AdvancedAIPlayer::updateEconomyGoals()
 void AdvancedAIPlayer::pauseForEconomyGoals()
 {
     // Nach der Wertung darf weitergespielt werden, dann laufen die Betriebe wieder
-    helpers::erase_if(pausedForGoals_, [&](const MapPoint pt) {
-        const auto* building = gwb.GetSpecObj<nobUsual>(pt);
-        if(!building || building->GetPlayer() != playerId)
+    helpers::eraseIf(pausedForGoals_, [&](const MapPoint pt) {
+        const auto* building = gwb.getSpecObj<nobUsual>(pt);
+        if(!building || building->getPlayer() != playerId)
             return true;
-        if(economyGoals_.paused[building->GetBuildingType()])
+        if(economyGoals_.paused[building->getBuildingType()])
             return false;
-        if(building->IsProductionDisabled())
+        if(building->isProductionDisabled())
             aii.SetProductionEnabled(pt, true);
         return true;
     });
@@ -101,12 +101,12 @@ void AdvancedAIPlayer::pauseForEconomyGoals()
         if(!economyGoals_.paused[type] || type == BuildingType::Armory || type == BuildingType::Metalworks
            || type == BuildingType::Shipyard)
             continue;
-        for(const nobUsual* workplace : aii.GetBuildings(type))
+        for(const nobUsual* workplace : aii.getBuildings(type))
         {
-            if(!workplace->IsProductionDisabled())
-                aii.SetProductionEnabled(workplace->GetPos(), false);
-            if(!helpers::contains(pausedForGoals_, workplace->GetPos()))
-                pausedForGoals_.push_back(workplace->GetPos());
+            if(!workplace->isProductionDisabled())
+                aii.SetProductionEnabled(workplace->getPos(), false);
+            if(!helpers::contains(pausedForGoals_, workplace->getPos()))
+                pausedForGoals_.push_back(workplace->getPos());
         }
     }
 }
@@ -142,7 +142,7 @@ bool AdvancedAIPlayer::attackForEconomy()
        || ggs.isEnabled(AddonId::PEACEFULMODE))
         return false;
 
-    const GoodImportance importance = rateGoods(economyMode->GetGoodTypesToCollect());
+    const GoodImportance importance = rateGoods(economyMode->getGoodTypesToCollect());
     const nobBaseMilitary* best = nullptr;
     int bestValue = 0;
     unsigned bestAttackers = 0;
@@ -168,7 +168,7 @@ bool AdvancedAIPlayer::attackForEconomy()
             bestAttackers = attack.attackers;
         }
     }
-    if(!best || !aii.Attack(best->GetPos(), bestAttackers, true))
+    if(!best || !aii.Attack(best->getPos(), bestAttackers, true))
         return false;
     lastAttackGF_ = lastContactGF_ = currentGF_;
     return true;
@@ -185,7 +185,7 @@ EconomyAttack AdvancedAIPlayer::assessEconomyAttack(const nobBaseMilitary& targe
     attack.strengthPercent = strengthPercent();
     const EconomyModeHandler& economyMode = *gwb.getEconHandler();
     const auto isCollected = [&](GoodType good) {
-        return helpers::contains(economyMode.GetGoodTypesToCollect(), good) ? 1u : 0u;
+        return helpers::contains(economyMode.getGoodTypesToCollect(), good) ? 1u : 0u;
     };
     attack.goodsPerSoldier = isCollected(GoodType::Beer) + isCollected(GoodType::Sword);
 
@@ -193,14 +193,14 @@ EconomyAttack AdvancedAIPlayer::assessEconomyAttack(const nobBaseMilitary& targe
     const std::vector<unsigned> strengths = attackerStrengths(target);
     if(strengths.empty())
         return attack;
-    if(BuildingProperties::IsMilitary(target.GetBuildingType()))
+    if(BuildingProperties::isMilitary(target.getBuildingType()))
     {
-        for(const nofPassiveSoldier& soldier : static_cast<const nobMilitary&>(target).GetTroops())
+        for(const nofPassiveSoldier& soldier : static_cast<const nobMilitary&>(target).getTroops())
         {
             ++attack.defenders;
-            attack.defenceStrength += soldierStrength(soldier.GetRank());
+            attack.defenceStrength += soldierStrength(soldier.getRank());
         }
-    } else if(target.DefendersAvailable())
+    } else if(target.defendersAvailable())
     {
         // Besatzung nicht sichtbar: nur mit einer großen Gruppe versuchen
         constexpr unsigned kMinAttackers = 10;
@@ -216,21 +216,21 @@ EconomyAttack AdvancedAIPlayer::assessEconomyAttack(const nobBaseMilitary& targe
     // --- Gegenschlag: Wer könnte die Gebäude angreifen, aus denen die Soldaten kommen? ---
     unsigned distance = UINT_MAX;
     std::vector<const nobBaseMilitary*> threats;
-    for(const nobBaseMilitary* own : gwb.LookForMilitaryBuildings(target.GetPos(), 2))
+    for(const nobBaseMilitary* own : gwb.lookForMilitaryBuildings(target.getPos(), 2))
     {
-        if(own->GetPlayer() != playerId || !BuildingProperties::IsMilitary(own->GetBuildingType()))
+        if(own->getPlayer() != playerId || !BuildingProperties::isMilitary(own->getBuildingType()))
             continue;
         const auto& ownMilitary = static_cast<const nobMilitary&>(*own);
-        distance = std::min(distance, gwb.CalcDistance(own->GetPos(), target.GetPos()));
-        for(const nofPassiveSoldier& soldier : ownMilitary.GetTroops())
-            attack.homeStrength += soldierStrength(soldier.GetRank());
-        if(ownMilitary.GetNumSoldiersForAttack(target.GetPos()) == 0)
+        distance = std::min(distance, gwb.calcDistance(own->getPos(), target.getPos()));
+        for(const nofPassiveSoldier& soldier : ownMilitary.getTroops())
+            attack.homeStrength += soldierStrength(soldier.getRank());
+        if(ownMilitary.getNumSoldiersForAttack(target.getPos()) == 0)
             continue;
-        for(const nobBaseMilitary* enemy : gwb.LookForMilitaryBuildings(own->GetPos(), 2))
+        for(const nobBaseMilitary* enemy : gwb.lookForMilitaryBuildings(own->getPos(), 2))
         {
-            if(enemy != &target && enemy->GetPlayer() != playerId && aii.IsPlayerAttackable(enemy->GetPlayer())
-               && BuildingProperties::IsMilitary(enemy->GetBuildingType()) && aii.IsVisible(enemy->GetPos())
-               && gwb.CalcDistance(own->GetPos(), enemy->GetPos()) < BASE_ATTACKING_DISTANCE
+            if(enemy != &target && enemy->getPlayer() != playerId && aii.isPlayerAttackable(enemy->getPlayer())
+               && BuildingProperties::isMilitary(enemy->getBuildingType()) && aii.isVisible(enemy->getPos())
+               && gwb.calcDistance(own->getPos(), enemy->getPos()) < BASE_ATTACKING_DISTANCE
                && !helpers::contains(threats, enemy))
                 threats.push_back(enemy);
         }
@@ -240,10 +240,10 @@ EconomyAttack AdvancedAIPlayer::assessEconomyAttack(const nobBaseMilitary& targe
     {
         // Einer bleibt immer zurück
         unsigned strength = 0, weakest = UINT_MAX;
-        for(const nofPassiveSoldier& soldier : static_cast<const nobMilitary*>(enemy)->GetTroops())
+        for(const nofPassiveSoldier& soldier : static_cast<const nobMilitary*>(enemy)->getTroops())
         {
-            strength += soldierStrength(soldier.GetRank());
-            weakest = std::min(weakest, soldierStrength(soldier.GetRank()));
+            strength += soldierStrength(soldier.getRank());
+            weakest = std::min(weakest, soldierStrength(soldier.getRank()));
         }
         attack.counterStrength += strength - std::min(strength, weakest);
     }
@@ -252,48 +252,48 @@ EconomyAttack AdvancedAIPlayer::assessEconomyAttack(const nobBaseMilitary& targe
     if(!economyMode.isInfinite())
     {
         const unsigned capturedGF = currentGF_ + distance * kGFPerField + kFightGF;
-        if(capturedGF >= economyMode.GetEndFrame())
+        if(capturedGF >= economyMode.getEndFrame())
         {
             attack.attackers = 0;
             return attack;
         }
-        attack.minutesLeft = (economyMode.GetEndFrame() - capturedGF) / kGFPerMinute;
+        attack.minutesLeft = (economyMode.getEndFrame() - capturedGF) / kGFPerMinute;
     }
 
     // --- Was der Gegner auf dem Land verliert, das nur dieses Gebäude hält ---
-    const unsigned owner = target.GetPlayer();
-    if(!BuildingProperties::IsMilitary(target.GetBuildingType()))
+    const unsigned owner = target.getPlayer();
+    if(!BuildingProperties::isMilitary(target.getBuildingType()))
         ++attack.warehouses;
-    const auto neighbours = gwb.LookForMilitaryBuildings(target.GetPos(), 3);
-    for(const MapPoint pt : gwb.GetPointsInRadius(target.GetPos(), target.GetMilitaryRadius()))
+    const auto neighbours = gwb.lookForMilitaryBuildings(target.getPos(), 3);
+    for(const MapPoint pt : gwb.getPointsInRadius(target.getPos(), target.getMilitaryRadius()))
     {
         // Im Nebel zählt, was dort zuletzt zu sehen war
-        const MapNode& node = gwb.GetNode(pt);
-        const bool isVisible = aii.IsVisible(pt);
+        const MapNode& node = gwb.getNode(pt);
+        const bool isVisible = aii.isVisible(pt);
         if((isVisible ? node.owner : node.fow[playerId].owner) != owner + 1)
             continue;
-        const bool isHeldByOther = helpers::contains_if(neighbours, [&](const nobBaseMilitary* other) {
-            return other != &target && other->GetPlayer() == owner && aii.IsVisible(other->GetPos())
-                   && gwb.CalcDistance(other->GetPos(), pt) <= other->GetMilitaryRadius();
+        const bool isHeldByOther = helpers::containsIf(neighbours, [&](const nobBaseMilitary* other) {
+            return other != &target && other->getPlayer() == owner && aii.isVisible(other->getPos())
+                   && gwb.calcDistance(other->getPos(), pt) <= other->getMilitaryRadius();
         });
         if(isHeldByOther)
             continue;
-        boost::optional<BuildingType> building;
+        std::optional<BuildingType> building;
         if(isVisible)
         {
-            const auto* object = gwb.GetSpecObj<noBaseBuilding>(pt);
-            if(object && object->GetGOT() != GO_Type::Buildingsite)
-                building = object->GetBuildingType();
-        } else if(node.fow[playerId].object && node.fow[playerId].object->GetType() == FoW_Type::Building)
-            building = static_cast<const fowBuilding&>(*node.fow[playerId].object).GetBuildingType();
-        if(building && pt != target.GetPos())
+            const auto* object = gwb.getSpecObj<noBaseBuilding>(pt);
+            if(object && object->getGOT() != GO_Type::Buildingsite)
+                building = object->getBuildingType();
+        } else if(node.fow[playerId].object && node.fow[playerId].object->getType() == FoW_Type::Building)
+            building = static_cast<const fowBuilding&>(*node.fow[playerId].object).getBuildingType();
+        if(building && pt != target.getPos())
         {
-            if(BuildingProperties::IsWareHouse(*building))
+            if(BuildingProperties::isWareHouse(*building))
                 ++attack.warehouses;
             else
                 attack.workplaces += rateWorkplace(*building, importance);
         }
-        switch(aii.GetSubsurfaceResource(pt))
+        switch(aii.getSubsurfaceResource(pt))
         {
             case AISubSurfaceResource::Coal: attack.resourceSpots += importance[GoodType::Coal]; break;
             case AISubSurfaceResource::Ironore: attack.resourceSpots += importance[GoodType::IronOre]; break;

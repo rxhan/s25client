@@ -50,7 +50,7 @@ int main(int argc, char** argv)
 
         if(args.count("seat"))
             options.seat = args["seat"].as<unsigned>();
-        options.ai = ParseAIOptions({args["ai"].as<std::string>()}).front();
+        options.ai = parseAIOptions({args["ai"].as<std::string>()}).front();
         options.liveAIs = args.count("live_ais") > 0;
         options.freePlay = args.count("free_play") > 0;
         options.repair = args.count("strict") == 0;
@@ -58,12 +58,12 @@ int main(int argc, char** argv)
         // The working directory is changed during the initialization
         const auto replayPath = boost::filesystem::absolute(args["replay"].as<std::string>());
         const auto resultPath = boost::filesystem::absolute(args["result"].as<std::string>());
-        RTTRCONFIG.Init();
+        RTTRCONFIG.init();
         LOG.setLogFilepath(boost::filesystem::temp_directory_path());
 
         ReplayBattle battle(replayPath, options);
-        battle.Run();
-        battle.WriteResult(resultPath);
+        battle.run();
+        battle.writeResult(resultPath);
     } catch(const std::exception& e)
     {
         bnw::cerr << "Error: " << e.what() << std::endl;

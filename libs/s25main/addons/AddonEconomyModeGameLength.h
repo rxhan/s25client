@@ -17,7 +17,7 @@
  *  Addon allows users to adjust the game length (for Economy Mode)
  */
 constexpr auto AddonEconomyModeGameLengthList =
-  helpers::make_array<std::chrono::minutes>(0, 15, 30, 60, 90, 120, 150, 180, 240, 480);
+  helpers::makeArray<std::chrono::minutes>(0, 15, 30, 60, 90, 120, 150, 180, 240, 480);
 // note that the game length of 0 is used internally for unlimited game length
 
 class AddonEconomyModeGameLength : public AddonList
@@ -28,7 +28,7 @@ class AddonEconomyModeGameLength : public AddonList
         for(const auto duration : AddonEconomyModeGameLengthList)
         {
             if(duration.count() == 0)
-                result.push_back("unlimited");
+                result.push_back(_("Unlimited"));
             else
                 result.push_back(helpers::format("%1%", helpers::withUnit(duration)));
         }

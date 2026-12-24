@@ -3,21 +3,25 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "GamePlayer.h"
+#include "RttrForeachPt.h"
 #include "buildings/nobMilitary.h"
 #include "factories/BuildingFactory.h"
 #include "helpers/Range.h"
+#include "pathfinding/FindPathReachable.h"
 #include "worldFixtures/CreateEmptyWorld.h"
 #include "worldFixtures/CreateSeaWorld.h"
 #include "worldFixtures/WorldFixture.h"
 #include "worldFixtures/terrainHelpers.h"
 #include "world/MapLoader.h"
+#include "nodeObjs/noEnvObject.h"
+#include "nodeObjs/noStaticObject.h"
 #include <boost/test/unit_test.hpp>
 #include <stdexcept>
 
 // LCOV_EXCL_START
 static std::ostream& operator<<(std::ostream& out, const FrontierDistance e)
 {
-    return out << static_cast<unsigned>(rttr::enum_cast(e));
+    return out << static_cast<unsigned>(rttr::enumCast(e));
 }
 // LCOV_EXCL_STOP
 
@@ -35,43 +39,44 @@ struct FrontierWorld : public WorldFixture<T_WorldCreator, 2, T_width, T_height>
 
     FrontierWorld()
     {
-        const GamePlayer& p0 = world.GetPlayer(0);
-        const GamePlayer& p1 = world.GetPlayer(1);
-        milBld0Pos = p0.GetHQPos() - MapPoint(0, 2);
-        milBld1Pos = p1.GetHQPos() - MapPoint(0, 2);
+        const GamePlayer& p0 = world.getPlayer(0);
+        const GamePlayer& p1 = world.getPlayer(1);
+        milBld0Pos = p0.getHQPos() - MapPoint(0, 2);
+        milBld1Pos = p1.getHQPos() - MapPoint(0, 2);
         if(std::is_same_v<T_WorldCreator, CreateEmptyWorld>)
         { // Assumed by distributions and sizes
             BOOST_TEST_REQUIRE(milBld0Pos.y == milBld1Pos.y);
         }
         // Destroy HQs so only buildings are checked
-        world.DestroyNO(p0.GetHQPos());
-        world.DestroyNO(p1.GetHQPos());
+        world.destroyNO(p0.getHQPos());
+        world.destroyNO(p1.getHQPos());
         milBld0 = dynamic_cast<nobMilitary*>(
-          BuildingFactory::CreateBuilding(world, BuildingType::Barracks, milBld0Pos, 0, Nation::Romans));
+          BuildingFactory::createBuilding(world, BuildingType::Barracks, milBld0Pos, 0, Nation::Romans));
         milBld1 = dynamic_cast<nobMilitary*>(
-          BuildingFactory::CreateBuilding(world, BuildingType::Watchtower, milBld1Pos, 1, Nation::Vikings));
+          BuildingFactory::createBuilding(world, BuildingType::Watchtower, milBld1Pos, 1, Nation::Vikings));
     }
 };
 using FrontierWorldSmall = FrontierWorld<34u, 20u>;
 using FrontierWorldMiddle = FrontierWorld<38u, 20u>;
 using FrontierWorldBig = FrontierWorld<60u, 20u>;
 using FrontierWorldSea = FrontierWorld<SmallSeaWorldDefault<2>::width, SmallSeaWorldDefault<2>::height, CreateSeaWorld>;
+using FrontierWorldStaticBlocker = WorldFixture<CreateEmptyWorld, 0, 20u, 12u>;
 
 } // namespace
 
 BOOST_FIXTURE_TEST_CASE(FrontierDistanceNear, FrontierWorldSmall)
 {
-    const auto tWater = GetWaterTerrain(world.GetDescription());
+    const auto tWater = getWaterTerrain(world.getDescription());
 
-    for(const auto y : helpers::range(1, +world.GetHeight()))
+    for(const auto y : helpers::range(1, +world.getHeight()))
     {
-        for(const auto x : helpers::range(1, +world.GetWidth()))
+        for(const auto x : helpers::range(1, +world.getWidth()))
         {
             MapPoint curPoint(x, y);
             if(curPoint == milBld0Pos || curPoint == milBld1Pos)
                 continue;
 
-            MapNode& mapPoint = world.GetNodeWriteable(curPoint);
+            MapNode& mapPoint = world.getNodeWriteable(curPoint);
             mapPoint.t1 = tWater;
             mapPoint.t2 = tWater;
         }
@@ -80,11 +85,11 @@ BOOST_FIXTURE_TEST_CASE(FrontierDistanceNear, FrontierWorldSmall)
     for(int i = 0; i <= 1; i++)
     {
         this->ggs.setSelection(AddonId::FRONTIER_DISTANCE_REACHABLE, i); // addon is active on second run
-        world.GetPlayer(0).RecalcMilitaryFlags();
-        world.GetPlayer(1).RecalcMilitaryFlags();
+        world.getPlayer(0).recalcMilitaryFlags();
+        world.getPlayer(1).recalcMilitaryFlags();
 
-        FrontierDistance distance0 = milBld0->GetFrontierDistance();
-        FrontierDistance distance1 = milBld1->GetFrontierDistance();
+        FrontierDistance distance0 = milBld0->getFrontierDistance();
+        FrontierDistance distance1 = milBld1->getFrontierDistance();
 
         BOOST_TEST(distance0 == distance1);
         BOOST_TEST(
@@ -98,18 +103,18 @@ BOOST_FIXTURE_TEST_CASE(FrontierDistanceNearOtherFields, FrontierWorldSmall)
     for(int terrain = 0; terrain < 2; terrain++)
     {
         TerrainKind searchedTerrain = terrain == 1 ? TerrainKind::Lava : TerrainKind::Snow;
-        const auto tUnreachable = world.GetDescription().terrain.find(
-          [searchedTerrain](const TerrainDesc& t) { return t.kind == searchedTerrain && t.Is(ETerrain::Unreachable); });
+        const auto tUnreachable = world.getDescription().terrain.find(
+          [searchedTerrain](const TerrainDesc& t) { return t.kind == searchedTerrain && t.is(ETerrain::Unreachable); });
 
-        for(const auto y : helpers::range(1, +world.GetHeight()))
+        for(const auto y : helpers::range(1, +world.getHeight()))
         {
-            for(const auto x : helpers::range(1, +world.GetWidth()))
+            for(const auto x : helpers::range(1, +world.getWidth()))
             {
                 MapPoint curPoint(x, y);
                 if(curPoint == milBld0Pos || curPoint == milBld1Pos)
                     continue;
 
-                MapNode& mapPoint = world.GetNodeWriteable(curPoint);
+                MapNode& mapPoint = world.getNodeWriteable(curPoint);
                 mapPoint.t1 = tUnreachable;
                 mapPoint.t2 = tUnreachable;
             }
@@ -118,11 +123,11 @@ BOOST_FIXTURE_TEST_CASE(FrontierDistanceNearOtherFields, FrontierWorldSmall)
         for(int i = 0; i <= 1; i++)
         {
             this->ggs.setSelection(AddonId::FRONTIER_DISTANCE_REACHABLE, i); // addon is active on second run
-            world.GetPlayer(0).RecalcMilitaryFlags();
-            world.GetPlayer(1).RecalcMilitaryFlags();
+            world.getPlayer(0).recalcMilitaryFlags();
+            world.getPlayer(1).recalcMilitaryFlags();
 
-            FrontierDistance distance0 = milBld0->GetFrontierDistance();
-            FrontierDistance distance1 = milBld1->GetFrontierDistance();
+            FrontierDistance distance0 = milBld0->getFrontierDistance();
+            FrontierDistance distance1 = milBld1->getFrontierDistance();
 
             BOOST_TEST(distance0 == distance1);
             BOOST_TEST(distance0
@@ -134,11 +139,11 @@ BOOST_FIXTURE_TEST_CASE(FrontierDistanceNearOtherFields, FrontierWorldSmall)
 
 BOOST_FIXTURE_TEST_CASE(FrontierDistanceMiddle, FrontierWorldMiddle)
 {
-    const DescIdx<TerrainDesc> tWater = GetWaterTerrain(world.GetDescription());
+    const DescIdx<TerrainDesc> tWater = getWaterTerrain(world.getDescription());
 
-    for(const auto y : helpers::range(1, +world.GetHeight()))
+    for(const auto y : helpers::range(1, +world.getHeight()))
     {
-        for(const auto x : helpers::range(1, +world.GetWidth()))
+        for(const auto x : helpers::range(1, +world.getWidth()))
         {
             MapPoint curPoint(x, y);
             if(curPoint == milBld0Pos || curPoint == milBld1Pos)
@@ -146,7 +151,7 @@ BOOST_FIXTURE_TEST_CASE(FrontierDistanceMiddle, FrontierWorldMiddle)
                 continue;
             }
 
-            MapNode& mapPoint = world.GetNodeWriteable(curPoint);
+            MapNode& mapPoint = world.getNodeWriteable(curPoint);
             mapPoint.t1 = tWater;
             mapPoint.t2 = tWater;
         }
@@ -155,11 +160,11 @@ BOOST_FIXTURE_TEST_CASE(FrontierDistanceMiddle, FrontierWorldMiddle)
     for(int i = 0; i <= 1; i++)
     {
         this->ggs.setSelection(AddonId::FRONTIER_DISTANCE_REACHABLE, i); // addon is active on second run
-        world.GetPlayer(0).RecalcMilitaryFlags();
-        world.GetPlayer(1).RecalcMilitaryFlags();
+        world.getPlayer(0).recalcMilitaryFlags();
+        world.getPlayer(1).recalcMilitaryFlags();
 
-        FrontierDistance distance0 = milBld0->GetFrontierDistance();
-        FrontierDistance distance1 = milBld1->GetFrontierDistance();
+        FrontierDistance distance0 = milBld0->getFrontierDistance();
+        FrontierDistance distance1 = milBld1->getFrontierDistance();
 
         BOOST_TEST(distance0 == distance1);
         BOOST_TEST(
@@ -170,11 +175,11 @@ BOOST_FIXTURE_TEST_CASE(FrontierDistanceMiddle, FrontierWorldMiddle)
 
 BOOST_FIXTURE_TEST_CASE(FrontierDistanceFar, FrontierWorldBig)
 {
-    const DescIdx<TerrainDesc> tWater = GetWaterTerrain(world.GetDescription());
+    const DescIdx<TerrainDesc> tWater = getWaterTerrain(world.getDescription());
 
-    for(const auto y : helpers::range(1, +world.GetHeight()))
+    for(const auto y : helpers::range(1, +world.getHeight()))
     {
-        for(const auto x : helpers::range(1, +world.GetWidth()))
+        for(const auto x : helpers::range(1, +world.getWidth()))
         {
             MapPoint curPoint(x, y);
             if(curPoint == milBld0Pos || curPoint == milBld1Pos)
@@ -182,7 +187,7 @@ BOOST_FIXTURE_TEST_CASE(FrontierDistanceFar, FrontierWorldBig)
                 continue;
             }
 
-            MapNode& node = world.GetNodeWriteable(curPoint);
+            MapNode& node = world.getNodeWriteable(curPoint);
             node.t1 = node.t2 = tWater;
         }
     }
@@ -190,11 +195,11 @@ BOOST_FIXTURE_TEST_CASE(FrontierDistanceFar, FrontierWorldBig)
     for(int i = 0; i <= 1; i++)
     {
         this->ggs.setSelection(AddonId::FRONTIER_DISTANCE_REACHABLE, i); // addon is active on second run
-        world.GetPlayer(0).RecalcMilitaryFlags();
-        world.GetPlayer(1).RecalcMilitaryFlags();
+        world.getPlayer(0).recalcMilitaryFlags();
+        world.getPlayer(1).recalcMilitaryFlags();
 
-        FrontierDistance distance0 = milBld0->GetFrontierDistance();
-        FrontierDistance distance1 = milBld1->GetFrontierDistance();
+        FrontierDistance distance0 = milBld0->getFrontierDistance();
+        FrontierDistance distance1 = milBld1->getFrontierDistance();
 
         BOOST_TEST_REQUIRE(distance0 == distance1);
         BOOST_TEST_REQUIRE(distance0 == FrontierDistance::Far); // every time inland
@@ -205,34 +210,34 @@ BOOST_FIXTURE_TEST_CASE(FrontierDistanceHarbor, FrontierWorldSea)
 {
     // With sea attacks
     this->ggs.setSelection(AddonId::SEA_ATTACK, 0);
-    milBld0->LookForEnemyBuildings(milBld1);
-    BOOST_TEST(milBld0->GetFrontierDistance() == FrontierDistance::Harbor);
+    milBld0->lookForEnemyBuildings(milBld1);
+    BOOST_TEST(milBld0->getFrontierDistance() == FrontierDistance::Harbor);
     this->ggs.setSelection(AddonId::SEA_ATTACK, 1);
-    milBld0->LookForEnemyBuildings(milBld1);
-    BOOST_TEST(milBld0->GetFrontierDistance() == FrontierDistance::Harbor);
+    milBld0->lookForEnemyBuildings(milBld1);
+    BOOST_TEST(milBld0->getFrontierDistance() == FrontierDistance::Harbor);
     // With sea attacks disabled
     this->ggs.setSelection(AddonId::SEA_ATTACK, 2);
-    milBld0->LookForEnemyBuildings(milBld1);
-    BOOST_TEST(milBld0->GetFrontierDistance() == FrontierDistance::Far);
+    milBld0->lookForEnemyBuildings(milBld1);
+    BOOST_TEST(milBld0->getFrontierDistance() == FrontierDistance::Far);
 }
 
 BOOST_FIXTURE_TEST_CASE(FrontierDistanceIslandTest, FrontierWorldMiddle)
 {
-    const DescIdx<TerrainDesc> tWater = GetWaterTerrain(world.GetDescription());
+    const DescIdx<TerrainDesc> tWater = getWaterTerrain(world.getDescription());
 
     // Little bit, but walkable water between the 2 buildings (middle of map)
     // and around the border big water
-    unsigned middle = world.GetWidth() / 2;
-    for(const auto y : helpers::range(1, +world.GetHeight()))
+    unsigned middle = world.getWidth() / 2;
+    for(const auto y : helpers::range(1, +world.getHeight()))
     {
-        for(const auto x : helpers::range(1, +world.GetWidth()))
+        for(const auto x : helpers::range(1, +world.getWidth()))
         {
             MapPoint curPoint(x, y);
 
-            if(curPoint.x < 5 || curPoint.x > world.GetWidth() - 5 || curPoint.y < 5
-               || curPoint.y > world.GetHeight() - 5 || (curPoint.x >= middle - 1 && curPoint.x <= middle))
+            if(curPoint.x < 5 || curPoint.x > world.getWidth() - 5 || curPoint.y < 5
+               || curPoint.y > world.getHeight() - 5 || (curPoint.x >= middle - 1 && curPoint.x <= middle))
             {
-                MapNode& mapPoint = world.GetNodeWriteable(curPoint);
+                MapNode& mapPoint = world.getNodeWriteable(curPoint);
                 mapPoint.t1 = tWater;
                 mapPoint.t2 = tWater;
             }
@@ -242,11 +247,11 @@ BOOST_FIXTURE_TEST_CASE(FrontierDistanceIslandTest, FrontierWorldMiddle)
     for(int i = 0; i <= 1; i++)
     {
         this->ggs.setSelection(AddonId::FRONTIER_DISTANCE_REACHABLE, i); // addon is active on second run
-        world.GetPlayer(0).RecalcMilitaryFlags();
-        world.GetPlayer(1).RecalcMilitaryFlags();
+        world.getPlayer(0).recalcMilitaryFlags();
+        world.getPlayer(1).recalcMilitaryFlags();
 
-        FrontierDistance distance0 = milBld0->GetFrontierDistance();
-        FrontierDistance distance1 = milBld1->GetFrontierDistance();
+        FrontierDistance distance0 = milBld0->getFrontierDistance();
+        FrontierDistance distance1 = milBld1->getFrontierDistance();
 
         BOOST_TEST_REQUIRE(distance0 == distance1);
         BOOST_TEST_REQUIRE(distance0 == FrontierDistance::Mid);
@@ -282,24 +287,24 @@ BOOST_FIXTURE_TEST_CASE(FrontierDistanceBug_815, WorldBig)
 {
     this->ggs.setSelection(AddonId::FRONTIER_DISTANCE_REACHABLE, 1);
 
-    GamePlayer& p0 = world.GetPlayer(0);
-    GamePlayer& p1 = world.GetPlayer(1);
+    GamePlayer& p0 = world.getPlayer(0);
+    GamePlayer& p1 = world.getPlayer(1);
 
-    const DescIdx<TerrainDesc> tWater = GetWaterTerrain(world.GetDescription());
+    const DescIdx<TerrainDesc> tWater = getWaterTerrain(world.getDescription());
 
-    unsigned middle = world.GetWidth() / 2;
+    unsigned middle = world.getWidth() / 2;
 
-    for(const auto y : helpers::range(1, +world.GetHeight()))
+    for(const auto y : helpers::range(1, +world.getHeight()))
     {
-        for(const auto x : helpers::range(1, +world.GetWidth()))
+        for(const auto x : helpers::range(1, +world.getWidth()))
         {
             MapPoint curPoint(x, y);
 
             // get an island
-            if(curPoint.x < 10 || curPoint.x > world.GetWidth() - 10 || curPoint.y < 10
-               || curPoint.y > world.GetHeight() - 10)
+            if(curPoint.x < 10 || curPoint.x > world.getWidth() - 10 || curPoint.y < 10
+               || curPoint.y > world.getHeight() - 10)
             {
-                MapNode& mapPoint = world.GetNodeWriteable(curPoint);
+                MapNode& mapPoint = world.getNodeWriteable(curPoint);
                 mapPoint.t1 = tWater;
                 mapPoint.t2 = tWater;
                 continue;
@@ -308,16 +313,16 @@ BOOST_FIXTURE_TEST_CASE(FrontierDistanceBug_815, WorldBig)
             // get bottleneck'ed passage on north of the island
             if((curPoint.x >= middle - 2 && curPoint.x <= middle + 2) && (curPoint.y > 20))
             {
-                MapNode& mapPoint = world.GetNodeWriteable(curPoint);
+                MapNode& mapPoint = world.getNodeWriteable(curPoint);
                 mapPoint.t1 = tWater;
                 mapPoint.t2 = tWater;
                 continue;
             }
 
             // get some water from the bottle neck to the west/east of the island
-            if(curPoint.x > 12 && curPoint.x < world.GetWidth() - 12 && curPoint.y > 20 && curPoint.y < 25)
+            if(curPoint.x > 12 && curPoint.x < world.getWidth() - 12 && curPoint.y > 20 && curPoint.y < 25)
             {
-                MapNode& mapPoint = world.GetNodeWriteable(curPoint);
+                MapNode& mapPoint = world.getNodeWriteable(curPoint);
                 mapPoint.t1 = tWater;
                 mapPoint.t2 = tWater;
                 continue;
@@ -327,24 +332,71 @@ BOOST_FIXTURE_TEST_CASE(FrontierDistanceBug_815, WorldBig)
 
     // side of p1 outside the bottle neck, this building will cause the bug
     MapPoint p1Far(middle + 5, 30);
-    BuildingFactory::CreateBuilding(world, BuildingType::Watchtower, p1Far, p1.GetPlayerId(), Nation::Romans);
+    BuildingFactory::createBuilding(world, BuildingType::Watchtower, p1Far, p1.getPlayerId(), Nation::Romans);
 
     // p1 s building, which should cause a frontier distance "near"
     MapPoint p1Near(middle + 5, 15);
     auto* milBld1 = dynamic_cast<nobMilitary*>(
-      BuildingFactory::CreateBuilding(world, BuildingType::Watchtower, p1Near, p1.GetPlayerId(), Nation::Romans));
+      BuildingFactory::createBuilding(world, BuildingType::Watchtower, p1Near, p1.getPlayerId(), Nation::Romans));
 
     // p0 s building, should be near, like p1 s but, will be far cause p1Far cant be reached (patch is longer then 40
     // units). It will override the NEAR-Distance from P1Near, when evaluating P1Far
     MapPoint p0Near(middle - 5, 15);
     auto* milBld0 = dynamic_cast<nobMilitary*>(
-      BuildingFactory::CreateBuilding(world, BuildingType::Watchtower, p0Near, p0.GetPlayerId(), Nation::Romans));
+      BuildingFactory::createBuilding(world, BuildingType::Watchtower, p0Near, p0.getPlayerId(), Nation::Romans));
 
-    FrontierDistance distance0 = milBld0->GetFrontierDistance();
-    FrontierDistance distance1 = milBld1->GetFrontierDistance();
+    FrontierDistance distance0 = milBld0->getFrontierDistance();
+    FrontierDistance distance1 = milBld1->getFrontierDistance();
 
     BOOST_TEST_REQUIRE(distance0 == FrontierDistance::Near);
     BOOST_TEST_REQUIRE(distance1 == FrontierDistance::Near);
 }
 
+BOOST_FIXTURE_TEST_CASE(FrontierDistanceReachabilityConsidersStaticObjectBlockers, FrontierWorldStaticBlocker)
+{
+    const DescIdx<TerrainDesc> tWater = getWaterTerrain(world.getDescription());
+    const unsigned corridorY = 6;
+    const MapPoint startPt(2, corridorY);
+    const MapPoint endPt(10, corridorY);
+    constexpr unsigned maxPathLen = 8;
+
+    RTTR_FOREACH_PT(MapPoint, world.getSize())
+    {
+        if(pt.y == corridorY && pt.x >= startPt.x && pt.x <= endPt.x)
+            continue;
+
+        MapNode& node = world.getNodeWriteable(pt);
+        node.t1 = tWater;
+        node.t2 = tWater;
+    }
+
+    BOOST_TEST_REQUIRE(doesReachablePathExist(world, startPt, endPt, maxPathLen));
+
+    for(const unsigned x : helpers::range<MapCoord>(startPt.x + 1, endPt.x))
+    {
+        const MapPoint passablePt(x, corridorY);
+        world.destroyNO(passablePt, false);
+        world.setNO(passablePt, new noStaticObject(passablePt, 0, 0, 0));
+    }
+
+    BOOST_TEST_REQUIRE(doesReachablePathExist(world, startPt, endPt, maxPathLen));
+
+    for(const unsigned x : helpers::range<MapCoord>(startPt.x + 1, endPt.x))
+    {
+        const MapPoint passablePt(x, corridorY);
+        world.destroyNO(passablePt, false);
+        world.setNO(passablePt, new noEnvObject(passablePt, 0, 0));
+    }
+
+    BOOST_TEST_REQUIRE(doesReachablePathExist(world, startPt, endPt, maxPathLen));
+
+    for(const unsigned x : helpers::range<MapCoord>(startPt.x + 1, endPt.x))
+    {
+        const MapPoint blockerPt(x, corridorY);
+        world.destroyNO(blockerPt, false);
+        world.setNO(blockerPt, new noStaticObject(blockerPt, 0, 0, 1));
+    }
+
+    BOOST_TEST_REQUIRE(!doesReachablePathExist(world, startPt, endPt, maxPathLen));
+}
 BOOST_AUTO_TEST_SUITE_END()

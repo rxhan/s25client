@@ -20,9 +20,9 @@ Inventory makeInventory(std::initializer_list<std::pair<GoodType, unsigned>> goo
     Inventory inventory;
     inventory.clear();
     for(const auto& good : goods)
-        inventory.Add(good.first, good.second);
+        inventory.add(good.first, good.second);
     for(const auto& job : people)
-        inventory.Add(job.first, job.second);
+        inventory.add(job.first, job.second);
     return inventory;
 }
 
@@ -134,7 +134,7 @@ BOOST_AUTO_TEST_CASE(MakesToolsAndStonesOnlyIfShort)
 
     // Without ore the metalworks would be useless
     Inventory noOre = lowWares();
-    noOre.Remove(GoodType::IronOre, noOre[GoodType::IronOre]);
+    noOre.remove(GoodType::IronOre, noOre[GoodType::IronOre]);
     BOOST_TEST(computeOpeningPlan(noOre, {}).target[BuildingType::Metalworks] == 0);
 }
 

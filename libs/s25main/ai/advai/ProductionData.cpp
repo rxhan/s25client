@@ -62,17 +62,22 @@ namespace {
         set(B::Catapult, Q::House);
 
         // --- Holz & Bau ---
-        prod(B::Woodcutter, Q::Hut, G::Wood, {});  res(B::Woodcutter, AIResource::Wood);
-        set(B::Forester, Q::Hut);                  res(B::Forester, AIResource::Plantspace);
+        prod(B::Woodcutter, Q::Hut, G::Wood, {});
+        res(B::Woodcutter, AIResource::Wood);
+        set(B::Forester, Q::Hut);
+        res(B::Forester, AIResource::Plantspace);
         prod(B::Sawmill, Q::House, G::Boards, {G::Wood});
-        prod(B::Quarry, Q::Hut, G::Stones, {});    res(B::Quarry, AIResource::Stones);
+        prod(B::Quarry, Q::Hut, G::Stones, {});
+        res(B::Quarry, AIResource::Stones);
         prod(B::Well, Q::Hut, G::Water, {});
 
         // --- Nahrung ---
-        prod(B::Farm, Q::Castle, G::Grain, {});    res(B::Farm, AIResource::Plantspace);
+        prod(B::Farm, Q::Castle, G::Grain, {});
+        res(B::Farm, AIResource::Plantspace);
         prod(B::Mill, Q::House, G::Flour, {G::Grain});
         prod(B::Bakery, Q::House, G::Bread, {G::Flour, G::Water});
-        prod(B::Fishery, Q::Hut, G::Fish, {});     res(B::Fishery, AIResource::Fish);
+        prod(B::Fishery, Q::Hut, G::Fish, {});
+        res(B::Fishery, AIResource::Fish);
         prod(B::Hunter, Q::Hut, G::Meat, {});
         prod(B::PigFarm, Q::Castle, G::Ham, {G::Grain, G::Water});
         prod(B::Slaughterhouse, Q::House, G::Meat, {G::Ham});
@@ -80,10 +85,14 @@ namespace {
         set(B::DonkeyBreeder, Q::Castle).inputs = {G::Grain, G::Water};
 
         // --- Bergbau ---
-        mine(B::GraniteMine, G::Stones); res(B::GraniteMine, AIResource::Granite);
-        mine(B::CoalMine, G::Coal);      res(B::CoalMine, AIResource::Coal);
-        mine(B::IronMine, G::IronOre);   res(B::IronMine, AIResource::Ironore);
-        mine(B::GoldMine, G::Gold);      res(B::GoldMine, AIResource::Gold);
+        mine(B::GraniteMine, G::Stones);
+        res(B::GraniteMine, AIResource::Granite);
+        mine(B::CoalMine, G::Coal);
+        res(B::CoalMine, AIResource::Coal);
+        mine(B::IronMine, G::IronOre);
+        res(B::IronMine, AIResource::Ironore);
+        mine(B::GoldMine, G::Gold);
+        res(B::GoldMine, AIResource::Gold);
 
         // --- Metall / Gold ---
         prod(B::Ironsmelter, Q::House, G::Iron, {G::IronOre, G::Coal});

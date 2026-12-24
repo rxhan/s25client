@@ -7,7 +7,7 @@
 
 #include "gameTypes/GoodTypes.h"
 #include "gameTypes/MapCoordinates.h"
-#include <boost/optional.hpp>
+#include <optional>
 #include <string>
 
 namespace advai {
@@ -29,7 +29,7 @@ struct TeamMessage
     /// Bei NeedGood steht Brot für jede Nahrung der Bergleute
     GoodType good = GoodType::Nothing;
     unsigned count = 0; ///< 0 = nicht angegeben
-    MapPoint pos = MapPoint::Invalid();
+    MapPoint pos = MapPoint::invalid();
     unsigned percent = 0;    ///< vorhandener Anteil der für den Angriff nötigen Stärke
     std::string player = {}; ///< Empfänger oder Gegner, wird beim Lesen nicht gefüllt
 };
@@ -39,7 +39,7 @@ bool isGermanGame();
 std::string goodName(GoodType good, bool german);
 std::string formatTeamMessage(const TeamMessage& msg, bool german);
 /// Versteht Deutsch und Englisch, auch frei geschriebene Sätze wie "Mir fehlt Kohle"
-boost::optional<TeamMessage> parseTeamMessage(const std::string& text);
+std::optional<TeamMessage> parseTeamMessage(const std::string& text);
 
 /// Kleinbuchstaben, Satzzeichen als Leerzeichen und je ein Leerzeichen am Rand
 std::string normalizeChatText(const std::string& text);

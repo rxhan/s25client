@@ -64,10 +64,7 @@ namespace {
                || type == BuildingType::Ironsmelter;
     }
 
-    bool isFood(GoodType good)
-    {
-        return good == GoodType::Fish || good == GoodType::Meat || good == GoodType::Bread;
-    }
+    bool isFood(GoodType good) { return good == GoodType::Fish || good == GoodType::Meat || good == GoodType::Bread; }
 
     bool usesGood(BuildingType type, GoodType good)
     {
@@ -115,7 +112,7 @@ namespace {
     }
 } // namespace
 
-EconomyGoals planEconomyGoals(const std::vector<GoodType>& goodsToCollect, boost::optional<unsigned> minutesLeft,
+EconomyGoals planEconomyGoals(const std::vector<GoodType>& goodsToCollect, std::optional<unsigned> minutesLeft,
                               unsigned stopMinutes, unsigned soldierStopMinutes)
 {
     EconomyGoals goals;
