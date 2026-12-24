@@ -2832,7 +2832,7 @@ int AdvancedAIPlayer::neutralLandValue(MapPoint pt, unsigned radius) const
     return value;
 }
 
-boost::optional<int> AdvancedAIPlayer::landLostWithout(const nobMilitary& building) const
+boost::optional<int> AdvancedAIPlayer::landLostWithout(const nobMilitary& building, const int buildingCost) const
 {
     const auto keepsLand = [&](const nobBaseMilitary& other, MapPoint pt) {
         if(&other == &building || other.GetPlayer() != playerId)
@@ -2846,6 +2846,7 @@ boost::optional<int> AdvancedAIPlayer::landLostWithout(const nobMilitary& buildi
     int value = 0;
     // Auch an der neuen Grenze bleiben weder Gebäude noch Wege stehen
     std::set<unsigned> unusable;
+    std::set<const noBase*> lostBuildings;
     for(MapPoint pt : collectPoints(building.GetPos(), building.GetMilitaryRadius()))
     {
         if(!aii.IsOwnTerritory(pt)
@@ -2859,7 +2860,13 @@ boost::optional<int> AdvancedAIPlayer::landLostWithout(const nobMilitary& buildi
                 obj = gwb.GetNO(gwb.GetNeighbour(n, Direction::NorthWest));
             if(obj != &building
                && (obj->GetType() == NodalObjectType::Building || obj->GetType() == NodalObjectType::Buildingsite))
-                return boost::none;
+            {
+                const BuildingType type = static_cast<const noBaseBuilding*>(obj)->GetBuildingType();
+                if(buildingCost <= 0 || !BuildingProperties::IsUsual(type))
+                    return boost::none;
+                if(lostBuildings.insert(obj).second)
+                    value += buildingCost;
+            }
             unusable.insert(gwb.GetIdx(n));
         }
         value += 1 + missingOreBonus(pt);
@@ -2874,7 +2881,7 @@ boost::optional<int> AdvancedAIPlayer::landLostWithout(const nobMilitary& buildi
             const noBase* obj = gwb.GetNO(gwb.GetNeighbour(node->GetPos(), Direction::NorthWest));
             if(obj != &building
                && (obj->GetType() == NodalObjectType::Building || obj->GetType() == NodalObjectType::Buildingsite)
-               && after.count(node) == 0)
+               && after.count(node) == 0 && lostBuildings.count(obj) == 0)
                 return boost::none;
         }
     }
@@ -3119,6 +3126,28 @@ bool AdvancedAIPlayer::replaceUnmannedBuilding()
     return false;
 }
 
+bool AdvancedAIPlayer::lacksOre(const BuildingType mine, const AIResource ore) const
+{
+    return total(mine) == 0 && mineableSpots(ore) == 0;
+}
+
+std::vector<MapPoint> AdvancedAIPlayer::lackingOreFields() const
+{
+    const bool lacksCoal = lacksOre(BuildingType::CoalMine, AIResource::Coal);
+    const bool lacksIron = lacksOre(BuildingType::IronMine, AIResource::Ironore);
+    std::vector<MapPoint> fields;
+    if(!lacksCoal && !lacksIron)
+        return fields;
+    RTTR_FOREACH_PT(MapPoint, gwb.GetSize())
+    {
+        if(gwb.GetNode(pt).owner == 0 && aii.GetBuildingQualityAnyOwner(pt) == BuildingQuality::Mine
+           && ((lacksCoal && aii.GetResourceRating(pt, AIResource::Coal) > 0)
+               || (lacksIron && aii.GetResourceRating(pt, AIResource::Ironore) > 0)))
+            fields.push_back(pt);
+    }
+    return fields;
+}
+
 void AdvancedAIPlayer::relocateSoldiers()
 {
     if(AIParams::get().relocateSoldiers == 0 || currentGF_ < nextRelocationGF_ || !soldiersScarce())
@@ -3133,10 +3162,23 @@ void AdvancedAIPlayer::relocateSoldiers()
     // Bestes fertiges Gebäude, für das kein Soldat mehr da ist
     int gain = 0;
     int stationed = 0;
+    // Wie weit fehlt es von den besetzten und von den leeren Gebäuden noch bis zum nächsten Erz?
+    const int buildingCost = AIParams::get().relocateForOre;
+    const std::vector<MapPoint> oreFields = buildingCost > 0 ? lackingOreFields() : std::vector<MapPoint>{};
+    int mannedOreDistance = INT_MAX;
+    int unmannedOreDistance = INT_MAX;
     for(const nobMilitary* mb : aii.GetMilitaryBuildings())
     {
+        const bool isUnmanned = mb->IsNewBuilt() && mb->GetNumTroops() == 0;
+        for(const MapPoint pt : oreFields)
+        {
+            const int distance =
+              static_cast<int>(gwb.CalcDistance(mb->GetPos(), pt)) - static_cast<int>(mb->GetMilitaryRadius());
+            int& closest = isUnmanned ? unmannedOreDistance : mannedOreDistance;
+            closest = std::min(closest, distance);
+        }
         stationed += static_cast<int>(mb->GetNumTroops());
-        if(mb->IsNewBuilt() && mb->GetNumTroops() == 0)
+        if(isUnmanned)
             gain = std::max(gain, neutralLandValue(mb->GetPos(), mb->GetMilitaryRadius()));
     }
     // Die Reserve der Lager rückt nicht aus
@@ -3147,6 +3189,8 @@ void AdvancedAIPlayer::relocateSoldiers()
     if(gain == 0 || soldiersAvailable() > stationed)
         return;
 
+    // Ohne Erz kommt nie wieder ein Soldat hinzu, dann ist der Weg dorthin auch ein paar Betriebe wert
+    const bool leadsToOre = unmannedOreDistance < mannedOreDistance;
     const nobMilitary* cheapest = nullptr;
     int lowestLoss = 0;
     for(const nobMilitary* mb : aii.GetMilitaryBuildings())
@@ -3154,7 +3198,7 @@ void AdvancedAIPlayer::relocateSoldiers()
         if(mb->IsNewBuilt() || mb->GetFrontierDistance() != FrontierDistance::Far || !mb->IsDemolitionAllowed()
            || mb->IsUnderAttack() || mb->GetPos() == upgradeBldPos_ || mb->GetPos() == promotionHubPos_)
             continue;
-        const boost::optional<int> loss = landLostWithout(*mb);
+        const boost::optional<int> loss = landLostWithout(*mb, leadsToOre ? buildingCost : 0);
         if(loss && (!cheapest || *loss < lowestLoss))
         {
             cheapest = mb;
@@ -3163,7 +3207,7 @@ void AdvancedAIPlayer::relocateSoldiers()
     }
     // Der Umzug kostet ein Gebäude, er muss sich deutlich lohnen
     constexpr int kMinProfit = 20;
-    if(!cheapest || gain < lowestLoss + kMinProfit)
+    if(!cheapest || (!leadsToOre && gain < lowestLoss + kMinProfit))
         return;
     aii.DestroyBuilding(cheapest->GetPos());
     constexpr unsigned kWaitGF = 1000;
@@ -3577,12 +3621,8 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
             break;
     }
     // Ohne Erz im eigenen Land gibt es keine Waffen, dann lohnt sich auch eine lange Straße zu neuem Land
-    const auto missesOre = [&](BuildingType mine, AIResource ore) {
-        return total(mine) == 0 && mineableSpots(ore) == 0;
-    };
     if(!placed && AIParams::get().longRoadsForLand != 0 && soldiersAvailable() > totalMilitary()
-       && (missesOre(BuildingType::IronMine, AIResource::Ironore)
-           || missesOre(BuildingType::CoalMine, AIResource::Coal)))
+       && (lacksOre(BuildingType::IronMine, AIResource::Ironore) || lacksOre(BuildingType::CoalMine, AIResource::Coal)))
     {
         constexpr std::size_t kMaxTries = 5;
         std::stable_sort(unreachable.begin(), unreachable.end(),
