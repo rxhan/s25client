@@ -21,6 +21,7 @@
 #include "gameTypes/Inventory.h"
 #include "gameData/BuildingProperties.h"
 #include "gameData/JobConsts.h"
+#include "gameData/MilitaryConsts.h"
 #include "gameData/ToolConsts.h"
 
 #include <algorithm>
@@ -35,10 +36,10 @@ namespace {
     constexpr unsigned kSameGoodGF = 6000; ///< frühestens dann wieder um dieselbe Ware bitten
     constexpr unsigned kMaxUnanswered = 3; ///< danach wird der Abstand nicht mehr größer
     constexpr unsigned kAnyGoodGF = 2400;
-    constexpr unsigned kHelpGF = 6000;
+    constexpr unsigned kHelpGF = 9000;
     constexpr unsigned kProposalGF = 3000;
     constexpr unsigned kProposalValidGF = 300; ///< so lange gilt eine Zusage zu einem vorgeschlagenen Angriff
-    constexpr unsigned kAnnounceGF = 6000;
+    constexpr unsigned kAnnounceGF = 12000;
     constexpr unsigned kFocusGF = 12000;
     constexpr unsigned kReinforceGF = 4000;
     constexpr unsigned kKeepReinforcementGF = 12000;
@@ -457,6 +458,13 @@ void AdvancedAIPlayer::proposeAttack(const nobBaseMilitary& target, const unsign
 {
     if(!plansAttacksWithTeam() || (lastProposalGF_ != 0 && currentGF_ < lastProposalGF_ + kProposalGF)
        || !hasTeammate())
+        return;
+    // Nur fragen, wenn ein Verbündeter nah genug am Ziel steht
+    const auto nearbyBuildings = gwb.LookForMilitaryBuildings(target.GetPos(), 2);
+    if(!helpers::contains_if(nearbyBuildings, [&](const nobBaseMilitary* building) {
+           return isTeammate(building->GetPlayer()) && BuildingProperties::IsMilitary(building->GetBuildingType())
+                  && gwb.CalcDistance(building->GetPos(), target.GetPos()) < BASE_ATTACKING_DISTANCE;
+       }))
         return;
     TeamMessage msg{TeamMessageType::ProposeAttack};
     msg.pos = target.GetPos();
