@@ -33,7 +33,7 @@ struct Situation
     // --- Spieleinstellungen ---
     StartWares startWares = StartWares::Normal;
     unsigned maxRank = 4;
-    /// Ob es sich lohnt, anzugreifen (nicht im friedlichen Modus oder im Wirtschaftsmodus)
+    /// Ob es sich lohnt, anzugreifen (nicht im friedlichen Modus)
     bool attacksUseful = true;
 
     // --- Karte ---

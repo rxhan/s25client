@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "EconomyModeHandler.h"
 #include "FindWhConditions.h"
 #include "GamePlayer.h"
 #include "PointOutput.h"
@@ -1243,6 +1244,56 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpNeedlessBuildingsInTheHinterland, Front
                                         curPlayer, Nation::Romans);
     connectEastwards(needlessPos, 3);
     BOOST_TEST(runUntil(30000, [&] { return world.GetSpecObj<nobMilitary>(needlessPos) == nullptr; }));
+}
+
+namespace {
+/// The enemy has a warehouse behind a weakly manned building
+struct EconomyModeFrontFixture : FrontFixture
+{
+    MapPoint enemyPos;
+
+    void startGame(unsigned numMinutes, unsigned numCounterAttackers)
+    {
+        ggs.objective = GameObjective::EconomyMode;
+        world.setEconHandler(std::make_unique<EconomyModeHandler>(em.GetCurrentGF() + numMinutes * 1200));
+        const MapPoint frontPos = world.MakeMapPoint(hqPos + Position(12, 0));
+        enemyPos = world.MakeMapPoint(frontPos + Position(16, 0));
+        addMilitary(BuildingType::Barracks, enemyPos, curPlayer + 1, 1, 0);
+        BuildingFactory::CreateBuilding(world, BuildingType::Storehouse, world.MakeMapPoint(enemyPos + Position(4, 0)),
+                                        curPlayer + 1, Nation::Romans);
+        if(numCounterAttackers > 0)
+            addMilitary(BuildingType::Fortress, world.MakeMapPoint(enemyPos + Position(0, 8)), curPlayer + 1,
+                        numCounterAttackers, 4);
+        addMilitary(BuildingType::Fortress, frontPos, curPlayer, 8, 4);
+        // The border is close enough to see the target
+        world.MakeVisibleAroundPoint(enemyPos, 10, curPlayer);
+        for(const MapPoint pt : world.GetPointsInRadius(enemyPos, 10))
+            world.GetNodeWriteable(pt).fow[curPlayer].visibility = Visibility::Visible;
+    }
+    bool isAttacked()
+    {
+        const auto* target = world.GetSpecObj<nobMilitary>(enemyPos);
+        return !target || target->GetPlayer() == curPlayer || target->IsUnderAttack();
+    }
+};
+} // namespace
+
+BOOST_FIXTURE_TEST_CASE(AdvancedAIAttacksWarehouseInEconomyMode, EconomyModeFrontFixture)
+{
+    startGame(60, 0);
+    BOOST_TEST(runUntil(3000, [&] { return isAttacked(); }));
+}
+
+BOOST_FIXTURE_TEST_CASE(AdvancedAIDoesNotAttackShortlyBeforeTheEndOfEconomyMode, EconomyModeFrontFixture)
+{
+    startGame(2, 0);
+    BOOST_TEST(!runUntil(3000, [&] { return isAttacked(); }));
+}
+
+BOOST_FIXTURE_TEST_CASE(AdvancedAIAvoidsCounterAttackInEconomyMode, EconomyModeFrontFixture)
+{
+    startGame(60, 9);
+    BOOST_TEST(!runUntil(3000, [&] { return isAttacked(); }));
 }
 
 namespace {
