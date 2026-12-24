@@ -114,12 +114,13 @@ struct AIParams
     int lookoutTowers = 1;        // Spähturm, wenn nahe Ziele nicht zu sehen sind
     int joinRoadNetworks = 1;     // getrennte Wegenetze der Lager wieder verbinden
     int joinCutOffLand = 2; // Land ohne Verbindung zum Wegenetz anschließen, 2 = auch hinter dichtem Wald, 0 = aus
-    int earlyGoldMine = 1;        // einen Bergmann für das erste Goldbergwerk freihalten
-    int claimFirstGold = 1;       // mit Kohle und Eisen, aber ohne Gold im eigenen Land, zuerst dorthin ausbreiten
-    int weaponsBeforeGranite = 1; // Granitbergwerk erst, wenn Kohle und Eisen je einen Bergmann haben
-    int clearingWoodcutters = 4;  // so viele Holzfäller gleichzeitig roden Wald auf dem Weg nach vorn, 0 = aus
-    int hubMinPrivates = 10;      // so viele Gefreite braucht es, damit sich eine Kaserne lohnt
-    int privatesPerGoldMine = 40; // je so viele unbeförderte Soldaten ein Goldbergwerk mehr, 0 = aus
+    int earlyGoldMine = 1;  // einen Bergmann für das erste Goldbergwerk freihalten
+    int claimFirstGold = 1; // mit Kohle und Eisen, aber ohne Gold im eigenen Land, zuerst dorthin ausbreiten
+    int weaponsBeforeGranite = 1;  // Granitbergwerk erst, wenn Kohle und Eisen je einen Bergmann haben
+    int clearingWoodcutters = 4;   // so viele Holzfäller gleichzeitig roden Wald auf dem Weg nach vorn, 0 = aus
+    int noForestersAtClearing = 1; // ... und dort keine Förster, die den Wald wieder aufforsten
+    int hubMinPrivates = 10;       // so viele Gefreite braucht es, damit sich eine Kaserne lohnt
+    int privatesPerGoldMine = 40;  // je so viele unbeförderte Soldaten ein Goldbergwerk mehr, 0 = aus
     int goldLandWeight = 3;       // Zuschlag je Goldfeld beim Expandieren, solange ein Goldbergwerk fehlt
     int inlandReserve = 0;        // Besatzung im Hinterland ohne Kaserne (0 = je ein Soldat), -1 = Regler mil4
     int duelStrength = 1;         // Kampfstärke nach Zweikampf-Chancen statt nach Trefferpunkten
@@ -130,6 +131,8 @@ struct AIParams
     int oreLandWeight = 8;        // Zuschlag je Feld mit Kohle oder Eisen, solange dafür Bergwerke fehlen
     int toolPlan = 1;             // Werkzeug nach Dringlichkeit, Schlosserei ohne Bedarf aus, Schmieden laufen weiter
     int ordersPerMetalworks = 3;  // so viele offene Werkzeugbestellungen je Schlosserei (nur mit Addon)
+    int scarceIronOre = 60;       // liegt weniger Eisenerz im eigenen Land, geht das Eisen zuerst in Waffen, 0 = aus
+    int longRoadsForLand = 1;     // ohne Kohle oder Eisen im Land Militärgebäude auch mit langer Straße bauen
     int minersBeforeWeapons = 5;  // bis zu so vielen Bergleuten geht das Eisen zuerst in Spitzhacken, 0 = aus
     int economyBeforeWeapons = 60; // bis zu so vielen Betrieben geht Eisen zuerst in fehlendes Werkzeug, 0 = aus
     int weaponsFromEconomy = 40;   // ab so vielen Betrieben Schmiede, Brauerei und Eselzucht bauen, 0 = sofort
@@ -313,6 +316,7 @@ private:
         getI("joinRoadNetworks", p.joinRoadNetworks);
         getI("joinCutOffLand", p.joinCutOffLand);
         getI("clearingWoodcutters", p.clearingWoodcutters);
+        getI("noForestersAtClearing", p.noForestersAtClearing);
         getI("earlyGoldMine", p.earlyGoldMine);
         getI("claimFirstGold", p.claimFirstGold);
         getI("weaponsBeforeGranite", p.weaponsBeforeGranite);
@@ -325,6 +329,8 @@ private:
         getI("toolPlan", p.toolPlan);
         getI("ordersPerMetalworks", p.ordersPerMetalworks);
         getI("minersBeforeWeapons", p.minersBeforeWeapons);
+        getI("scarceIronOre", p.scarceIronOre);
+        getI("longRoadsForLand", p.longRoadsForLand);
         getI("economyBeforeWeapons", p.economyBeforeWeapons);
         getI("weaponsFromEconomy", p.weaponsFromEconomy);
         getI("economyFirstUntilGF", p.economyFirstUntilGF);

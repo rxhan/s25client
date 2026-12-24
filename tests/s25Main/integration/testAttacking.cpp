@@ -5,6 +5,7 @@
 #include "GameEvent.h"
 #include "PointOutput.h"
 #include "Ware.h"
+#include "ai/advai/AdvancedAIPlayer.h"
 #include "buildings/nobBaseWarehouse.h"
 #include "buildings/nobMilitary.h"
 #include "factories/BuildingFactory.h"
@@ -16,6 +17,7 @@
 #include "helpers/Range.h"
 #include "helpers/containerUtils.h"
 #include "helpers/pointerContainerUtils.h"
+#include "network/GameMessage_Chat.h"
 #include "pathfinding/FindPathForRoad.h"
 #include "worldFixtures/WorldWithGCExecution.h"
 #include "worldFixtures/initGameRNG.hpp"
@@ -577,6 +579,51 @@ BOOST_FIXTURE_TEST_CASE(TroopLimitKeepsOrderedRestrictedSoldier, AttackFixture<>
     BOOST_TEST_REQUIRE(milBld0->GetNumTroops() == 1u);
     BOOST_TEST_REQUIRE(hq->GetNumRealFigures(soldierJob) + 1 == hqSoldiersBefore);
     BOOST_TEST_REQUIRE(milBld0->GetLeavingFigures().empty());
+}
+
+BOOST_FIXTURE_TEST_CASE(AdvancedAICommentsConquest, AttackFixture<>)
+{
+    AddSoldiers(milBld0Pos, 0, 6);
+    AddSoldiers(milBld1Pos, 1, 0);
+    world.GetPlayer(0).name = "Attacker";
+    world.GetPlayer(1).name = "Victim";
+    for(unsigned i = 0; i < 2; ++i)
+        world.GetPlayer(i).ps = PlayerState::AI;
+    RTTR_SKIP_GFS(700); // Too late for a greeting
+
+    advai::AdvancedAIPlayer attacker(0, world, AI::Level::Hard), victim(1, world, AI::Level::Hard);
+    std::array<std::vector<std::string>, 2> messages;
+    const auto runAIs = [&](unsigned numGFs) {
+        for(unsigned gf = 0; gf < numGFs; ++gf)
+        {
+            em.ExecuteNextGF();
+            for(AIPlayer* ai : std::array<AIPlayer*, 2>{&attacker, &victim})
+            {
+                ai->RunGF(em.GetCurrentGF(), true);
+                ai->FetchGameCommands(); // Only the attack below matters
+                for(const auto& msg : ai->getAIInterface().FetchChatMessages())
+                    messages[ai->GetPlayerId()].push_back(msg->text);
+            }
+        }
+    };
+    runAIs(1);
+    this->Attack(milBld1Pos, 5, false);
+    for(unsigned i = 0; i < 50 && milBld1->GetPlayer() != curPlayer; ++i)
+        runAIs(100);
+    BOOST_TEST_REQUIRE(milBld1->GetPlayer() == curPlayer);
+    runAIs(200);
+    BOOST_TEST_REQUIRE(messages[0].size() == 1u);
+    BOOST_TEST(messages[0][0].find("Victim") != std::string::npos);
+    BOOST_TEST_REQUIRE(messages[1].size() == 1u);
+    BOOST_TEST(messages[1][0].find("Attacker") != std::string::npos);
+
+    // Demolishing an own building is not a loss
+    advai::AdvancedAIPlayer other(0, world, AI::Level::Hard);
+    other.RunGF(em.GetCurrentGF(), true);
+    world.DestroyNO(milBld0Pos);
+    for(unsigned gf = 1; gf < 300; ++gf)
+        other.RunGF(em.GetCurrentGF() + gf, true);
+    BOOST_TEST(other.getAIInterface().FetchChatMessages().empty());
 }
 
 BOOST_FIXTURE_TEST_CASE(ConquerBldCoinAddonEnable, AttackFixture<>)
