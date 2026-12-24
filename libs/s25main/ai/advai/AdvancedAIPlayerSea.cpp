@@ -749,7 +749,8 @@ void AdvancedAIPlayer::joinGarrisonNetworks(const nobHarborBuilding& harbor)
 
 bool AdvancedAIPlayer::isDecidedAtSea() const
 {
-    if(hasEnemyOnlyBySea())
+    // Wartet die Armee an den Häfen, hält sonst schon eine einzige gescheiterte Erkundung sie für immer auf
+    if(hasEnemyOnlyBySea() || fightsFromHarbors())
         return true;
     // Bei vielen Inseln behält ein geschlagener Gegner dort Häfen, die nur per Schiff zu finden sind
     const auto numAcrossSea = std::count_if(usefulHarbors_.begin(), usefulHarbors_.end(), [&](const HarborId harborId) {
