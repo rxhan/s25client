@@ -2,13 +2,16 @@
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "EconomyModeHandler.h"
 #include "FindWhConditions.h"
+#include "GameCommands.h"
 #include "GamePlayer.h"
 #include "PointOutput.h"
 #include "RoadSegment.h"
 #include "RttrForeachPt.h"
 #include "Ware.h"
 #include "addons/const_addons.h"
+#include "ai/AIInterface.h"
 #include "ai/AIPlayer.h"
 #include "ai/advai/AdvancedAIPlayer.h"
 #include "ai/advai/ChatComments.h"
@@ -20,10 +23,12 @@
 #include "buildings/nobUsual.h"
 #include "factories/AIFactory.h"
 #include "factories/BuildingFactory.h"
+#include "figures/nofHunter.h"
 #include "figures/nofPassiveSoldier.h"
 #include "helpers/EnumRange.h"
 #include "helpers/containerUtils.h"
 #include "network/GameMessage_Chat.h"
+#include "notifications/BuildingNote.h"
 #include "notifications/NodeNote.h"
 #include "worldFixtures/WorldWithGCExecution.h"
 #include "nodeObjs/noFlag.h"
@@ -468,6 +473,74 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIReenablesArmory, BiggerWorldWithGCExecution)
 }
 
 // Tools are ordered once and not again and again until the metalworks is busy for hours
+namespace {
+/// A manned hunter without any animal around
+struct HunterFixture : LargeWorldWithGCExecution
+{
+    const MapPoint hunterPos;
+    unsigned numFailedHunts = 0;
+
+    HunterFixture() : hunterPos(world.MakeMapPoint(hqPos + Position(4, 0)))
+    {
+        auto* hunter = static_cast<nobUsual*>(
+          BuildingFactory::CreateBuilding(world, BuildingType::Hunter, hunterPos, curPlayer, Nation::Romans));
+        world.AddFigure(hunterPos, std::make_unique<nofHunter>(hunterPos, curPlayer, hunter)).WalkToGoal();
+        world.GetPlayer(curPlayer).IncreaseInventoryJob(Job::Hunter, 1);
+    }
+
+    void plantTrees(unsigned char type)
+    {
+        for(int i = 0; i < 30; ++i)
+        {
+            const MapPoint pt = world.MakeMapPoint(hunterPos + Position(-7 + i % 10, 8 + i / 10));
+            BOOST_TEST_REQUIRE(!world.GetNode(pt).obj);
+            world.SetNO(pt, new noTree(pt, type, 3));
+        }
+        world.InitAfterLoad();
+    }
+
+    /// GF at which the AI gave up the hunter or 0 if it is still there
+    unsigned runUntilGivenUp(unsigned maxGFs)
+    {
+        const auto sub = world.GetNotifications().subscribe<BuildingNote>([this](const BuildingNote& note) noexcept {
+            if(note.type == BuildingNote::NoRessources && note.pos == hunterPos)
+                ++numFailedHunts;
+        });
+        advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+        for(unsigned gf = 1; gf <= maxGFs; ++gf)
+        {
+            em.ExecuteNextGF();
+            ai.RunGF(em.GetCurrentGF(), true);
+            // Execute only the demolition of the hunter to keep its surroundings as they are
+            for(gc::GameCommandPtr& gc : ai.FetchGameCommands())
+            {
+                if(dynamic_cast<gc::DestroyBuilding*>(gc.get()))
+                    gc->Execute(world, curPlayer);
+            }
+            if(!world.GetSpecObj<nobUsual>(hunterPos))
+                return gf;
+        }
+        return 0;
+    }
+};
+} // namespace
+
+// New animals appear in the forest again and again
+BOOST_FIXTURE_TEST_CASE(AdvancedAIKeepsIdleHunterNearForest, HunterFixture)
+{
+    plantTrees(0);
+    BOOST_TEST(runUntilGivenUp(30000) == 0u);
+    BOOST_TEST(numFailedHunts > 10u);
+}
+
+BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpHunterWithoutForest, HunterFixture)
+{
+    plantTrees(3); // No animals live near palms
+    const unsigned gf = runUntilGivenUp(30000);
+    BOOST_TEST(gf > 12000u);
+    BOOST_TEST(gf < 14000u);
+}
+
 BOOST_FIXTURE_TEST_CASE(AdvancedAIDoesNotRepeatToolOrders, BiggerWorldWithGCExecution)
 {
     ggs.setSelection(AddonId::TOOL_ORDERING, 1);
@@ -1454,6 +1527,56 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpNeedlessBuildingsInTheHinterland, Front
 }
 
 namespace {
+/// The enemy has a warehouse behind a weakly manned building
+struct EconomyModeFrontFixture : FrontFixture
+{
+    MapPoint enemyPos;
+
+    void startGame(unsigned numMinutes, unsigned numCounterAttackers)
+    {
+        ggs.objective = GameObjective::EconomyMode;
+        world.setEconHandler(std::make_unique<EconomyModeHandler>(em.GetCurrentGF() + numMinutes * 1200));
+        const MapPoint frontPos = world.MakeMapPoint(hqPos + Position(12, 0));
+        enemyPos = world.MakeMapPoint(frontPos + Position(16, 0));
+        addMilitary(BuildingType::Barracks, enemyPos, curPlayer + 1, 1, 0);
+        BuildingFactory::CreateBuilding(world, BuildingType::Storehouse, world.MakeMapPoint(enemyPos + Position(4, 0)),
+                                        curPlayer + 1, Nation::Romans);
+        if(numCounterAttackers > 0)
+            addMilitary(BuildingType::Fortress, world.MakeMapPoint(enemyPos + Position(0, 8)), curPlayer + 1,
+                        numCounterAttackers, 4);
+        addMilitary(BuildingType::Fortress, frontPos, curPlayer, 8, 4);
+        // The border is close enough to see the target
+        world.MakeVisibleAroundPoint(enemyPos, 10, curPlayer);
+        for(const MapPoint pt : world.GetPointsInRadius(enemyPos, 10))
+            world.GetNodeWriteable(pt).fow[curPlayer].visibility = Visibility::Visible;
+    }
+    bool isAttacked()
+    {
+        const auto* target = world.GetSpecObj<nobMilitary>(enemyPos);
+        return !target || target->GetPlayer() == curPlayer || target->IsUnderAttack();
+    }
+};
+} // namespace
+
+BOOST_FIXTURE_TEST_CASE(AdvancedAIAttacksWarehouseInEconomyMode, EconomyModeFrontFixture)
+{
+    startGame(60, 0);
+    BOOST_TEST(runUntil(3000, [&] { return isAttacked(); }));
+}
+
+BOOST_FIXTURE_TEST_CASE(AdvancedAIDoesNotAttackShortlyBeforeTheEndOfEconomyMode, EconomyModeFrontFixture)
+{
+    startGame(2, 0);
+    BOOST_TEST(!runUntil(3000, [&] { return isAttacked(); }));
+}
+
+BOOST_FIXTURE_TEST_CASE(AdvancedAIAvoidsCounterAttackInEconomyMode, EconomyModeFrontFixture)
+{
+    startGame(60, 9);
+    BOOST_TEST(!runUntil(3000, [&] { return isAttacked(); }));
+}
+
+namespace {
 /// A conquered building whose land is separated from the land around the HQ by a neutral strip
 struct CutOffLandFixture : LargeWorldWithGCExecution2P
 {
@@ -1654,6 +1777,135 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIChangesTacticWithSettingsAndPacts, WorldWithGC
         ai.RunGF(em.GetCurrentGF(), false);
     }
     BOOST_TEST((*ai.getTactic() == advai::Tactic::SafeBuildup));
+}
+
+namespace {
+/// Player 0 is the ally of the AI (player 1), player 2 the enemy
+struct TeamFixture : WorldWithGCExecution<3, 90, 60>
+{
+    std::unique_ptr<AIPlayer> ai;
+    std::vector<std::string> teamMessages;
+
+    TeamFixture()
+    {
+        curPlayer = 1;
+        ggs.setSelection(AddonId::TRADE, 1);
+        world.CreateTradeGraphs();
+        for(unsigned i = 0; i < world.GetNumPlayers(); i++)
+        {
+            world.GetPlayer(i).team = i < 2 ? Team::Team1 : Team::Team2;
+            world.GetPlayer(i).name = "Player " + std::to_string(i);
+        }
+        for(unsigned i = 0; i < world.GetNumPlayers(); i++)
+            world.GetPlayer(i).MakeStartPacts();
+        ai = AIFactory::Create(AI::Info(AI::Type::Advanced, AI::Level::Hard), curPlayer, world);
+    }
+    nobBaseWarehouse& hq(unsigned playerId)
+    {
+        return *world.GetSpecObj<nobBaseWarehouse>(world.GetPlayer(playerId).GetHQPos());
+    }
+    void run(unsigned numGFs)
+    {
+        for(unsigned i = 0; i < numGFs; ++i)
+        {
+            em.ExecuteNextGF();
+            ai->RunGF(em.GetCurrentGF(), true);
+            for(gc::GameCommandPtr& gc : ai->FetchGameCommands())
+                gc->Execute(world, curPlayer);
+            for(const auto& msg : ai->getAIInterface().FetchChatMessages())
+            {
+                if(msg->destination == ChatDestination::Allies)
+                    teamMessages.push_back(msg->text);
+            }
+        }
+    }
+    bool hasMessage(const std::string& part) const
+    {
+        return helpers::contains_if(teamMessages,
+                                    [&](const std::string& msg) { return msg.find(part) != std::string::npos; });
+    }
+};
+} // namespace
+
+BOOST_FIXTURE_TEST_CASE(AdvancedAISendsRequestedGoodsToAllies, TeamFixture)
+{
+    GoodsAndPeopleCounts goods;
+    goods.goods[GoodType::Coal] = 50;
+    goods.people[Job::Helper] = 20;
+    goods.people[Job::PackDonkey] = 20;
+    hq(curPlayer).AddToInventory(goods, true);
+    const auto numCoalOfAlly = [&] { return world.GetPlayer(0).GetInventory()[GoodType::Coal]; };
+    const unsigned oldCoal = numCoalOfAlly();
+    run(10);
+
+    // Not for enemies and not from the public chat
+    ai->OnChatMessage(2, ChatDestination::Allies, "I need coal (7)");
+    ai->OnChatMessage(0, ChatDestination::All, "I need coal (7)");
+    run(500);
+    BOOST_TEST(!hasMessage("On the way"));
+
+    ai->OnChatMessage(0, ChatDestination::Allies, "I need coal (7)");
+    run(500);
+    BOOST_TEST(hasMessage("On the way to Player 0: coal (7)."));
+    run(20 * (world.CalcDistance(hq(0).GetPos(), hq(1).GetPos()) + 60));
+    BOOST_TEST(numCoalOfAlly() == oldCoal + 7u);
+
+    // The ally is human, so tell why nothing is sent
+    ai->OnChatMessage(0, ChatDestination::Allies, "I need gold");
+    run(500);
+    BOOST_TEST(hasMessage("I can't spare any gold right now."));
+}
+
+BOOST_FIXTURE_TEST_CASE(AdvancedAIAsksForMissingBoards, TeamFixture)
+{
+    auto& wh = hq(curPlayer);
+    GoodsAndPeopleCounts goods;
+    goods.goods[GoodType::Boards] = 1;
+    goods.people[Job::Helper] = 20;
+    goods.people[Job::Builder] = 5;
+    wh.AddToInventory(goods, true);
+    const MapPoint sitePos = world.MakeMapPoint(wh.GetPos() + Position(5, 0));
+    world.SetBuildingSite(BuildingType::Storehouse, sitePos, curPlayer);
+    BOOST_TEST_REQUIRE(world.GetSpecObj<noBuildingSite>(sitePos));
+    run(7000);
+    BOOST_TEST(hasMessage("I need boards"));
+}
+
+BOOST_FIXTURE_TEST_CASE(AdvancedAIAttacksTogetherWithAlly, TeamFixture)
+{
+    const auto addMilitary = [&](BuildingType type, MapPoint pos, unsigned owner, unsigned numSoldiers) {
+        auto* bld = static_cast<nobMilitary*>(BuildingFactory::CreateBuilding(world, type, pos, owner, Nation::Romans));
+        BOOST_TEST_REQUIRE(bld);
+        for(unsigned i = 0; i < numSoldiers; i++)
+        {
+            world.AddFigure(pos, std::make_unique<nofPassiveSoldier>(pos, owner, bld, bld, 0)).WalkToGoal();
+            world.GetPlayer(owner).IncreaseInventoryJob(Job::Private, 1);
+        }
+        return bld;
+    };
+    const MapPoint ownPos = world.MakeMapPoint(world.GetPlayer(curPlayer).GetHQPos() + Position(0, 14));
+    const MapPoint enemyPos = world.MakeMapPoint(ownPos + Position(12, 0));
+    GoodsAndPeopleCounts goods;
+    goods.people[Job::Private] = 30;
+    hq(curPlayer).AddToInventory(goods, true);
+    // Not enough to win alone
+    auto* own = addMilitary(BuildingType::Fortress, ownPos, curPlayer, 9);
+    auto* enemy = addMilitary(BuildingType::Fortress, enemyPos, 2, 9);
+    own->LookForEnemyBuildings();
+    enemy->LookForEnemyBuildings();
+    run(10);
+    const std::string pos = "(" + std::to_string(enemyPos.x) + ", " + std::to_string(enemyPos.y) + ")";
+
+    // Still too weak together
+    ai->OnChatMessage(0, ChatDestination::Allies, "Who will attack at " + pos + " with me? I only have 10 %");
+    run(10);
+    BOOST_TEST(!hasMessage("Count me in"));
+    BOOST_TEST(own->GetNumTroops() == 9u);
+
+    ai->OnChatMessage(0, ChatDestination::Allies, "Who will attack at " + pos + " with me? I only have 90 %");
+    run(100);
+    BOOST_TEST(hasMessage("Count me in, my soldiers are marching to " + pos + "!"));
+    BOOST_TEST(own->GetNumTroops() < 9u);
 }
 
 namespace {

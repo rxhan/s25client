@@ -88,6 +88,13 @@ struct AIParams
     int miningPlan = 1;        // Bergwerke nach Erzvorrat im Umkreis setzen, doppelt so viel Kohle wie Eisen
     int soldierBudget = 1;     // Militärgebäude nur, wenn sie sich besetzen lassen, dann nach Landgewinn
     int attackPlan = 1;        // Angriffsziel nach Kräfteverhältnis wählen statt das erstbeste
+    // Angriffe im Wirtschaftsmodus: 0 = wenn sie dem Sammeln helfen (Default, s. EconomyAttack.h), -1 = nie
+    // und nur aufbauen, 1 = angreifen wie bei der Eroberung (beides für A/B-Messung).
+    // "economyAttack0", "economyAttack1", ... legen es für einen einzelnen Spieler fest.
+    int economyAttack = 0;
+    std::array<int, MAX_PLAYERS> playerEconomyAttack = {};
+    // Kürzere Partien im Wirtschaftsmodus sind vorbei, bevor sich eine auf Angriffe ausgelegte Taktik auszahlt
+    int economyTacticMinutes = 90;
     int goldSpread = 1;        // ohne Kaserne: Münzen an alle Militärgebäude statt nur an ein Beförderungs-Gebäude
     int promotionHub = 1;      // Kaserne: Münzen dort bündeln, wo jede bis zu vier Soldaten befördert
     int hubSupply = 1;         // Fehlen der Kaserne Gefreite, schicken die übrigen Gebäude ihre dorthin
@@ -145,12 +152,23 @@ struct AIParams
     int maxMetalworks = 2;        // so viele Schlossereien, solange mehrere Werkzeuge fehlen
     int quarriesBeforeMines = 4;  // ab so vielen Steinbrüchen gehen Spitzhacken zuerst an Bergleute, 0 = aus
     int armoryIronPlan = 1;       // Schmieden nach dem Eisen, das sie wirklich brauchen (halbe Kosten per Addon)
+    int hunterMinTrees = 20;      // ab so vielen Bäumen kommt stets neues Wild, 0 = Jäger ohne Wild gleich abreißen
+    unsigned hunterMaxIdleGF = 12000; // mit weniger Bäumen so lange auf Wild warten
     int graniteMines = 1;         // Granitbergwerke, wenn die Steinbrüche nicht mehr reichen
     int attackStrengthPct = 130;  // so stark müssen die Angreifer im Vergleich zu den Verteidigern sein
 
     // Militärgebäude nur dort beauftragen, wo die Spielregeln sie zulassen (Abstand auch zu Baustellen).
     // 1 = überall, 0 = nur in Kolonien
     int milRuleCheck = 0;
+
+    // Zusammenspiel mit Verbündeten, je 1 = an (Default), 0 = aus (für A/B-Messung)
+    // "teamTrade0", "teamAttack0", ... gelten für einen einzelnen Spieler.
+    int teamTrade = 1;       // Waren und Soldaten schicken und erbitten (nur mit Addon Handel)
+    int teamAttack = 1;      // Angriffe absprechen und um Hilfe rufen
+    std::array<int, MAX_PLAYERS> playerTeamTrade = {};
+    std::array<int, MAX_PLAYERS> playerTeamAttack = {};
+    int teamFocusPct = 150;  // Ziele beim gemeinsamen Gegner zählen so viel Prozent
+    int teamProposePct = 40; // ab so viel Prozent der nötigen Stärke Mitstreiter für einen Angriff suchen
 
     // Seefahrt und Seeangriffe
     int seaAttack = 1;           // 1 = Seeangriffe an (Default), 0 = aus (für A/B-Messung)
@@ -190,6 +208,9 @@ private:
     static AIParams load()
     {
         AIParams p;
+        // Gilt auch ohne Datei
+        p.playerTeamTrade.fill(p.teamTrade);
+        p.playerTeamAttack.fill(p.teamAttack);
         const char* path = std::getenv("RTTR_AI_PARAMS");
         if(!path)
             return p;
@@ -283,6 +304,11 @@ private:
         getI("miningPlan", p.miningPlan);
         getI("soldierBudget", p.soldierBudget);
         getI("attackPlan", p.attackPlan);
+        getI("economyAttack", p.economyAttack);
+        getI("economyTacticMinutes", p.economyTacticMinutes);
+        p.playerEconomyAttack.fill(p.economyAttack);
+        for(unsigned i = 0; i < p.playerEconomyAttack.size(); ++i)
+            getI(("economyAttack" + std::to_string(i)).c_str(), p.playerEconomyAttack[i]);
         getI("goldSpread", p.goldSpread);
         getI("wellPlan", p.wellPlan);
         getI("mineBalance", p.mineBalance);
@@ -322,6 +348,8 @@ private:
         getI("inlandReserve", p.inlandReserve);
         getI("duelStrength", p.duelStrength);
         getI("graniteMines", p.graniteMines);
+        getI("hunterMinTrees", p.hunterMinTrees);
+        getU("hunterMaxIdleGF", p.hunterMaxIdleGF);
         getI("toolPlan", p.toolPlan);
         getI("ordersPerMetalworks", p.ordersPerMetalworks);
         getI("minersBeforeWeapons", p.minersBeforeWeapons);
@@ -343,6 +371,17 @@ private:
         getI("quarriesBeforeMines", p.quarriesBeforeMines);
         getI("attackStrengthPct", p.attackStrengthPct);
         getI("milRuleCheck", p.milRuleCheck);
+        getI("teamTrade", p.teamTrade);
+        getI("teamAttack", p.teamAttack);
+        p.playerTeamTrade.fill(p.teamTrade);
+        p.playerTeamAttack.fill(p.teamAttack);
+        for(unsigned i = 0; i < p.playerTeamTrade.size(); ++i)
+        {
+            getI(("teamTrade" + std::to_string(i)).c_str(), p.playerTeamTrade[i]);
+            getI(("teamAttack" + std::to_string(i)).c_str(), p.playerTeamAttack[i]);
+        }
+        getI("teamFocusPct", p.teamFocusPct);
+        getI("teamProposePct", p.teamProposePct);
         getI("seaAttack", p.seaAttack);
         getI("seaMinMilitary", p.seaMinMilitary);
         getI("seaMinMilitaryLand", p.seaMinMilitaryLand);

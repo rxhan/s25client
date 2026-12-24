@@ -35,7 +35,7 @@ noTree::noTree(const MapPoint pos, const unsigned char type, const unsigned char
 
     // Every nth tree produces animals, but no palm and pineapple trees
     const std::array<unsigned, 6> TREESPERANIMALSPAWN = {20, 13, 10, 6, 4, 2};
-    produce_animals = (type < 3 || type > 5)
+    produce_animals = CanProduceAnimals()
                       && (RANDOM_RAND(TREESPERANIMALSPAWN[world->GetGGS().getSelection(AddonId::MORE_ANIMALS)]) == 0);
 
     // Falls das der Fall ist, dann wollen wir doch gleich mal eins produzieren

@@ -22,6 +22,7 @@
 #include "worldFixtures/initGameRNG.hpp"
 #include "worldFixtures/terrainHelpers.h"
 #include "world/MapLoader.h"
+#include "nodeObjs/noFlag.h"
 #include "nodeObjs/noShip.h"
 #include "nodeObjs/noStaticObject.h"
 #include "gameTypes/GameTypesOutput.h"
@@ -1240,6 +1241,43 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIAdvancesToDistantHarborSpot, SeaWorldWide)
             gc->Execute(world, curPlayer);
     }
     BOOST_TEST(ownsHarborSpot());
+}
+
+// A flag next to the position of the harbor flag prevents the harbor
+BOOST_FIXTURE_TEST_CASE(AdvancedAIRemovesFlagNextToHarborFlag, SeaWorldWithGCExecution<2>)
+{
+    initGameRNG();
+    ggs.setSelection(AddonId::SEA_ATTACK, 0);
+    const MapPoint harborPos = world.GetHarborPoint(HarborId(2));
+    const MapPoint harborFlagPos = world.GetNeighbour(harborPos, Direction::SouthEast);
+    const MapPoint flagPos = world.GetNeighbour(harborFlagPos, Direction::East);
+    BOOST_TEST_REQUIRE(world.CalcDistance(harborPos, flagPos) == 2u);
+    BOOST_TEST_REQUIRE(world.GetBQ(harborPos, curPlayer) == BuildingQuality::Harbor);
+    // It belongs to the road of a building, so it is in use
+    const MapPoint hqFlagPos = world.GetNeighbour(world.GetPlayer(curPlayer).GetHQPos(), Direction::SouthEast);
+    const MapPoint bldPos = world.MakeMapPoint(harborPos + Position(5, -4));
+    BuildingFactory::CreateBuilding(world, BuildingType::Woodcutter, bldPos, curPlayer, Nation::Romans);
+    this->SetFlag(flagPos);
+    for(const MapPoint& target : {hqFlagPos, world.GetNeighbour(bldPos, Direction::SouthEast)})
+    {
+        const std::vector<Direction> road = FindRoadPath(flagPos, target, world);
+        BOOST_TEST_REQUIRE(!road.empty(), "No road to " << target);
+        this->BuildRoad(flagPos, false, road);
+        BOOST_TEST_REQUIRE(world.GetPointRoad(flagPos, road.front()) != PointRoad::None);
+    }
+    BOOST_TEST_REQUIRE(world.GetSpecObj<noFlag>(flagPos));
+    BOOST_TEST_REQUIRE(world.GetBQ(harborPos, curPlayer) != BuildingQuality::Harbor);
+
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    for(unsigned gf = 0; gf < 3000 && world.GetSpecObj<noFlag>(flagPos); gf++)
+    {
+        em.ExecuteNextGF();
+        ai.RunGF(em.GetCurrentGF(), true);
+        for(gc::GameCommandPtr& gc : ai.FetchGameCommands())
+            gc->Execute(world, curPlayer);
+    }
+    BOOST_TEST(!world.GetSpecObj<noFlag>(flagPos));
+    BOOST_TEST(world.GetBQ(harborPos, curPlayer) == BuildingQuality::Harbor);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

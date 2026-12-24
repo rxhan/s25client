@@ -3,18 +3,22 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "HeadlessGame.h"
+#include "EconomyModeHandler.h"
 #include "EventManager.h"
 #include "GlobalGameSettings.h"
 #include "PlayerInfo.h"
 #include "Savegame.h"
+#include "ai/AIInterface.h"
 #include "ai/advai/AdvancedAIPlayer.h"
 #include "buildings/nobMilitary.h"
 #include "factories/AIFactory.h"
+#include "network/GameMessage_Chat.h"
 #include "network/PlayerGameCommands.h"
 #include "world/GameWorld.h"
 #include "world/MapLoader.h"
 #include "gameTypes/MapInfo.h"
 #include "gameData/GameConsts.h"
+#include "gameData/GoodConsts.h"
 #include <boost/nowide/fstream.hpp>
 #include <boost/nowide/iostream.hpp>
 #include <chrono>
@@ -25,7 +29,7 @@
 #    include "Windows.h"
 #endif
 
-std::vector<PlayerInfo> GeneratePlayerInfo(const std::vector<AI::Info>& ais);
+std::vector<PlayerInfo> GeneratePlayerInfo(const std::vector<AI::Info>& ais, const std::vector<Team>& teams);
 std::string ToString(const std::chrono::milliseconds& time);
 std::string HumanReadableNumber(unsigned num);
 
@@ -54,10 +58,14 @@ void printConsole(const char* fmt, ...) __attribute__((format(printf, 1, 2)));
 void printConsole(const char* fmt, ...);
 #endif
 
-HeadlessGame::HeadlessGame(const GlobalGameSettings& ggs, const bfs::path& map, const std::vector<AI::Info>& ais)
-    : map_(map), game_(ggs, std::make_unique<EventManager>(0), GeneratePlayerInfo(ais)), world_(game_.world_),
+HeadlessGame::HeadlessGame(const GlobalGameSettings& ggs, const bfs::path& map, const std::vector<AI::Info>& ais,
+                           const std::vector<Team>& teams)
+    : map_(map), game_(ggs, std::make_unique<EventManager>(0), GeneratePlayerInfo(ais, teams)), world_(game_.world_),
       em_(*static_cast<EventManager*>(game_.em_.get()))
 {
+    for(unsigned playerId = 0; playerId < world_.GetNumPlayers(); ++playerId)
+        world_.GetPlayer(playerId).MakeStartPacts();
+
     MapLoader loader(world_);
     if(!loader.Load(map))
         throw std::runtime_error("Could not load " + map.string());
@@ -83,7 +91,8 @@ void HeadlessGame::Run(unsigned maxGF)
 
     game_.Start(false);
 
-    while(em_.GetCurrentGF() < maxGF && !game_.IsGameFinished())
+    const auto isEconomyModeOver = [this] { return world_.getEconHandler() && world_.getEconHandler()->isOver(); };
+    while(em_.GetCurrentGF() < maxGF && !game_.IsGameFinished() && !isEconomyModeOver())
     {
         // In the actual game, the network frame intervall is based on ping (highest_ping < NFW-length < 20*gf_length).
         bool isnfw = em_.GetCurrentGF() % 20 == 0;
@@ -108,6 +117,8 @@ void HeadlessGame::Run(unsigned maxGF)
                 for(const gc::GameCommandPtr& gc : cmds.gcs)
                     gc->Execute(world_, player->GetPlayerId());
             }
+            for(unsigned playerId = 0; playerId < world_.GetNumPlayers(); ++playerId)
+                DeliverChat(playerId);
         }
 
         for(auto& player : players_)
@@ -134,6 +145,31 @@ void HeadlessGame::Run(unsigned maxGF)
         TakeSnapshot();
     if(!quiet_)
         PrintState();
+}
+
+void HeadlessGame::DeliverChat(const unsigned playerId)
+{
+    const GamePlayer& sender = world_.GetPlayer(playerId);
+    for(const auto& msg : players_[playerId]->getAIInterface().FetchChatMessages())
+    {
+        // See GameClient::OnGameMessage
+        if(sender.IsDefeated() && msg->destination != ChatDestination::All)
+            continue;
+        if(printChat_)
+        {
+            bnw::cout << "[chat] " << ToString(SPEED_GF_LENGTHS[GameSpeed::Normal] * em_.GetCurrentGF()) << " "
+                      << sender.name << (msg->destination == ChatDestination::Allies ? " (Team): " : ": ") << msg->text
+                      << "\n";
+        }
+        for(unsigned recipient = 0; recipient < players_.size(); ++recipient)
+        {
+            const bool isAlly = sender.IsAlly(recipient);
+            if((msg->destination == ChatDestination::Allies && !isAlly)
+               || (msg->destination == ChatDestination::Enemies && isAlly && recipient != playerId))
+                continue;
+            players_[recipient]->OnChatMessage(playerId, msg->destination, msg->text);
+        }
+    }
 }
 
 void HeadlessGame::Close()
@@ -229,13 +265,19 @@ void HeadlessGame::TakeSnapshot()
 
 void HeadlessGame::WriteResult(const bfs::path& path) const
 {
-    // The game is decided only if exactly one player is left
+    // The game is decided only if exactly one player or team is left
     int winner = -1;
+    Team winnerTeam = Team::None;
+    bool sameTeam = true;
     unsigned numAlive = 0;
     for(unsigned playerId = 0; playerId < world_.GetNumPlayers(); ++playerId)
     {
         if(!world_.GetPlayer(playerId).IsDefeated())
         {
+            const Team team = world_.GetPlayer(playerId).team;
+            if(numAlive > 0 && team != winnerTeam)
+                sameTeam = false;
+            winnerTeam = team;
             ++numAlive;
             winner = static_cast<int>(playerId);
         }
@@ -243,9 +285,34 @@ void HeadlessGame::WriteResult(const bfs::path& path) const
     if(numAlive != 1)
         winner = -1;
 
+    EconomyModeHandler* economyMode = world_.getEconHandler();
+    if(economyMode)
+    {
+        // Here the most goods count, a draw has no winner
+        economyMode->UpdateAmounts();
+        winner = -1;
+        unsigned mostWins = 0;
+        for(const EconomyModeHandler::EconTeam& team : economyMode->GetTeams())
+        {
+            if(team.goodTypeWins == mostWins)
+                winner = -1;
+            else if(team.goodTypeWins > mostWins)
+            {
+                mostWins = team.goodTypeWins;
+                winner = 0;
+                while(!team.containsPlayer(winner))
+                    ++winner;
+            }
+        }
+    }
+
     bnw::ofstream file(path);
     file << "{\"end_gf\":" << em_.GetCurrentGF() << ",\"finished\":" << (game_.IsGameFinished() ? "true" : "false")
-         << ",\"winner\":" << winner << ",\"snapshots\":[";
+         << ",\"winner\":" << winner << ",\"winner_team\":"
+         << (numAlive > 0 && sameTeam && isTeam(winnerTeam) ?
+               static_cast<int>(winnerTeam) - static_cast<int>(Team::Team1) + 1 :
+               0)
+         << ",\"snapshots\":[";
     for(size_t i = 0; i < snapshots_.size(); ++i)
     {
         file << (i ? "," : "") << "{\"gf\":" << snapshots_[i].gf << ",\"players\":[";
@@ -253,7 +320,24 @@ void HeadlessGame::WriteResult(const bfs::path& path) const
             file << (j ? "," : "") << snapshots_[i].players[j];
         file << "]}";
     }
-    file << "]}\n";
+    file << "]";
+    if(economyMode)
+    {
+        const std::vector<GoodType>& goods = economyMode->GetGoodTypesToCollect();
+        file << ",\"economy\":{\"goods\":[";
+        for(size_t i = 0; i < goods.size(); ++i)
+            file << (i ? "," : "") << "\"" << WARE_NAMES[goods[i]] << "\"";
+        file << "],\"amounts\":[";
+        for(unsigned playerId = 0; playerId < world_.GetNumPlayers(); ++playerId)
+        {
+            file << (playerId ? ",[" : "[");
+            for(size_t i = 0; i < goods.size(); ++i)
+                file << (i ? "," : "") << economyMode->GetAmount(i, playerId);
+            file << "]";
+        }
+        file << "]}";
+    }
+    file << "}\n";
     if(!file.flush())
         throw std::runtime_error("Could not write result to " + path.string());
 }
@@ -312,13 +396,13 @@ void HeadlessGame::PrintState()
     lastReportGf_ = em_.GetCurrentGF();
 }
 
-std::vector<PlayerInfo> GeneratePlayerInfo(const std::vector<AI::Info>& ais)
+std::vector<PlayerInfo> GeneratePlayerInfo(const std::vector<AI::Info>& ais, const std::vector<Team>& teams)
 {
     std::vector<PlayerInfo> ret;
     for(const AI::Info& ai : ais)
     {
         PlayerInfo pi;
-        pi.ps = PlayerState::Occupied;
+        pi.ps = PlayerState::AI;
         pi.aiInfo = ai;
         switch(ai.type)
         {
@@ -328,7 +412,7 @@ std::vector<PlayerInfo> GeneratePlayerInfo(const std::vector<AI::Info>& ais)
             default: pi.name = "Dummy " + std::to_string(ret.size()); break;
         }
         pi.nation = Nation::Romans;
-        pi.team = Team::None;
+        pi.team = ret.size() < teams.size() ? teams[ret.size()] : Team::None;
         ret.push_back(pi);
     }
     return ret;
