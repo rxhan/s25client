@@ -1031,7 +1031,8 @@ bool AdvancedAIPlayer::canAfford(BuildingType bt, bool isOpeningBuilding) const
     {
         const bool givesWood =
           bt == BuildingType::Woodcutter || bt == BuildingType::Forester || bt == BuildingType::Sawmill;
-        if(!givesWood && boardOutlook() - static_cast<int>(BUILDING_COSTS[bt].boards) < P.woodReserve)
+        if(!givesWood && canMakeBoards()
+           && boardOutlook() - static_cast<int>(BUILDING_COSTS[bt].boards) < P.woodReserve)
             return false;
         // Mehr Bretter, als noch Holz da ist, kommen nicht nach
         boardsAhead = std::min(boardsAhead, stock(GoodType::Wood) + reachableWood());
@@ -1775,7 +1776,7 @@ int AdvancedAIPlayer::scorePlacement(BuildingType bt, MapPoint pt, MapPoint cent
     {
         // Ein Baum mehr ist zwei Schritte Weg wert
         constexpr int kMinWoodValue = 3;
-        constexpr int kEnoughWood = 25;
+        constexpr int kEnoughWood = 50;
         const int value = bt == BuildingType::Woodcutter ? woodcutterValue(pt) : foresterValue(pt);
         return value < kMinWoodValue ? INT_MIN : 2 * std::min(value, kEnoughWood) + (P.placeDistanceBase - dist);
     }

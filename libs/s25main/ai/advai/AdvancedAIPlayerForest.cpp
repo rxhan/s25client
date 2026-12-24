@@ -398,9 +398,14 @@ int AdvancedAIPlayer::boardOutlook() const
     return uncommittedMaterial().boards + stock(GoodType::Wood) + reachableWood();
 }
 
+bool AdvancedAIPlayer::canMakeBoards() const
+{
+    return staffableCount(BuildingType::Woodcutter) > 0 && staffableCount(BuildingType::Sawmill) > 0;
+}
+
 bool AdvancedAIPlayer::isWoodShort() const
 {
-    return AIParams::get().woodPlan != 0 && boardOutlook() < AIParams::get().woodReserve;
+    return AIParams::get().woodPlan != 0 && canMakeBoards() && boardOutlook() < AIParams::get().woodReserve;
 }
 
 void AdvancedAIPlayer::manageWoodSupply()

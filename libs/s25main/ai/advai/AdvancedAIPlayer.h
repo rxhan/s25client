@@ -252,6 +252,8 @@ private:
     int boardOutlook() const;
     /// Bäume, die vorhandene Holzfäller noch fällen, und was arbeitende Förster bald nachliefern
     int reachableWood() const;
+    /// Holzfäller und Säger sind da oder lassen sich ausrüsten. Sonst hilft es nichts, Bretter dafür aufzuheben
+    bool canMakeBoards() const;
     /// Bald gibt es weder Bretter noch Holz: Nur noch bauen, was Holz bringt
     bool isWoodShort() const;
     /// Gibt Förster ohne Platz auf und bei Holznot auch Baustellen, für die noch nichts geliefert ist
