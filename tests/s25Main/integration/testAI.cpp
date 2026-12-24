@@ -1068,6 +1068,59 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIMovesSoldiersToTheBorder, LargeWorldWithGCExec
     }
 }
 
+// Losing a workplace is better than never getting any ore and hence no soldiers
+BOOST_FIXTURE_TEST_CASE(AdvancedAIMovesLastSoldierTowardsOre, LargeWorldWithGCExecution)
+{
+    const auto mountain = world.getDescription().terrain.find(
+      [](const TerrainDesc& desc) { return desc.kind == TerrainKind::Mountain && desc.is(ETerrain::Mineable); });
+    BOOST_TEST_REQUIRE(!!mountain);
+    for(const MapPoint& pt : world.getPointsInRadiusWithCenter(world.makeMapPoint(hqPos + Position(17, 0)), 4))
+    {
+        world.getNodeWriteable(pt).t1 = world.getNodeWriteable(pt).t2 = mountain;
+        world.setResource(pt, Resource(ResourceType::Coal, 7));
+    }
+    world.initAfterLoad();
+    auto* hq = world.getSpecObj<nobBaseWarehouse>(hqPos);
+    BOOST_TEST_REQUIRE(hq);
+    GoodsAndPeopleCounts goods;
+    goods.people[Job::Helper] = 50;
+    goods.people[Job::Private] = 2; // One is kept as reserve
+    hq->addToInventory(goods, true);
+
+    const auto addBuilding = [&](BuildingType type, MapPoint pos) {
+        BuildingFactory::createBuilding(world, type, pos, curPlayer, Nation::Romans);
+    };
+    const MapPoint hqFlagPos = hq->getFlagPos();
+    const MapPoint inlandPos = world.makeMapPoint(hqPos - Position(8, 0));
+    const MapPoint orePos = world.makeMapPoint(hqPos + Position(8, 0));
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    const auto isManned = [&](MapPoint pos) {
+        const auto* bld = world.getSpecObj<nobMilitary>(pos);
+        return bld && !bld->isNewBuilt();
+    };
+    const auto runUntilManned = [&](MapPoint pos, unsigned maxGFs) {
+        for(unsigned gf = 0; gf < maxGFs && !isManned(pos); gf++)
+        {
+            em.executeNextGF();
+            ai.runGF(em.getCurrentGF(), true);
+            for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+                gc->execute(world, curPlayer);
+        }
+    };
+    addBuilding(BuildingType::Barracks, inlandPos);
+    this->BuildRoad(hqFlagPos, false, std::vector<Direction>(8, Direction::West));
+    runUntilManned(inlandPos, 3000);
+    BOOST_TEST_REQUIRE(isManned(inlandPos));
+    // This stands on land only the barracks holds
+    addBuilding(BuildingType::Woodcutter, world.makeMapPoint(hqPos - Position(13, 0)));
+
+    addBuilding(BuildingType::Barracks, orePos);
+    this->BuildRoad(hqFlagPos, false, std::vector<Direction>(8, Direction::East));
+    runUntilManned(orePos, 10000);
+    BOOST_TEST(isManned(orePos));
+    BOOST_TEST(!world.getSpecObj<nobMilitary>(inlandPos));
+}
+
 // Without spare miners unused coal is worthless if the iron ore is missing
 BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpCoalMineForIron, LargeWorldWithGCExecution)
 {

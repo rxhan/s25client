@@ -315,7 +315,12 @@ private:
     bool growsEconomyFirst(int numWorkplaces) const;
     /// Land, das ohne dieses Gebäude verloren ginge. Leer: Es stehen eigene Gebäude darauf
     /// oder andere hängen an einem Weg, der dort entlangführt.
-    std::optional<int> landLostWithout(const nobMilitary& building) const;
+    /// Mit buildingCost > 0 zählen eigene Betriebe auf dem Land stattdessen je so viele Felder.
+    std::optional<int> landLostWithout(const nobMilitary& building, int buildingCost = 0) const;
+    /// Gibt es weder ein Bergwerk noch einen Bauplatz für eines?
+    bool lacksOre(BuildingType mine, AIResource ore) const;
+    /// Freie Felder mit Kohle oder Eisen, falls davon im eigenen Land gar nichts zu holen ist
+    std::vector<MapPoint> lackingOreFields() const;
     /// Alle Fahnen, die über Wege mit einem Lager verbunden sind, ohne die Punkte in unusable
     std::set<const noRoadNode*> connectedNodes(const std::set<unsigned>& unusable) const;
     std::set<const noRoadNode*> connectedNodes(const std::vector<const noRoadNode*>& starts,
