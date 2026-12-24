@@ -262,6 +262,13 @@ private:
     bool isWoodShort() const;
     /// Gibt Förster ohne Platz auf und bei Holznot auch Baustellen, für die noch nichts geliefert ist
     void manageWoodSupply();
+    /// Sind alle Sägewerke verloren oder von vielen nur noch eines übrig? Dann sind die übrigen Bretter vielleicht die
+    /// letzten.
+    bool hasLostSawmills() const;
+    /// Fehlt nach dem Verlust der Sägewerke noch die Baustelle für ein neues?
+    bool needsNewSawmill() const;
+    /// Gibt andere Baustellen auf, bis die Bretter und Steine für ein Sägewerk reichen
+    void saveMaterialForSawmill();
 
     // ---- Aufgeschobene Anbindung (korrekte Reihenfolge!) ----
     // Gebäude werden zuerst platziert; die Straße wird ERST gebaut, wenn die
@@ -731,6 +738,7 @@ private:
     unsigned explorationStartGF_ = 0;
     OpeningPlan openingPlan_;
     helpers::EnumArray<int, BuildingType> openingFails_{}; ///< vergebliche Platzsuchen je Gebäudetyp
+    int sawmillsToKeep_ = 0;                               ///< mit weniger Sägewerken geht ein neues vor (0 bis 2)
     bool openingPlaced_ = false; ///< alle Gebäude des Eröffnungsplans gesetzt (oder nicht setzbar)
     int mineBoardReserve_ = 0;   // Bretter für das erste Eisen- und das erste Kohlebergwerk
     int openingBoardReserve_ = 0, openingStoneReserve_ = 0; ///< Material für noch nicht gesetzte Plangebäude
