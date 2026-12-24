@@ -96,6 +96,24 @@ private:
     void clearForestAhead(bool foundMilitarySite);
     /// Pflanzt ein Förster hier in einen Wald, der gerade gerodet wird?
     bool isNearClearing(MapPoint pt) const;
+
+    // ---- Wald und Granit als Hindernis (AdvancedAIPlayerForest.cpp) ----
+    /// Wäre hier Platz für eine Hütte, wenn keine Bäume, Steine oder Gebäude im Weg wären?
+    bool isBuildableWithoutObstacles(MapPoint pt) const;
+    /// Gebäude, Baustellen und beauftragte Bauten dieses Typs
+    std::vector<MapPoint> positionsOf(BuildingType bt) const;
+    /// Plätze, an denen ein Militärgebäude neues Land brächte, auch wenn dort gerade etwas im Weg steht
+    std::vector<MapPoint> possibleMilitarySites() const;
+    /// Reißt einen eigenen Betrieb ab, der auf einem solchen Platz steht
+    void giveUpBlockingBuilding(const std::vector<MapPoint>& sites);
+    /// Wurde der Platz gerade für ein Militärgebäude geräumt?
+    bool isVacatedForMilitary(MapPoint pt) const;
+    /// Räumt Bäume und Granit weg, wenn sie alle Plätze für neue Militärgebäude versperren
+    void clearMilitarySites(bool foundMilitarySite);
+    /// Baut eine Hütte dort, wo sie am schnellsten die meisten Plätze frei macht
+    void clearObstacles(BuildingType bt, std::vector<MapPoint> obstacles, const std::vector<int>& numBlockedSites,
+                        int maxHuts);
+    bool isNearBlockingTree(MapPoint pt) const;
     /// Reicht das Eisenerz im eigenen Land nur noch für wenige Waffen?
     bool isIronOreScarce() const;
 
@@ -250,6 +268,10 @@ private:
     void concentrateSoldiers();
     unsigned nextConcentrationGF_ = 0;
     unsigned cutOffSinceGF_ = 0;      // seit dann sind Gebäude vorn ohne Landverbindung
+    std::vector<MapPoint> blockingTrees_; // versperren Plätze für Militärgebäude
+    unsigned nextSiteClearingGF_ = 0;
+    MapPoint vacatedSite_ = MapPoint::Invalid();
+    unsigned nextGiveUpGF_ = 0;
     std::vector<MapPoint> clearings_; // Holzfäller, die Wald auf dem Weg nach vorn roden
     /// Soldiers waiting in warehouses who could fight
     int idleSoldiers() const;
