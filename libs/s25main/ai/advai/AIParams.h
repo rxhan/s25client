@@ -163,14 +163,17 @@ struct AIParams
     int toolTransport = 1;         // Werkzeuge vor den Massenwaren tragen, sonst bleiben sie auf vollen Straßen liegen
     int extraHunters = 2;          // so viele Jäger mehr als einer je hunterMilDiv Militärgebäude
     int hunterMilDiv = 3;          // ein Jäger je so viele Militärgebäude
-    int bowsFirst = 1;             // Bögen gleich nach den Spitzhacken, Jäger brauchen keine weiteren Betriebe
-    int foodPlan = 1;              // Nahrung an die Bergwerke verteilen, deren Erz gerade fehlt
-    int minMineProductivity = 60;  // darunter fehlt Nahrung: erst Werkzeug für Nahrung, dann Spitzhacken, 0 = aus
-    int toolIronShare = 10;        // Anteil der Schlossereien am Eisen (Schmieden: 8), 0 = Voreinstellung des Spiels
-    int maxMetalworks = 2;         // so viele Schlossereien, solange mehrere Werkzeuge fehlen
-    int quarriesBeforeMines = 4;   // ab so vielen Steinbrüchen gehen Spitzhacken zuerst an Bergleute, 0 = aus
-    int armoryIronPlan = 1;        // Schmieden nach dem Eisen, das sie wirklich brauchen (halbe Kosten per Addon)
-    int hunterMinTrees = 20;       // ab so vielen Bäumen kommt stets neues Wild, 0 = Jäger ohne Wild gleich abreißen
+    int limitHuntersAtSea = 1;     // auf Karten mit Hafenplätzen weitere Jäger nur bei Bedarf bauen, 0 = aus
+    int hunterMaxFood = 80;        // Bedarf nur, solange weniger Nahrung im Lager liegt
+    int hunterMinProductivity = 50; // Bedarf nur, solange die vorhandenen im Mittel so viel Prozent schaffen
+    int bowsFirst = 1;              // Bögen gleich nach den Spitzhacken, Jäger brauchen keine weiteren Betriebe
+    int foodPlan = 1;               // Nahrung an die Bergwerke verteilen, deren Erz gerade fehlt
+    int minMineProductivity = 60;   // darunter fehlt Nahrung: erst Werkzeug für Nahrung, dann Spitzhacken, 0 = aus
+    int toolIronShare = 10;         // Anteil der Schlossereien am Eisen (Schmieden: 8), 0 = Voreinstellung des Spiels
+    int maxMetalworks = 2;          // so viele Schlossereien, solange mehrere Werkzeuge fehlen
+    int quarriesBeforeMines = 4;    // ab so vielen Steinbrüchen gehen Spitzhacken zuerst an Bergleute, 0 = aus
+    int armoryIronPlan = 1;         // Schmieden nach dem Eisen, das sie wirklich brauchen (halbe Kosten per Addon)
+    int hunterMinTrees = 20; // ab so vielen Bäumen kommt stets neues Wild, 0 = Jäger ohne Wild gleich abreißen
     unsigned hunterMaxIdleGF = 12000; // mit weniger Bäumen so lange auf Wild warten
     int graniteMines = 1;             // Granitbergwerke, wenn die Steinbrüche nicht mehr reichen
     int attackStrengthPct = 130;      // so stark müssen die Angreifer im Vergleich zu den Verteidigern sein
@@ -404,6 +407,9 @@ private:
         getI("mintBeforeWeapons", p.mintBeforeWeapons);
         getI("extraHunters", p.extraHunters);
         getI("hunterMilDiv", p.hunterMilDiv);
+        getI("hunterMaxFood", p.hunterMaxFood);
+        getI("limitHuntersAtSea", p.limitHuntersAtSea);
+        getI("hunterMinProductivity", p.hunterMinProductivity);
         getI("bowsFirst", p.bowsFirst);
         getI("foodPlan", p.foodPlan);
         getI("toolTransport", p.toolTransport);

@@ -475,6 +475,26 @@ bool AdvancedAIPlayer::hasForestForGame(MapPoint pos) const
     return false;
 }
 
+bool AdvancedAIPlayer::needsMoreHunters() const
+{
+    // Auf Landkarten brachte die Einschränkung nichts, am Meer fehlen die Bretter dem Militär, den Häfen und Schiffen
+    if(AIParams::get().limitHuntersAtSea == 0 || gwb.getNumHarborPoints() == 0)
+        return true;
+    // Ohne Bergwerk braucht noch niemand die Nahrung
+    if(!anyMine() || unusedStock(BuildingType::Hunter) >= AIParams::get().hunterMaxFood)
+        return false;
+    // Alle Jäger teilen sich das Wild. Finden die vorhandenen zu wenig, bringt ein weiterer nichts.
+    int hunters = 0, productivity = 0;
+    for(const nobUsual* hunter : aii.getBuildings(BuildingType::Hunter))
+    {
+        if(!hunter->hasWorker())
+            continue;
+        ++hunters;
+        productivity += hunter->getProductivity();
+    }
+    return productivity >= hunters * AIParams::get().hunterMinProductivity;
+}
+
 bool AdvancedAIPlayer::shouldDestroyIdleHunter(MapPoint pos)
 {
     // Solange er nichts findet, sucht er in diesem Takt weiter. Liegt mehr Zeit dazwischen, war er auf der Jagd.
@@ -1373,7 +1393,12 @@ int AdvancedAIPlayer::basicCount(BuildingType bt) const
         }
         case BuildingType::Fishery: return 1 + mil / 5 + (mines ? 1 : 0) + ((mines && foodStock == 0) ? 1 : 0);
         case BuildingType::Hunter:
-            return 1 + AIParams::get().extraHunters + mil / std::max(1, AIParams::get().hunterMilDiv); // Basis-Nahrung
+        {
+            constexpr int fewHuntersMilDiv = 5;
+            const int few = 1 + mil / fewHuntersMilDiv; // Basis-Nahrung
+            const int many = 1 + AIParams::get().extraHunters + mil / std::max(1, AIParams::get().hunterMilDiv);
+            return needsMoreHunters() ? many : std::min(few, many);
+        }
 
         // ====== METALL-KETTE: ALLES an den Zulieferer koppeln, NICHT an mil! ======
         // (FrÃ¼her skalierten Schlosserei/Schmiede mit mil -> 10 Schmieden bei 2
