@@ -33,6 +33,7 @@
 #include "pathfinding/RoadPathFinder.h"
 #include "world/GameWorldBase.h"
 #include "nodeObjs/noFlag.h"
+#include "nodeObjs/noTree.h"
 #include "nodeObjs/noSign.h"
 #include "gameTypes/BuildingQuality.h"
 #include "gameTypes/Direction.h"
@@ -252,6 +253,9 @@ void AdvancedAIPlayer::handleEvent(const AIEvent::Base& ev)
                 reactEconomy_ = true;
                 break;
             }
+            // Der Jäger meldet jede erfolglose Suche. Bäume bringen laufend neues Wild hervor.
+            if(bt == BuildingType::Hunter && !shouldDestroyIdleHunter(b.GetPos()))
+                break;
             // Leergefischten Ort MERKEN: Fische regenerieren sich nicht -> hier (und
             // in Arbeitsradius-NÃ¤he) keine neue FischerhÃ¼tte mehr bauen.
             if(bt == BuildingType::Fishery)
@@ -347,6 +351,48 @@ void AdvancedAIPlayer::forgetDepletedWoodcutter(MapPoint pos)
     depletedWoodcutters_.erase(std::remove_if(depletedWoodcutters_.begin(), depletedWoodcutters_.end(),
                                               [pos](const DepletedWoodcutter& entry) { return entry.pos == pos; }),
                                depletedWoodcutters_.end());
+}
+
+bool AdvancedAIPlayer::hasForestForGame(MapPoint pos) const
+{
+    constexpr unsigned kHuntingRadius = 19; // wie nofHunter::TryStartHunting
+    const int minTrees = AIParams::get().hunterMinTrees;
+    if(minTrees <= 0)
+        return true;
+    int trees = 0;
+    for(const MapPoint pt : collectPoints(pos, kHuntingRadius))
+    {
+        const auto* tree = gwb.GetSpecObj<noTree>(pt);
+        if(tree && tree->CanProduceAnimals() && ++trees >= minTrees)
+            return true;
+    }
+    return false;
+}
+
+bool AdvancedAIPlayer::shouldDestroyIdleHunter(MapPoint pos)
+{
+    // Solange er nichts findet, sucht er in diesem Takt weiter. Liegt mehr Zeit dazwischen, war er auf der Jagd.
+    const unsigned searchInterval = JOB_CONSTS[Job::Hunter].wait1_length;
+    const unsigned maxIdleGF = AIParams::get().hunterMaxIdleGF;
+
+    if(AIParams::get().hunterMinTrees <= 0)
+        return true;
+
+    auto it = std::find_if(idleHunters_.begin(), idleHunters_.end(),
+                           [pos](const IdleHunter& entry) { return entry.pos == pos; });
+    if(it == idleHunters_.end())
+    {
+        idleHunters_.push_back({pos, currentGF_, currentGF_});
+        return false;
+    }
+    if(currentGF_ - it->lastGF > searchInterval + 5)
+        it->firstGF = currentGF_;
+    it->lastGF = currentGF_;
+
+    if(currentGF_ - it->firstGF < maxIdleGF || hasForestForGame(pos))
+        return false;
+    idleHunters_.erase(it);
+    return true;
 }
 
 void AdvancedAIPlayer::runInit()
@@ -1776,6 +1822,9 @@ bool AdvancedAIPlayer::placementAllowed(BuildingType bt, MapPoint pt) const
                     return false;
             return true;
         }
+        case BuildingType::Hunter:
+            // Ohne Wald kommt kein Wild nach
+            return hasForestForGame(pt);
         case BuildingType::Shipyard:
             // Der Schiffsbauer braucht Küste an einem Meer mit Häfen in Laufweite
             return !isKnownUnreachable(pt)
