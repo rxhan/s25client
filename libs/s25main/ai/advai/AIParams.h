@@ -194,7 +194,7 @@ struct AIParams
     int attackStrengthPct = 130;      // so stark müssen die Angreifer im Vergleich zu den Verteidigern sein
 
     // Mit weniger unverplanten Brettern auf die Baustelle neben dem besten Platz warten, statt woanders zu bauen
-    int boardsForMoreFronts = 100;
+    int boardsForMoreFronts = 40;
 
     // Zusammenspiel mit Verbündeten, je 1 = an (Default), 0 = aus (für A/B-Messung)
     // "teamTrade0", "teamAttack0", ... gelten für einen einzelnen Spieler.
