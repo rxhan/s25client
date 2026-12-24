@@ -49,6 +49,7 @@
 #include <algorithm>
 #include <array>
 #include <climits>
+#include <clocale>
 #include <cmath>
 #include <cstdlib>
 #include <functional>
@@ -56,7 +57,10 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <mygettext/LocaleInfo.h>
+#include <mygettext/mygettext.h>
 #include <numeric>
+#include <random>
 #include <tuple>
 #include <utility>
 
@@ -69,7 +73,16 @@ namespace {
     constexpr int kStrongArmy = 10;             // Generäle
     constexpr unsigned kHubInterval = 150;      // Front verschiebt sich: Besatzungen im Hinterland rasch anpassen
     constexpr unsigned kSeaAttackInterval = 50; // ein Spähschiff sieht die fremde Küste nur kurz
-    constexpr unsigned kTacticInterval = 1200;  // Lage einmal je Spielminute bewerten
+    constexpr unsigned kChatInterval = 10;
+    constexpr unsigned kLatestGreeting = 600;  // GF, danach ist es ein geladenes Spiel
+    constexpr unsigned kTacticInterval = 1200; // Lage einmal je Spielminute bewerten
+
+    /// Alle Nachrichten gehen fertig übersetzt an alle, es zählt also die Sprache dieses Rechners
+    bool isGameInGerman()
+    {
+        // Leer heißt Systemsprache, LocaleInfo löst das auf
+        return mygettext::LocaleInfo(mygettext::setlocale(LC_ALL, nullptr)).getLanguage() == "de";
+    }
 
     // --- Ãœbersetzung Engine-Notes -> AIEvents (gespiegelt von AIPlayerJH) ---
     void handleBuildingNote(AIEventManager& mgr, const BuildingNote& note)
@@ -126,7 +139,9 @@ unsigned AdvancedAIPlayer::soldierStrength(unsigned rank)
 }
 
 AdvancedAIPlayer::AdvancedAIPlayer(unsigned char playerId, const GameWorldBase& gwb, AI::Level level)
-    : AIPlayer(playerId, gwb, level)
+    : AIPlayer(playerId, gwb, level),
+      // Eigener Zufall: Kommentare sollen Partien mit festem RTTR_AI_SEED nicht verändern
+      chatComments_(std::random_device{}(), isGameInGerman())
 {
     // Reaktive Schicht: Engine-Notifications abonnieren und (gefiltert nach
     // eigenem Spieler) in die AIEvent-Queue Ã¼bersetzen.
@@ -146,6 +161,11 @@ AdvancedAIPlayer::AdvancedAIPlayer(unsigned char playerId, const GameWorldBase& 
     subShip_ = notes.subscribe<ShipNote>([this, playerId](const ShipNote& n) {
         if(n.player == playerId)
             handleShipNote(eventManager_, n);
+    });
+    // Von allen Spielern: Auch eigene Eroberungen sind Verluste eines anderen
+    subLostBuilding_ = notes.subscribe<BuildingNote>([this](const BuildingNote& n) {
+        if(n.type == BuildingNote::Lost)
+            onMilitaryBuildingLost(n);
     });
     // RoadNote wird derzeit nur passiv verarbeitet (Polling baut Wege neu).
     subRoad_ = notes.subscribe<RoadNote>([](const RoadNote&) noexcept {});
@@ -168,6 +188,12 @@ void AdvancedAIPlayer::RunGF(unsigned gf, bool gfisnwf)
         {
             aii.Surrender();
             surrendered_ = true;
+            // In einem geladenen Spiel kann die Niederlage schon lange her sein
+            if(initialized_)
+            {
+                chatComments_.add(ChatEvent::Defeat, gf);
+                sendChatComment();
+            }
         }
         return;
     }
@@ -175,6 +201,7 @@ void AdvancedAIPlayer::RunGF(unsigned gf, bool gfisnwf)
     if(!initialized_)
     {
         runInit();
+        initChatComments();
         initialized_ = true;
     }
 
@@ -223,6 +250,82 @@ void AdvancedAIPlayer::RunGF(unsigned gf, bool gfisnwf)
     //     Ã¼berschneidenden Wege durch gleichzeitige AuftrÃ¤ge). ---
     if(gfisnwf)
         runConnect();
+
+    if(gf % kChatInterval == 0)
+        runChatComments();
+}
+
+// ===========================================================================
+// Kommentare im allgemeinen Chat
+// ===========================================================================
+void AdvancedAIPlayer::OnChatMessage(unsigned sendPlayerId, ChatDestination destination, const std::string& msg)
+{
+    if(destination == ChatDestination::All && sendPlayerId != playerId && !gwb.GetPlayer(sendPlayerId).isHuman())
+        chatComments_.onOtherAIMessage(msg);
+}
+
+void AdvancedAIPlayer::initChatComments()
+{
+    hadHeadquarters_ = aii.GetHeadquarter() != nullptr;
+    defeatedPlayers_.clear();
+    for(unsigned i = 0; i < gwb.GetNumPlayers(); ++i)
+        defeatedPlayers_.push_back(gwb.GetPlayer(i).IsDefeated());
+    // Nicht in geladenen Spielen
+    if(currentGF_ < kLatestGreeting)
+        chatComments_.add(ChatEvent::Greeting, currentGF_);
+}
+
+void AdvancedAIPlayer::onMilitaryBuildingLost(const BuildingNote& note)
+{
+    // Beim Abriss oder Brand gehört das Gebäude noch dem alten Besitzer
+    const auto* building = gwb.GetSpecObj<nobMilitary>(note.pos);
+    if(!building || building->GetPlayer() == note.player)
+        return;
+    if(building->GetPlayer() == playerId)
+        chatComments_.add(ChatEvent::FirstConquest, currentGF_, gwb.GetPlayer(note.player).name);
+    else if(note.player == playerId)
+        chatComments_.add(ChatEvent::FirstLoss, currentGF_, gwb.GetPlayer(building->GetPlayer()).name);
+}
+
+void AdvancedAIPlayer::runChatComments()
+{
+    if(hadHeadquarters_ && !aii.GetHeadquarter())
+    {
+        hadHeadquarters_ = false;
+        chatComments_.add(ChatEvent::HeadquartersLost, currentGF_);
+    }
+
+    bool hasEnemy = false;
+    boost::optional<unsigned> newlyDefeated;
+    for(unsigned i = 0; i < gwb.GetNumPlayers(); ++i)
+    {
+        const GamePlayer& other = gwb.GetPlayer(i);
+        if(i == playerId || !other.isUsed() || player.IsAlly(i))
+            continue;
+        if(!other.IsDefeated())
+            hasEnemy = true;
+        else if(!defeatedPlayers_[i])
+        {
+            defeatedPlayers_[i] = true;
+            newlyDefeated = i;
+        }
+    }
+    if(newlyDefeated)
+    {
+        chatComments_.add(hasEnemy ? ChatEvent::EnemyDefeated : ChatEvent::Victory, currentGF_,
+                          gwb.GetPlayer(*newlyDefeated).name);
+    }
+    if(hasEnemy)
+        chatComments_.updateStrength(strengthPercent(), currentGF_);
+    sendChatComment();
+}
+
+void AdvancedAIPlayer::sendChatComment()
+{
+    const boost::optional<std::string> text = chatComments_.poll(currentGF_);
+    // Spielt die KI an der Stelle eines Menschen, spricht sie nicht in dessen Namen
+    if(text && !player.isHuman())
+        aii.Chat(*text);
 }
 
 // Verarbeitet alle seit dem letzten GF eingegangenen Ereignisse.

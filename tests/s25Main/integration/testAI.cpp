@@ -10,6 +10,7 @@
 #include "addons/const_addons.h"
 #include "ai/AIPlayer.h"
 #include "ai/advai/AdvancedAIPlayer.h"
+#include "ai/advai/ChatComments.h"
 #include "ai/aijh/AIPlayerJH.h"
 #include "buildings/noBuilding.h"
 #include "buildings/noBuildingSite.h"
@@ -129,6 +130,88 @@ BOOST_FIXTURE_TEST_CASE(AIChat, EmptyWorldFixture2P)
         BOOST_TEST(msg->destination == dest);
         BOOST_TEST(msg->text == "Hello again!");
     }
+}
+
+BOOST_FIXTURE_TEST_CASE(AdvancedAICommentsInChat, BiggerWorldWithGCExecution)
+{
+    GamePlayer& player = world.GetPlayer(curPlayer);
+    const auto runAI = [&](AIPlayer& ai, unsigned numGFs) {
+        std::vector<std::string> messages;
+        for(unsigned i = 0; i < numGFs; ++i)
+        {
+            em.ExecuteNextGF();
+            ai.RunGF(em.GetCurrentGF(), true);
+            ai.FetchGameCommands();
+            for(const auto& msg : ai.getAIInterface().FetchChatMessages())
+            {
+                BOOST_TEST(msg->player == curPlayer);
+                BOOST_TEST(msg->destination == ChatDestination::All);
+                messages.push_back(msg->text);
+            }
+        }
+        return messages;
+    };
+    const auto isLineOf = [](const std::string& text, advai::ChatEvent event) {
+        return helpers::contains(advai::chatLines(event, false), text)
+               || helpers::contains(advai::chatLines(event, true), text);
+    };
+    player.ps = PlayerState::AI;
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    auto messages = runAI(ai, 1000);
+    BOOST_TEST_REQUIRE(messages.size() == 1u);
+    BOOST_TEST(isLineOf(messages[0], advai::ChatEvent::Greeting));
+
+    world.DestroyNO(player.GetHQPos());
+    messages = runAI(ai, 1000);
+    BOOST_TEST_REQUIRE(messages.size() == 1u);
+    BOOST_TEST(isLineOf(messages[0], advai::ChatEvent::Defeat));
+
+    // No greeting and no old news in a loaded game
+    advai::AdvancedAIPlayer loadedAI(curPlayer, world, AI::Level::Hard);
+    BOOST_TEST(runAI(loadedAI, 1000).empty());
+}
+
+using WorldWithGCExecution3P = WorldWithGCExecution<3, 48, 44>;
+BOOST_FIXTURE_TEST_CASE(AdvancedAICommentsDefeatOfEnemies, WorldWithGCExecution3P)
+{
+    RTTR_SKIP_GFS(700); // Too late for a greeting
+    world.GetPlayer(0).ps = PlayerState::AI;
+    world.GetPlayer(1).name = "Alice";
+    advai::AdvancedAIPlayer ai(0, world, AI::Level::Hard);
+    const auto runAI = [&] {
+        std::vector<std::string> messages;
+        for(unsigned i = 0; i < 300; ++i)
+        {
+            em.ExecuteNextGF();
+            ai.RunGF(em.GetCurrentGF(), true);
+            for(const auto& msg : ai.getAIInterface().FetchChatMessages())
+                messages.push_back(msg->text);
+        }
+        return messages;
+    };
+    BOOST_TEST(runAI().empty());
+    world.GetPlayer(1).Surrender();
+    auto messages = runAI();
+    BOOST_TEST_REQUIRE(messages.size() == 1u);
+    BOOST_TEST(messages[0].find("Alice") != std::string::npos);
+
+    world.GetPlayer(2).Surrender();
+    messages = runAI();
+    BOOST_TEST_REQUIRE(messages.size() == 1u);
+    BOOST_TEST((helpers::contains(advai::chatLines(advai::ChatEvent::Victory, false), messages[0])
+                || helpers::contains(advai::chatLines(advai::ChatEvent::Victory, true), messages[0])));
+}
+
+BOOST_FIXTURE_TEST_CASE(AdvancedAIDoesNotChatForHuman, BiggerWorldWithGCExecution)
+{
+    BOOST_TEST_REQUIRE(world.GetPlayer(curPlayer).isHuman());
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    for(unsigned gf = 0; gf < 1000; ++gf)
+    {
+        em.ExecuteNextGF();
+        ai.RunGF(em.GetCurrentGF(), true);
+    }
+    BOOST_TEST(ai.getAIInterface().FetchChatMessages().empty());
 }
 
 BOOST_FIXTURE_TEST_CASE(AdvancedAISurvivesLossOfHQ, BiggerWorldWithGCExecution)
