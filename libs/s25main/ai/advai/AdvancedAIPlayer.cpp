@@ -644,23 +644,33 @@ void AdvancedAIPlayer::runEconomy()
     }
 }
 
+/// Ab so viel liegt Kohle oder Erz ungenutzt herum, weil das andere fehlt
+constexpr int kUnusedOreStock = 30;
+
+bool AdvancedAIPlayer::goldYieldsToCoal() const
+{
+    const int ore = stock(GoodType::IronOre);
+    return AIParams::get().goldYieldsToCoal != 0 && ore >= kUnusedOreStock && stock(GoodType::Coal) < ore / 2
+           && hasEnemyOnlyBySea();
+}
+
 void AdvancedAIPlayer::balanceMines()
 {
     if(AIParams::get().mineBalance == 0 || currentGF_ < nextMineBalanceGF_)
         return;
-    // So viel liegt ungenutzt herum, während das andere fehlt
-    constexpr int kUnused = 30;
+    // So wenig ist da, während das andere ungenutzt herumliegt
     constexpr int kMissing = 8;
     const int coal = stock(GoodType::Coal);
     const int ore = stock(GoodType::IronOre);
     BuildingType surplus, missing;
-    if(coal >= kUnused && ore < kMissing)
+    if(coal >= kUnusedOreStock && ore < kMissing)
     {
         surplus = BuildingType::CoalMine;
         missing = BuildingType::IronMine;
-    } else if(ore >= kUnused && coal < ore / 2)
+    } else if(ore >= kUnusedOreStock && coal < ore / 2)
     {
-        surplus = BuildingType::IronMine;
+        surplus = countBuildings(BuildingType::GoldMine) > 1 && goldYieldsToCoal() ? BuildingType::GoldMine :
+                                                                                     BuildingType::IronMine;
         missing = BuildingType::CoalMine;
     } else
         return;
@@ -810,6 +820,8 @@ int AdvancedAIPlayer::desiredCount(BuildingType bt) const
     {
         // Ohne Waffen nützt Gold nichts: je ein Bergmann bleibt für Kohle und Eisen frei
         staffable -= std::max(0, 1 - total(BuildingType::CoalMine)) + std::max(0, 1 - total(BuildingType::IronMine));
+        if(goldYieldsToCoal() && wantedCount(BuildingType::CoalMine) > total(BuildingType::CoalMine))
+            staffable = std::min(staffable, std::max(1, total(bt)));
     }
     return std::min(wanted, staffable);
 }
@@ -1092,7 +1104,14 @@ int AdvancedAIPlayer::wantedCount(BuildingType bt) const
                 // mineableSpots zählt nur freie Plätze, die bestehenden kommen dazu.
                 // Liegt genug Kohle auf Lager, zählt nur noch das Erz.
                 constexpr int kEnoughCoal = 40;
-                const bool enoughCoal = stock(GoodType::Coal) >= kEnoughCoal;
+                int coalReserve = kEnoughCoal;
+                // Bis neues Land mit Kohle erobert ist und dort ein Bergwerk fördert, vergeht viel Zeit
+                if(hasEnemyOnlyBySea())
+                {
+                    const int coalUsers = total(BuildingType::Ironsmelter) + total(BuildingType::Armory);
+                    coalReserve = std::max(coalReserve, AIParams::get().coalPerUser * coalUsers);
+                }
+                const bool enoughCoal = stock(GoodType::Coal) >= coalReserve;
                 const int ironWanted = 1 + mil / 6 + profile_.extraOreMines;
                 if(bt == BuildingType::CoalMine)
                 {
@@ -2655,6 +2674,23 @@ bool AdvancedAIPlayer::spreadsSoldiersTooThin() const
     return !isIdle || stock(Job::General) * 100 < P.idleGeneralsPct * numBuildings;
 }
 
+std::vector<MapPoint> AdvancedAIPlayer::coalFieldsToClaim() const
+{
+    std::vector<MapPoint> fields;
+    if(AIParams::get().coalLandWeight <= 0 || total(BuildingType::Ironsmelter) == 0
+       || total(BuildingType::CoalMine) + mineableSpots(AIResource::Coal) >= AIParams::get().coalSpotsWanted
+       || !hasEnemyOnlyBySea())
+        return fields;
+    RTTR_FOREACH_PT(MapPoint, gwb.GetSize())
+    {
+        if(gwb.GetNode(pt).owner == 0 && onSameLand(pt, startPositions_[playerId])
+           && aii.GetBuildingQualityAnyOwner(pt) == BuildingQuality::Mine
+           && aii.GetResourceRating(pt, AIResource::Coal) > 0)
+            fields.push_back(pt);
+    }
+    return fields;
+}
+
 bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
 {
     // GebÃ¤udewahl nach verfÃ¼gbarem Stein: stark bauen, aber auf kleinere
@@ -2669,8 +2705,13 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
         return false;
     // Warten Soldaten im Lager, fehlt es nur an Gebäuden in Reichweite des Gegners
     const bool advance = !isOpeningBuilding && AIParams::get().advanceToEnemy != 0 && hasIdleArmy();
-    const bool tooThin = !isOpeningBuilding && spreadsSoldiersTooThin();
-    if(tooThin && !advance)
+    // Reicht am Brückenkopf kein Angriff mehr bis zum Gegner, geht es nur mit neuen Militärgebäuden weiter
+    const bool advanceOverseas =
+      !isOpeningBuilding && AIParams::get().bridgeheadHarbor != 0 && numLandTargets_ == 0 && hasBridgeheadHarbor();
+    const bool denseEnough = !isOpeningBuilding && spreadsSoldiersTooThin();
+    // Kommt der Gegner nur per Schiff, braucht das eigene Land weniger Wachen als die Waffenschmieden Kohle
+    const std::vector<MapPoint> freeCoal = isOpeningBuilding ? std::vector<MapPoint>{} : coalFieldsToClaim();
+    if(denseEnough && !advance && !advanceOverseas && freeCoal.empty())
         return false;
     const std::vector<unsigned> enemyDistances = advance ? walkDistancesToEnemy() : std::vector<unsigned>();
     // Nur an der Spitze weiterbauen, nicht überall im Land
@@ -2793,6 +2834,10 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
       goldMinesForPrivates() > 0 && total(BuildingType::GoldMine) == 0 && mineableSpots(AIResource::Gold) == 0 ?
         AIParams::get().goldLandWeight :
         0;
+    auto numCoalFields = [&](MapPoint p, unsigned radius) {
+        return static_cast<int>(std::count_if(freeCoal.begin(), freeCoal.end(),
+                                              [&](MapPoint coal) { return gwb.CalcDistance(p, coal) <= radius; }));
+    };
     auto goldValue = [&](MapPoint p, unsigned radius) {
         int fields = 0;
         for(MapPoint n : collectPoints(p, radius))
@@ -2830,6 +2875,15 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
         for(const nobMilitary* mb : aii.GetMilitaryBuildings())
             ++sectorMil[sectorOf(mb->GetPos())];
 
+    constexpr int kAdvanceBonus = 100;
+    const auto bordersEnemy = [&](MapPoint p, unsigned radius) {
+        const std::vector<MapPoint> pts = collectPoints(p, radius);
+        return std::any_of(pts.begin(), pts.end(), [&](MapPoint n) {
+            const unsigned char owner = gwb.GetNode(n).owner;
+            return owner != 0 && owner != playerId + 1 && aii.IsPlayerAttackable(owner - 1);
+        });
+    };
+
     bool placed = false;
     std::size_t debugCands = 0;
 
@@ -2865,24 +2919,28 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
                 const bool claimsHarborSpot =
                   std::any_of(wantedHarborSpots.begin(), wantedHarborSpots.end(),
                               [&](MapPoint spot) { return gwb.CalcDistance(pt, spot) + 1 < claimR; });
-                if(frontDist == 0 && !claimsHarborSpot)
+                const bool inColony = !colonies.empty() && walkDistances_[gwb.GetIdx(pt)] == UINT_MAX;
+                const int coalFields = inColony ? 0 : numCoalFields(pt, claimR);
+                // Neben Bergen ist oft nur an wenigen Stellen Platz: Dann genügt der Mindestabstand der Spielregeln
+                const bool claimsScarceSpot = claimsHarborSpot || coalFields > 0;
+                if(frontDist == 0 && !claimsScarceSpot)
                     continue;
                 const unsigned wantedSpacing = frontDist <= 2 ? milSpacing : milSpacing + 3;
                 unsigned minD = UINT_MAX;
                 for(MapPoint mp : milPos)
                     minD = std::min(minD, gwb.CalcDistance(pt, mp));
-                const bool inColony = !colonies.empty() && walkDistances_[gwb.GetIdx(pt)] == UINT_MAX;
-                // Um den Hafenplatz freizubekommen, ist oft nur an einer Stelle Platz: Mindestabstand genügt
                 const bool atSpearhead = advance && !inColony && enemyDistances[gwb.GetIdx(pt)] <= maxEnemyDistance;
-                const bool onlyRuleSpacing = inColony || claimsHarborSpot || atSpearhead;
-                if((minD < wantedSpacing && !claimsHarborSpot && !atSpearhead)
+                if(denseEnough && !atSpearhead && !(inColony ? advanceOverseas : !freeCoal.empty()))
+                    continue;
+                const bool onlyRuleSpacing = inColony || claimsScarceSpot || atSpearhead;
+                if((minD < wantedSpacing && !claimsScarceSpot && !atSpearhead)
                    || ((onlyRuleSpacing || AIParams::get().milRuleCheck != 0)
                        && gwb.IsMilitaryBuildingNearNode(pt, playerId)))
                     continue;
                 // LANDGEWINN-Gate: kein Expansions-Militärgebäude, wenn sein Radius
                 // kaum NUTZBARES neues Land abdeckt (z.B. am Wasser-/Gebirgsrand,
                 // wo nur Wasser/Felsspitzen "erobert" würden). minLandGain=0 -> aus.
-                if(minLandGain > 0 && !claimsHarborSpot && !atSpearhead && usableLandGain(pt, claimR) < minLandGain)
+                if(minLandGain > 0 && !claimsScarceSpot && !atSpearhead && usableLandGain(pt, claimR) < minLandGain)
                     continue;
                 const int frontier = frontierScore(pt);
                 // In einer Kolonie zählt der Abstand zu ihrem Hafen, die Himmelsrichtung ist egal
@@ -2897,16 +2955,16 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
                 // Sektoren mit weniger eigenem MilitÃ¤r bevorzugen (gleichmÃ¤ÃŸig in
                 // ALLE Richtungen expandieren statt sich in eine zu verbeiÃŸen).
                 const int sectorPenalty = hqPos.isValid() && !onlyRuleSpacing ? sectorMil[sectorOf(pt)] * 15 : 0;
-                const int indirectPenalty = frontDist > 2 && !claimsHarborSpot ? 18 : 0;
+                const int indirectPenalty = frontDist > 2 && !claimsScarceSpot ? 18 : 0;
                 const int landValue = (scarce ? neutralLandValue(pt, claimR) : 0)
                                       + (goldWeight > 0 ? goldValue(pt, claimR) : 0)
+                                      + coalFields * AIParams::get().coalLandWeight
                                       + (claimsHarborSpot ? AIParams::get().harborSpotWeight : 0)
-                                      + (inColony ? AIParams::get().colonyWeight : 0);
-                int score = frontier * 8 - dist - sectorPenalty - indirectPenalty + landValue;
-                if(atSpearhead)
-                    score = 10000 + landValue - 8 * static_cast<int>(enemyDistances[gwb.GetIdx(pt)]);
-                else if(tooThin)
-                    continue;
+                                      + (inColony ? AIParams::get().colonyWeight : 0)
+                                      + (advanceOverseas && inColony && bordersEnemy(pt, claimR) ? kAdvanceBonus : 0);
+                const int score = atSpearhead ?
+                                    10000 + landValue - 8 * static_cast<int>(enemyDistances[gwb.GetIdx(pt)]) :
+                                    frontier * 8 - dist - sectorPenalty - indirectPenalty + landValue;
                 cands.emplace_back(score, pt);
             }
         }
@@ -3003,6 +3061,9 @@ bool AdvancedAIPlayer::attackBestTarget()
         }
     }
 
+    numLandTargets_ = targets.size();
+    if(!targets.empty())
+        lastLandTargetGF_ = currentGF_;
     const nobBaseMilitary* best = nullptr;
     unsigned bestRatio = 0;
     unsigned bestAttackers = 0;
@@ -3147,6 +3208,19 @@ void AdvancedAIPlayer::adjustMilitarySettings()
         ms[4] = 0;
     else if(P.inlandReserve >= 0)
         ms[4] = static_cast<uint8_t>(std::min<int>(P.inlandReserve, MILITARY_SETTINGS_SCALE[4]));
+    // Wird jenseits des Meers mit Nachschub gekämpft, fehlen dort die Soldaten, die sonst an den Häfen warten
+    constexpr unsigned kEnoughStoredSoldiers = 10;
+    // Gefreite bleiben sonst im Lager, bis die Kaserne sie befördert
+    if(P.maxHarborGarrison > 0 && numStoredSoldiers() >= 2 * kEnoughStoredSoldiers && hasEnemyOnlyBySea())
+        ms[6] = MILITARY_SETTINGS_SCALE[6];
+    // Gibt es dort gerade nichts anzugreifen, gehen sie besser wieder von den Häfen aus an andere Küsten
+    constexpr unsigned kLandFrontGF = 5000;
+    if(P.bridgeheadHarbor != 0 && currentGF_ < lastLandTargetGF_ + kLandFrontGF && hasBridgeheadHarbor())
+    {
+        ms[5] = MILITARY_SETTINGS_SCALE[5];
+        if(numStoredSoldiers() < kEnoughStoredSoldiers)
+            ms[6] = 0;
+    }
     // Besatzung nach Frontentfernung (mil4=Inland .. mil7=Grenze) kommt jetzt aus
     // AIParams und ist damit OPTIMIERBAR. Default {â€¦,4,6,8,8}: Inland klein, Front
     // voll -> die Engine schiebt Ã¼berzÃ¤hlige Inland-Soldaten fortlaufend an die
