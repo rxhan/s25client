@@ -119,6 +119,8 @@ struct AIParams
     int weaponsBeforeGranite = 1;  // Granitbergwerk erst, wenn Kohle und Eisen je einen Bergmann haben
     int clearingWoodcutters = 4;   // so viele Holzfäller gleichzeitig roden Wald auf dem Weg nach vorn, 0 = aus
     int noForestersAtClearing = 1; // ... und dort keine Förster, die den Wald wieder aufforsten
+    int siteClearers = 3;          // so viele Hütten je Art machen Plätze für Militärgebäude frei, 0 = aus
+    int giveUpForMilitary = 1;     // ... und Betriebe weichen, wenn sonst nirgends Platz ist
     int hubMinPrivates = 10;       // so viele Gefreite braucht es, damit sich eine Kaserne lohnt
     int privatesPerGoldMine = 40;  // je so viele unbeförderte Soldaten ein Goldbergwerk mehr, 0 = aus
     int goldLandWeight = 3;       // Zuschlag je Goldfeld beim Expandieren, solange ein Goldbergwerk fehlt
@@ -156,6 +158,15 @@ struct AIParams
     // Militärgebäude nur dort beauftragen, wo die Spielregeln sie zulassen (Abstand auch zu Baustellen).
     // 1 = überall, 0 = nur in Kolonien
     int milRuleCheck = 0;
+
+    // Zusammenspiel mit Verbündeten, je 1 = an (Default), 0 = aus (für A/B-Messung)
+    // "teamTrade0", "teamAttack0", ... gelten für einen einzelnen Spieler.
+    int teamTrade = 1;       // Waren und Soldaten schicken und erbitten (nur mit Addon Handel)
+    int teamAttack = 1;      // Angriffe absprechen und um Hilfe rufen
+    std::array<int, MAX_PLAYERS> playerTeamTrade = {};
+    std::array<int, MAX_PLAYERS> playerTeamAttack = {};
+    int teamFocusPct = 150;  // Ziele beim gemeinsamen Gegner zählen so viel Prozent
+    int teamProposePct = 40; // ab so viel Prozent der nötigen Stärke Mitstreiter für einen Angriff suchen
 
     // Seefahrt und Seeangriffe
     int seaAttack = 1;           // 1 = Seeangriffe an (Default), 0 = aus (für A/B-Messung)
@@ -195,6 +206,9 @@ private:
     static AIParams load()
     {
         AIParams p;
+        // Gilt auch ohne Datei
+        p.playerTeamTrade.fill(p.teamTrade);
+        p.playerTeamAttack.fill(p.teamAttack);
         const char* path = std::getenv("RTTR_AI_PARAMS");
         if(!path)
             return p;
@@ -319,6 +333,8 @@ private:
         getI("joinCutOffLand", p.joinCutOffLand);
         getI("clearingWoodcutters", p.clearingWoodcutters);
         getI("noForestersAtClearing", p.noForestersAtClearing);
+        getI("siteClearers", p.siteClearers);
+        getI("giveUpForMilitary", p.giveUpForMilitary);
         getI("earlyGoldMine", p.earlyGoldMine);
         getI("claimFirstGold", p.claimFirstGold);
         getI("weaponsBeforeGranite", p.weaponsBeforeGranite);
@@ -351,6 +367,17 @@ private:
         getI("quarriesBeforeMines", p.quarriesBeforeMines);
         getI("attackStrengthPct", p.attackStrengthPct);
         getI("milRuleCheck", p.milRuleCheck);
+        getI("teamTrade", p.teamTrade);
+        getI("teamAttack", p.teamAttack);
+        p.playerTeamTrade.fill(p.teamTrade);
+        p.playerTeamAttack.fill(p.teamAttack);
+        for(unsigned i = 0; i < p.playerTeamTrade.size(); ++i)
+        {
+            getI(("teamTrade" + std::to_string(i)).c_str(), p.playerTeamTrade[i]);
+            getI(("teamAttack" + std::to_string(i)).c_str(), p.playerTeamAttack[i]);
+        }
+        getI("teamFocusPct", p.teamFocusPct);
+        getI("teamProposePct", p.teamProposePct);
         getI("seaAttack", p.seaAttack);
         getI("seaMinMilitary", p.seaMinMilitary);
         getI("seaMinMilitaryLand", p.seaMinMilitaryLand);
