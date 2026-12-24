@@ -143,6 +143,7 @@ private:
     /// Verteilt die Nahrung so auf die Bergwerke, dass Kohle, Eisenerz und Gold zueinander passen,
     /// und gibt den Schlossereien mehr Eisen.
     void adjustDistribution();
+    void adjustTransport();
     /// Liegt Gold bereit, das ohne Münzpräger niemand verarbeitet?
     bool mintNeedsCrucible() const;
     /// Behält vom Bedarf nur so viele der dringendsten Werkzeuge, wie die Schlosserei bald schafft.
@@ -410,6 +411,7 @@ private:
     unsigned lastContactGF_ = 0; // zuletzt ein Angriffsziel in Reichweite eigener Soldaten, auch per Schiff
     TacticSelector tacticSelector_;
     TacticProfile profile_;
+    bool transportSet_ = false;
     boost::optional<Distributions> distribution_; // zuletzt eingestellte Verteilung
     std::vector<unsigned> walkDistances_; ///< je Feld, UINT_MAX = zu Fuß nicht erreichbar
     std::vector<unsigned> landRegions_;   ///< je Feld Nummer des Landes, 0 = nicht begehbar

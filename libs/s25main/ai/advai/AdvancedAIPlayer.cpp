@@ -2736,46 +2736,65 @@ void AdvancedAIPlayer::adjustMidGarrisons()
 
 void AdvancedAIPlayer::buildLookoutTower()
 {
-    // Ist der Gegner nur per Schiff zu erreichen, werden die Erkunder für Erkundungsfahrten gebraucht
+    constexpr int kMaxSites = 3;
     if(AIParams::get().lookoutTowers == 0 || hasEnemyOnlyBySea() || !openingPlaced_ || !profile_.attack
-       || !aii.CanBuildBuildingtype(BuildingType::LookoutTower) || countSites(BuildingType::LookoutTower) > 0
-       || countPendingSites(BuildingType::LookoutTower) > 0 || !canAfford(BuildingType::LookoutTower))
+       || !aii.CanBuildBuildingtype(BuildingType::LookoutTower)
+       || countSites(BuildingType::LookoutTower) + countPendingSites(BuildingType::LookoutTower) >= kMaxSites
+       || !canAfford(BuildingType::LookoutTower))
         return;
-    // Von hier aus könnten Soldaten losziehen, sehen aber kein Ziel
-    std::vector<MapPoint> centers;
-    const auto& towers = aii.GetBuildings(BuildingType::LookoutTower);
+    std::vector<MapPoint> towers;
+    for(const nobUsual* tower : aii.GetBuildings(BuildingType::LookoutTower))
+        towers.push_back(tower->GetPos());
+    for(const noBuildingSite* site : aii.GetBuildingSites())
+        if(site->GetBuildingType() == BuildingType::LookoutTower)
+            towers.push_back(site->GetPos());
+    for(const PendingSite& site : pendingSites_)
+        if(site.type == BuildingType::LookoutTower)
+            towers.push_back(site.pos);
+    const auto isInSight = [&](MapPoint tower, MapPoint target) {
+        return gwb.CalcDistance(tower, target) < VISUALRANGE_LOOKOUTTOWER;
+    };
+
+    // Ziele, zu denen Soldaten losziehen könnten, wenn sie zu sehen wären
+    std::vector<std::pair<unsigned, MapPoint>> spots;
     for(const nobMilitary* mb : aii.GetMilitaryBuildings())
     {
-        if(mb->GetNumTroops() < 3 || mb->GetFrontierDistance() == FrontierDistance::Far)
+        // Ist sonst nichts anzugreifen, lohnt es sich auch für einen einzigen Angreifer
+        if(mb->GetNumTroops() < (numLandTargets_ == 0 ? 2u : 3u) || mb->GetFrontierDistance() == FrontierDistance::Far)
             continue;
-        const auto enemies = gwb.LookForMilitaryBuildings(mb->GetPos(), 2);
-        const bool hasTarget = std::any_of(enemies.begin(), enemies.end(), [&](const nobBaseMilitary* target) {
-            return target->GetPlayer() != playerId && aii.IsPlayerAttackable(target->GetPlayer())
-                   && target->IsAttackable(playerId) && aii.IsVisible(target->GetPos())
-                   && mb->GetNumSoldiersForAttack(target->GetPos()) > 0;
-        });
-        constexpr unsigned kTowerDistance = 8;
-        const bool hasTower = std::any_of(towers.begin(), towers.end(), [&](const nobUsual* tower) {
-            return gwb.CalcDistance(tower->GetPos(), mb->GetPos()) <= kTowerDistance;
-        });
-        if(!hasTarget && !hasTower)
-            centers.push_back(mb->GetPos());
+        std::vector<MapPoint> hidden;
+        bool hasTarget = false;
+        for(const nobBaseMilitary* target : gwb.LookForMilitaryBuildings(mb->GetPos(), 2))
+        {
+            if(target->GetPlayer() == playerId || !aii.IsPlayerAttackable(target->GetPlayer())
+               || gwb.CalcDistance(mb->GetPos(), target->GetPos()) >= BASE_ATTACKING_DISTANCE)
+                continue;
+            if(!aii.IsVisible(target->GetPos()))
+                hidden.push_back(target->GetPos());
+            else if(target->IsAttackable(playerId) && mb->GetNumSoldiersForAttack(target->GetPos()) > 0)
+                hasTarget = true;
+        }
+        if(hasTarget)
+            continue;
+        for(const MapPoint target : hidden)
+        {
+            if(std::any_of(towers.begin(), towers.end(), [&](MapPoint tower) { return isInSight(tower, target); }))
+                continue;
+            for(const MapPoint pt : collectPoints(mb->GetPos(), 8))
+                if(isInSight(pt, target) && aii.IsOwnTerritory(pt)
+                   && canUseBq(aii.GetBuildingQuality(pt), BuildingQuality::Hut) && !isKnownUnreachable(pt)
+                   && !isNearPendingSite(pt))
+                    spots.emplace_back(gwb.CalcDistance(pt, target), pt);
+        }
     }
-    if(centers.empty())
-        return;
-    // So weit vorn wie möglich, damit der Turm über die Grenze hinaus sieht
-    const std::vector<unsigned> enemyDistances = walkDistancesToEnemy();
-    std::vector<std::pair<unsigned, MapPoint>> spots;
-    for(const MapPoint center : centers)
-        for(const MapPoint pt : collectPoints(center, 8))
-            if(aii.IsOwnTerritory(pt) && canUseBq(aii.GetBuildingQuality(pt), BuildingQuality::Hut)
-               && !isKnownUnreachable(pt) && !isNearPendingSite(pt))
-                spots.emplace_back(enemyDistances[gwb.GetIdx(pt)], pt);
     std::sort(spots.begin(), spots.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
     constexpr std::size_t kMaxTries = 15;
     for(std::size_t i = 0; i < std::min(spots.size(), kMaxTries); ++i)
+    {
         if(placeAt(BuildingType::LookoutTower, spots[i].second))
             break;
+        unreachableSites_[gwb.GetIdx(spots[i].second)] = currentGF_;
+    }
 }
 
 bool AdvancedAIPlayer::replaceUnmannedBuilding()
@@ -3439,6 +3458,7 @@ void AdvancedAIPlayer::adjustSettings()
     // Warenverteilung nur bei Nahrung und Eisen ändern. Bei Kohle passt die Voreinstellung:
     // Die Münzprägerei hat dort schon den höchsten Anteil.
     adjustDistribution();
+    adjustTransport();
 
     // --- Werkzeugproduktion: BEDARFSGERECHT (nicht mehr fix) ---
     adjustToolProduction();
@@ -3557,6 +3577,18 @@ bool AdvancedAIPlayer::minersStarving() const
     // Neue Bergwerke arbeiten anfangs nur wenig, ohne dass Nahrung fehlt
     const int foodStock = stock(GoodType::Fish) + stock(GoodType::Meat) + stock(GoodType::Bread);
     return foodStock < 4 * mines;
+}
+
+void AdvancedAIPlayer::adjustTransport()
+{
+    if(transportSet_ || AIParams::get().toolTransport == 0)
+        return;
+    TransportOrders order = GetOrderingFromTransportPrio(STD_TRANSPORT_PRIO);
+    // Nur Münzen und Waffen gehen vor
+    const auto itTools = order.begin() + GetTransportPrioFromOrdering(order, GoodType::PickAxe);
+    const auto itTarget = order.begin() + GetTransportPrioFromOrdering(order, GoodType::Sword) + 1;
+    std::rotate(itTarget, itTools, itTools + 1);
+    transportSet_ = aii.ChangeTransport(order);
 }
 
 void AdvancedAIPlayer::adjustDistribution()

@@ -125,6 +125,7 @@ struct AIParams
     int ordersPerMetalworks = 3;  // so viele offene Werkzeugbestellungen je Schlosserei (nur mit Addon)
     int minersBeforeWeapons = 5;  // bis zu so vielen Bergleuten geht das Eisen zuerst in Spitzhacken, 0 = aus
     int mintBeforeWeapons = 1;    // Tiegel für eine unbesetzte Münzprägerei vor den Waffen
+    int toolTransport = 1;        // Werkzeuge vor den Massenwaren tragen, sonst bleiben sie auf vollen Straßen liegen
     int foodPlan = 1;             // Nahrung an die Bergwerke verteilen, deren Erz gerade fehlt
     int minMineProductivity = 60; // darunter fehlt Nahrung: erst Werkzeug für Nahrung, dann Spitzhacken, 0 = aus
     int toolIronShare = 10;       // Anteil der Schlossereien am Eisen (Schmieden: 8), 0 = Voreinstellung des Spiels
@@ -308,6 +309,7 @@ private:
         getI("minersBeforeWeapons", p.minersBeforeWeapons);
         getI("mintBeforeWeapons", p.mintBeforeWeapons);
         getI("foodPlan", p.foodPlan);
+        getI("toolTransport", p.toolTransport);
         getI("minMineProductivity", p.minMineProductivity);
         getI("toolIronShare", p.toolIronShare);
         getI("maxMetalworks", p.maxMetalworks);
