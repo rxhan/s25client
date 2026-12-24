@@ -243,6 +243,62 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAICommentsDefeatOfEnemies, WorldWithGCExecution3
                 || helpers::contains(advai::chatLines(advai::ChatEvent::Victory, true), messages[0])));
 }
 
+using WorldWithGCExecution8P = WorldWithGCExecution<8, 96, 96>;
+BOOST_FIXTURE_TEST_CASE(AdvancedAIsShareComments, WorldWithGCExecution8P)
+{
+    // A human, 2 AIs of the other type and 5 advanced AIs
+    std::vector<std::unique_ptr<AIPlayer>> ais;
+    for(unsigned i = 1; i < world.getNumPlayers(); i++)
+    {
+        GamePlayer& player = world.getPlayer(i);
+        player.ps = PlayerState::AI;
+        player.aiInfo = AI::Info(i < 3 ? AI::Type::Default : AI::Type::Advanced, AI::Level::Hard);
+        if(i >= 3)
+            ais.push_back(AIFactory::create(player.aiInfo, i, world));
+    }
+    // Messages of a whole network frame arrive at once
+    const auto runAIs = [&] {
+        std::vector<std::string> messages;
+        for(unsigned frame = 0; frame < 20; ++frame)
+        {
+            for(unsigned i = 0; i < 60; ++i)
+            {
+                em.executeNextGF();
+                for(auto& ai : ais)
+                    ai->runGF(em.getCurrentGF(), false);
+            }
+            std::vector<std::pair<unsigned, std::string>> newMessages;
+            for(auto& ai : ais)
+            {
+                for(const auto& msg : ai->getAIInterface().fetchChatMessages())
+                    newMessages.emplace_back(msg->player, msg->text);
+            }
+            for(const auto& msg : newMessages)
+            {
+                messages.push_back(msg.second);
+                for(auto& ai : ais)
+                    ai->onChatMessage(msg.first, ChatDestination::All, msg.second);
+            }
+        }
+        return messages;
+    };
+    // Greetings of the others don't count
+    for(auto& ai : ais)
+    {
+        ai->onChatMessage(1, ChatDestination::All, "Hi!");
+        ai->onChatMessage(2, ChatDestination::All, "Hi!");
+    }
+    const auto greetings = runAIs();
+    BOOST_TEST(greetings.size() == 3u);
+    BOOST_TEST(std::set<std::string>(greetings.begin(), greetings.end()).size() == greetings.size());
+
+    for(const unsigned defeated : {0u, 1u})
+    {
+        world.getPlayer(defeated).Surrender();
+        BOOST_TEST(runAIs().size() == 1u);
+    }
+}
+
 BOOST_FIXTURE_TEST_CASE(AdvancedAIDoesNotChatForHuman, BiggerWorldWithGCExecution)
 {
     BOOST_TEST_REQUIRE(world.getPlayer(curPlayer).isHuman());
@@ -2356,7 +2412,44 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAISendsRequestedGoodsToAllies, TeamFixture)
     // The ally is human, so tell why nothing is sent
     ai->onChatMessage(0, ChatDestination::Allies, "I need gold");
     run(500);
-    BOOST_TEST(hasMessage("I can't spare any gold right now."));
+    BOOST_TEST(hasMessage("I can't spare any gold right now"));
+
+    // Remembered until there is enough, but told only once
+    teamMessages.clear();
+    run(3000);
+    BOOST_TEST(!hasMessage("gold"));
+    GoodsAndPeopleCounts gold;
+    gold.goods[GoodType::Gold] = 50;
+    hq(curPlayer).addToInventory(gold, true);
+    run(3000);
+    // The number depends on the remaining donkeys
+    BOOST_TEST(std::count_if(teamMessages.begin(), teamMessages.end(),
+                             [](const std::string& msg) { return msg.find("On the way to Player 0: gold (") == 0; })
+               == 1);
+}
+
+BOOST_FIXTURE_TEST_CASE(AdvancedAIForgetsFulfilledRequests, TeamFixture)
+{
+    world.getPlayer(2).team = Team::Team1;
+    for(unsigned i = 0; i < world.getNumPlayers(); i++)
+        world.getPlayer(i).makeStartPacts();
+    GoodsAndPeopleCounts people;
+    people.people[Job::Helper] = 20;
+    people.people[Job::PackDonkey] = 20;
+    hq(curPlayer).addToInventory(people, true);
+    run(10);
+    ai->onChatMessage(0, ChatDestination::Allies, "I need food (10)");
+    ai->onChatMessage(2, ChatDestination::Allies, "I need food (10)");
+    run(500);
+    // Only the request of player 0 is fulfilled, any food counts
+    ai->onChatMessage(2, ChatDestination::Allies, "On the way to Player 0: meat (10).");
+    run(10);
+    GoodsAndPeopleCounts food;
+    food.goods[GoodType::Fish] = 100;
+    hq(curPlayer).addToInventory(food, true);
+    run(1500);
+    BOOST_TEST(hasMessage("On the way to Player 2: fish"));
+    BOOST_TEST(!hasMessage("On the way to Player 0"));
 }
 
 BOOST_FIXTURE_TEST_CASE(AdvancedAIAsksForMissingBoards, TeamFixture)

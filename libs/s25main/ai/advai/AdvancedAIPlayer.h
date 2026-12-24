@@ -124,6 +124,8 @@ private:
     void initChatComments();
     void runChatComments();
     void sendChatComment();
+    /// AdvancedAIs, die etwas zur Begrüßung oder zu einem besiegten Gegner sagen könnten, auf jedem Rechner gleich
+    std::vector<unsigned> commentingAIs(std::optional<unsigned> defeatedEnemy = std::nullopt) const;
     void onMilitaryBuildingLost(const BuildingNote& note);
 
     // ---- Reaktive Schicht (AIEvents -> sofortige Reaktion) ----
@@ -393,8 +395,8 @@ private:
     {
         unsigned sender;
         TeamMessage msg;
-        std::optional<unsigned> enemy; ///< im Text genannter Gegner
-        bool isForMe;                  ///< Der Text nennt den eigenen Namen
+        std::optional<unsigned> enemy;    ///< im Text genannter Gegner
+        std::optional<unsigned> receiver; ///< im Text genannter Verbündeter oder die KI selbst
         unsigned dueGF;
     };
     /// Beantwortet Nachrichten der Verbündeten, bittet um Waren und Hilfe
@@ -402,6 +404,10 @@ private:
     void onTeamChat(unsigned sender, const std::string& text);
     void handleTeamMessage(const TeamInboxEntry& entry);
     std::optional<unsigned> findEnemyInText(const std::string& text) const;
+    std::optional<unsigned> findReceiverInText(const std::string& text) const;
+    /// Spieler mit dem längsten im Text genannten Namen, für den der Filter gilt
+    template<class T_Filter>
+    std::optional<unsigned> findPlayerInText(const std::string& text, T_Filter&& filter) const;
     bool isTeammate(unsigned other) const;
     bool hasTeammate() const;
     bool canTrade() const;
@@ -413,7 +419,11 @@ private:
     /// So viel kann die KI von einer Ware abgeben, ohne selbst Mangel zu haben
     int spareGoods(GoodType good) const;
     void requestGoods();
-    void sendGoods(unsigned receiver, GoodType good, unsigned count);
+    /// Liefert false, wenn die Ware oder die Esel dafür gerade fehlen und es sich lohnt, es später noch einmal zu
+    /// versuchen
+    bool sendGoods(unsigned receiver, GoodType good, unsigned count, bool isRetry = false);
+    /// Prüft Bitten erneut, die bisher niemand erfüllen konnte
+    void retryOpenRequests();
     bool sendSoldiers(unsigned receiver);
     /// Schickt untätige Soldaten zum schwächsten Verbündeten an der Front
     void reinforceTeammate();
@@ -427,9 +437,18 @@ private:
     std::vector<TeamInboxEntry> teamInbox_;
     struct GoodRequest
     {
-        unsigned lastGF;
+        unsigned lastGF;     ///< letzte Bitte oder letzte Lieferung danach
         unsigned unanswered; ///< Vergebliche Bitten in Folge
     };
+    /// Bitte eines Verbündeten, die noch niemand erfüllt hat
+    struct OpenRequest
+    {
+        unsigned sender;
+        GoodType good;
+        unsigned count;
+        unsigned untilGF;
+    };
+    std::vector<OpenRequest> openRequests_;
     std::map<GoodType, GoodRequest> goodRequests_;
     unsigned lastRequestGF_ = 0;
     unsigned nextReinforceGF_ = 0;
@@ -437,9 +456,8 @@ private:
     unsigned lastHelpGF_ = 0;
     unsigned lastProposalGF_ = 0;
     MapPoint proposedTarget_ = MapPoint::invalid();
-    unsigned lastAnnouncementGF_ = 0;
-    std::optional<unsigned> announcedEnemy_;
-    std::optional<unsigned> focusEnemy_; ///< Gegner, den das Team gemeinsam angreift
+    std::map<unsigned, unsigned> lastAnnouncementGF_; ///< je Gegner
+    std::optional<unsigned> focusEnemy_;              ///< Gegner, den das Team gemeinsam angreift
     unsigned focusUntilGF_ = 0;
 
     // ---- See (AdvancedAIPlayerSea.cpp) ----

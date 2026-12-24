@@ -74,6 +74,8 @@ namespace {
     constexpr unsigned kHubInterval = 150;      // Front verschiebt sich: Besatzungen im Hinterland rasch anpassen
     constexpr unsigned kSeaAttackInterval = 50; // ein Spähschiff sieht die fremde Küste nur kurz
     constexpr unsigned kChatInterval = 10;
+    constexpr unsigned kMaxGreetings = 3;
+    constexpr unsigned kGreetingDistance = 200;
     constexpr unsigned kLatestGreeting = 600;  // GF, danach ist es ein geladenes Spiel
     constexpr unsigned kTacticInterval = 1200; // Lage einmal je Spielminute bewerten
 
@@ -274,8 +276,26 @@ void AdvancedAIPlayer::initChatComments()
     for(unsigned i = 0; i < gwb.getNumPlayers(); ++i)
         defeatedPlayers_.push_back(gwb.getPlayer(i).isDefeated());
     // Nicht in geladenen Spielen
-    if(currentGF_ < kLatestGreeting)
-        chatComments_.add(ChatEvent::Greeting, currentGF_);
+    if(currentGF_ >= kLatestGreeting)
+        return;
+    const std::vector<unsigned> speakers = commentingAIs();
+    const auto rank = static_cast<unsigned>(std::find(speakers.begin(), speakers.end(), playerId) - speakers.begin());
+    // Der Abstand ist länger als ein Netzwerk-Frame bei hoher Geschwindigkeit, damit jede die Grüße der anderen kennt
+    if(rank < kMaxGreetings)
+        chatComments_.add(ChatEvent::Greeting, currentGF_ + rank * kGreetingDistance);
+}
+
+std::vector<unsigned> AdvancedAIPlayer::commentingAIs(const std::optional<unsigned> defeatedEnemy) const
+{
+    std::vector<unsigned> result;
+    for(unsigned i = 0; i < gwb.getNumPlayers(); ++i)
+    {
+        const GamePlayer& other = gwb.getPlayer(i);
+        const bool isAdvancedAI = other.ps == PlayerState::AI && other.aiInfo.type == AI::Type::Advanced;
+        if(i == playerId || (isAdvancedAI && !other.isDefeated() && !(defeatedEnemy && other.isAlly(*defeatedEnemy))))
+            result.push_back(i);
+    }
+    return result;
 }
 
 void AdvancedAIPlayer::onMilitaryBuildingLost(const BuildingNote& note)
@@ -313,7 +333,9 @@ void AdvancedAIPlayer::runChatComments()
             newlyDefeated = i;
         }
     }
-    if(newlyDefeated)
+    // Nachrichten kommen verzögert an. Alle KIs wählen deshalb denselben Sprecher, statt aufeinander zu hören.
+    const std::vector<unsigned> speakers = newlyDefeated ? commentingAIs(newlyDefeated) : std::vector<unsigned>{};
+    if(newlyDefeated && speakers[*newlyDefeated % speakers.size()] == playerId)
     {
         chatComments_.add(hasEnemy ? ChatEvent::EnemyDefeated : ChatEvent::Victory, currentGF_,
                           gwb.getPlayer(*newlyDefeated).name);
