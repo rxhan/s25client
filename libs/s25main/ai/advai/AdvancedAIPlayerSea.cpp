@@ -229,6 +229,14 @@ bool AdvancedAIPlayer::isNeededForHarbor(MapPoint pt) const
     });
 }
 
+bool AdvancedAIPlayer::isNextToHarborFlag(MapPoint pt) const
+{
+    return std::any_of(usefulHarbors_.begin(), usefulHarbors_.end(), [&](const HarborId harborId) {
+        const MapPoint flagPos = gwb.GetNeighbour(gwb.GetHarborPoint(harborId), Direction::SouthEast);
+        return gwb.CalcDistance(pt, flagPos) == 1 && isFreeHarborSpot(harborId);
+    });
+}
+
 bool AdvancedAIPlayer::blocksHarborSpot(MapPoint start, const std::vector<Direction>& route) const
 {
     // Der Weg von der Hafenflagge selbst darf neben dem Hafenplatz entlang, an der Küste geht es oft nicht anders
@@ -311,12 +319,13 @@ void AdvancedAIPlayer::clearHarborSpots()
         if(!aii.IsOwnTerritory(spot) || !isFreeHarborSpot(harborId)
            || aii.GetBuildingQuality(spot) == BuildingQuality::Harbor)
             continue;
-        for(const MapPoint pt : collectPoints(spot, 1))
+        // Bis dorthin reicht auch die Umgebung der Hafenflagge
+        for(const MapPoint pt : collectPoints(spot, 2))
         {
             const noFlag* flag = gwb.GetSpecObj<noFlag>(pt);
             const MapPoint buildingPt = gwb.GetNeighbour(pt, Direction::NorthWest);
-            if(flag && flag->GetPlayer() == playerId && isNeededForHarbor(pt) && !gwb.GetSpecObj<noBuilding>(buildingPt)
-               && !gwb.GetSpecObj<noBuildingSite>(buildingPt))
+            if(flag && flag->GetPlayer() == playerId && (isNeededForHarbor(pt) || isNextToHarborFlag(pt))
+               && !gwb.GetSpecObj<noBuilding>(buildingPt) && !gwb.GetSpecObj<noBuildingSite>(buildingPt))
                 aii.DestroyFlag(flag);
         }
     }
