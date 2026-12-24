@@ -339,6 +339,8 @@ private:
     ColonyTarget bestColony(HarborId start, MapPoint startPos) const;
     /// Erkundungsschiff losschicken: Angreifbar ist nur, was man sieht
     void scoutEnemyCoast();
+    /// Ob nur noch Schiffe die Partie gewinnen können
+    bool isDecidedAtSea() const;
     /// Lagert zu wenige Erkunder und Bögen in andere Lager aus, sonst wird keine Erkundungsfahrt vollständig.
     /// Liefert false, wenn der Hafen bereit ist
     bool sendScoutsAway(const nobHarborBuilding& harbor);
