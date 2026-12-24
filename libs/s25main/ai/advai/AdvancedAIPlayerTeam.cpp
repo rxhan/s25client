@@ -256,7 +256,11 @@ int AdvancedAIPlayer::spareGoods(const GoodType good) const
     }
     switch(good)
     {
-        case GoodType::Boards: return uncommittedMaterial().boards - openingBoardReserve_ - kReserve;
+        case GoodType::Boards:
+            // Ohne Bretter kommt ein Verbündeter nicht mehr weiter, bei eigener Holznot aber auch wir nicht
+            return isWoodShort() ? 0 :
+                                   uncommittedMaterial().boards - openingBoardReserve_
+                                     - (AIParams::get().woodPlan != 0 ? AIParams::get().spareBoardsReserve : kReserve);
         case GoodType::Stones: return uncommittedMaterial().stones - openingStoneReserve_ - kReserve;
         case GoodType::Fish:
         case GoodType::Bread:
@@ -292,7 +296,7 @@ void AdvancedAIPlayer::requestGoods()
     constexpr int kDelivery = 12;
     // Ohne Baustoffe steht alles still
     const Material material = uncommittedMaterial();
-    if(material.boards < 0 && stock(GoodType::Boards) < kFew)
+    if((material.boards < 0 || isWoodShort()) && stock(GoodType::Boards) < kFew)
         request(GoodType::Boards, kDelivery);
     if(material.stones < 0 && stock(GoodType::Stones) < kFew)
         request(GoodType::Stones, kDelivery);

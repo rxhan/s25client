@@ -232,6 +232,35 @@ private:
     int countForesterPlantSpots(MapPoint foresterPos, MapPoint blockedBuildingPos = MapPoint::invalid()) const;
     bool preservesForesterPlantReserve(MapPoint pt) const;
 
+    // ---- Holzversorgung (AdvancedAIPlayerForest.cpp) ----
+    /// Bäume, die Holz geben (auch junge), und freie Pflanzplätze
+    struct WoodArea
+    {
+        int trees = 0, plantSpots = 0;
+        int capacity() const { return trees + plantSpots; }
+    };
+    /// Kann ein eigener Förster hier nach den Spielregeln einen Baum pflanzen?
+    bool canPlantTree(MapPoint pt) const;
+    bool isWoodTree(MapPoint pt) const;
+    /// Felder im Umkreis, zu denen ein Arbeiter aus einer Hütte an pos laufen kann
+    std::vector<MapPoint> pointsInReach(MapPoint pos, unsigned radius) const;
+    WoodArea woodAreaOfForester(MapPoint pos) const;
+    /// Bäume in Reichweite eines Holzfällers. Teilt er sie mit anderen, zählen sie nur anteilig.
+    int woodcutterValue(MapPoint pos) const;
+    int foresterValue(MapPoint pos) const;
+    /// Bretter, mit denen noch zu rechnen ist: Bestand, Stämme und erreichbare Bäume ohne den Bedarf der Baustellen
+    int boardOutlook() const;
+    /// Bäume, die vorhandene Holzfäller noch fällen, und was arbeitende Förster bald nachliefern
+    int reachableWood() const;
+    /// Holzfäller und Säger sind da oder lassen sich ausrüsten. Sonst hilft es nichts, Bretter dafür aufzuheben
+    bool canMakeBoards() const;
+    /// Holz für Bretter wird absehbar knapp, Holzfäller müssen dorthin, wo noch Bäume stehen
+    bool isWoodScarce() const;
+    /// Bald gibt es weder Bretter noch Holz: Nur noch bauen, was Holz bringt
+    bool isWoodShort() const;
+    /// Gibt Förster ohne Platz auf und bei Holznot auch Baustellen, für die noch nichts geliefert ist
+    void manageWoodSupply();
+
     // ---- Aufgeschobene Anbindung (korrekte Reihenfolge!) ----
     // Gebäude werden zuerst platziert; die Straße wird ERST gebaut, wenn die
     // Fahne real in der Welt existiert und gegen den AKTUELLEN Zustand verbunden
@@ -677,6 +706,11 @@ private:
         unsigned firstGF = 0;
     };
     std::vector<DepletedWoodcutter> depletedWoodcutters_;
+    std::map<unsigned, unsigned> idleForesters_; ///< Förster ohne Platz: Index des Feldes -> seit wann
+    /// Holzfäller und Förster nach Bäumen und Pflanzplätzen aussuchen statt nach kurzen Wegen
+    bool rankByWood_ = false;
+    mutable int reachableWood_ = 0;
+    mutable std::optional<unsigned> reachableWoodGF_; ///< Stand von reachableWood_
     struct IdleHunter
     {
         MapPoint pos;
