@@ -134,6 +134,9 @@ struct AIParams
     int seaMinAttackers = 5;  // kleinere Landungen lohnen die Überfahrt nicht
     int coalLandWeight = 3;   // Zuschlag je freiem Kohlefeld, wenn der Gegner nur per Schiff kommt, 0 = aus
     int coalSpotsWanted = 25; // ... solange Kohlebergwerke und freie Plätze dafür zusammen weniger sind
+    int coalPerUser =
+      15; // ... und so viel Kohle je Schmelze und Schmiede als Vorrat, bevor kein Bergwerk mehr dazukommt
+    int goldYieldsToCoal = 1; // ... und Goldbergwerke geben Bergleute ab, wenn Erz ohne Kohle liegen bleibt, 0 = aus
     int seaWaves = 1;         // 1 = mehrere Ziele nacheinander mit passenden Gruppen angreifen, 0 = alle auf eins
     int seaStrengthPct = 150; // wie attackStrengthPct, mit Reserve: Nachschub kommt nur per Schiff
     int bridgeheadHarbor = 1; // 1 = Hafen auf erobertem Land jenseits des Meers bauen, für Nachschub (Default), 0 = aus
@@ -290,6 +293,8 @@ private:
         getI("seaMinAttackers", p.seaMinAttackers);
         getI("coalLandWeight", p.coalLandWeight);
         getI("coalSpotsWanted", p.coalSpotsWanted);
+        getI("coalPerUser", p.coalPerUser);
+        getI("goldYieldsToCoal", p.goldYieldsToCoal);
         getI("seaWaves", p.seaWaves);
         getI("seaStrengthPct", p.seaStrengthPct);
         getI("bridgeheadHarbor", p.bridgeheadHarbor);

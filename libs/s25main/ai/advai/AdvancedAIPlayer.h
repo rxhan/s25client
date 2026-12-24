@@ -203,6 +203,9 @@ private:
     /// Freie Kohle auf der eigenen Insel, wenn die im eigenen Land bald ausgeht. Leer, wenn der Gegner zu
     /// Fuß kommen kann und das neue Land verteidigt werden müsste
     std::vector<MapPoint> coalFieldsToClaim() const;
+    /// Ob Gold auf Inseln zurücksteht, weil Eisenerz ohne Kohle liegen bleibt: Ohne Waffen kommen keine
+    /// Soldaten nach, die Münzen befördern könnten
+    bool goldYieldsToCoal() const;
     /// Land, das ohne dieses Gebäude verloren ginge. Leer: Es stehen eigene Gebäude darauf
     /// oder andere hängen an einem Weg, der dort entlangführt.
     boost::optional<int> landLostWithout(const nobMilitary& building) const;

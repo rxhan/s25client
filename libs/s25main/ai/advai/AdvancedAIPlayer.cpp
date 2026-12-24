@@ -602,23 +602,33 @@ void AdvancedAIPlayer::runEconomy()
     }
 }
 
+/// Ab so viel liegt Kohle oder Erz ungenutzt herum, weil das andere fehlt
+constexpr int kUnusedOreStock = 30;
+
+bool AdvancedAIPlayer::goldYieldsToCoal() const
+{
+    const int ore = stock(GoodType::IronOre);
+    return AIParams::get().goldYieldsToCoal != 0 && ore >= kUnusedOreStock && stock(GoodType::Coal) < ore / 2
+           && hasEnemyOnlyBySea();
+}
+
 void AdvancedAIPlayer::balanceMines()
 {
     if(AIParams::get().mineBalance == 0 || currentGF_ < nextMineBalanceGF_)
         return;
-    // So viel liegt ungenutzt herum, während das andere fehlt
-    constexpr int kUnused = 30;
+    // So wenig ist da, während das andere ungenutzt herumliegt
     constexpr int kMissing = 8;
     const int coal = stock(GoodType::Coal);
     const int ore = stock(GoodType::IronOre);
     BuildingType surplus, missing;
-    if(coal >= kUnused && ore < kMissing)
+    if(coal >= kUnusedOreStock && ore < kMissing)
     {
         surplus = BuildingType::CoalMine;
         missing = BuildingType::IronMine;
-    } else if(ore >= kUnused && coal < ore / 2)
+    } else if(ore >= kUnusedOreStock && coal < ore / 2)
     {
-        surplus = BuildingType::IronMine;
+        surplus = countBuildings(BuildingType::GoldMine) > 1 && goldYieldsToCoal() ? BuildingType::GoldMine :
+                                                                                     BuildingType::IronMine;
         missing = BuildingType::CoalMine;
     } else
         return;
@@ -768,6 +778,8 @@ int AdvancedAIPlayer::desiredCount(BuildingType bt) const
     {
         // Ohne Waffen nützt Gold nichts: je ein Bergmann bleibt für Kohle und Eisen frei
         staffable -= std::max(0, 1 - total(BuildingType::CoalMine)) + std::max(0, 1 - total(BuildingType::IronMine));
+        if(goldYieldsToCoal() && wantedCount(BuildingType::CoalMine) > total(BuildingType::CoalMine))
+            staffable = std::min(staffable, std::max(1, total(bt)));
     }
     return std::min(wanted, staffable);
 }
@@ -1050,7 +1062,14 @@ int AdvancedAIPlayer::wantedCount(BuildingType bt) const
                 // mineableSpots zählt nur freie Plätze, die bestehenden kommen dazu.
                 // Liegt genug Kohle auf Lager, zählt nur noch das Erz.
                 constexpr int kEnoughCoal = 40;
-                const bool enoughCoal = stock(GoodType::Coal) >= kEnoughCoal;
+                int coalReserve = kEnoughCoal;
+                // Bis neues Land mit Kohle erobert ist und dort ein Bergwerk fördert, vergeht viel Zeit
+                if(hasEnemyOnlyBySea())
+                {
+                    const int coalUsers = total(BuildingType::Ironsmelter) + total(BuildingType::Armory);
+                    coalReserve = std::max(coalReserve, AIParams::get().coalPerUser * coalUsers);
+                }
+                const bool enoughCoal = stock(GoodType::Coal) >= coalReserve;
                 const int ironWanted = 1 + mil / 6 + profile_.extraOreMines;
                 if(bt == BuildingType::CoalMine)
                 {
