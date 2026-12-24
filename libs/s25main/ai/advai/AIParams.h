@@ -127,17 +127,23 @@ struct AIParams
     int freeHinterland = 40; // ... und bei Übermacht im Hinterland, wenn höchstens so viel Land verloren geht, 0 = aus
     int dominantStrengthPct = 300; // ab dieser Übermacht genügt für Angriffe dominantAttackPct, 0 = aus
     int dominantAttackPct = 90;
+    int dominantHinterland = 150;    // ... und im Hinterland darf so viel Land samt Betrieben verloren gehen, 0 = aus
     int fillMidGarrisons = 1;        // dann auch Gebäude in Angriffsreichweite des Gegners voll besetzen
     int connectFront = 1;            // dann auch eroberte Gebäude an der Front ans Wegenetz anschließen
     int advanceToEnemy = 1;          // dann neue Militärgebäude in Richtung des Gegners bauen
     int lookoutTowers = 1;           // Spähturm, wenn nahe Ziele nicht zu sehen sind
+    int keepNetworkWhole = 1;        // kein Militärgebäude aufgeben, das die Wege zwischen zwei Lagern hält
+    int spareTroopsForOre = 1;       // überzählige Soldaten zu einem leeren Gebäude am fehlenden Erz schicken
+    int ignorePoorOre = 1;           // Erz, das kein Bergwerk lohnt, zählt nicht als eigenes Vorkommen
+    int reconnectSites = 1;          // abgeschnittene Baustellen wieder anschließen oder aufgeben
     int joinRoadNetworks = 1;        // getrennte Wegenetze der Lager wieder verbinden
     int reliefRoads = 1;             // Wege an vollen Fahnen vorbei bauen
     int surplusLimit = 250;          // ab so vielen ungenutzten Waren im Lager halten ihre Erzeuger an, 0 = aus
     int buildingsPerStorehouse = 35; // ein Lager je so viele Gebäude, 0 = höchstens drei zusätzliche
     int donkeysPerBreeder = 15;      // eine Eselzucht je so viele Straßen, denen ein Esel fehlt, 0 = aus
-    int joinCutOffLand = 2; // Land ohne Verbindung zum Wegenetz anschließen, 2 = auch hinter dichtem Wald, 0 = aus
-    int earlyGoldMine = 1;  // einen Bergmann für das erste Goldbergwerk freihalten
+    int joinCutOffLand = 2;  // Land ohne Verbindung zum Wegenetz anschließen, 2 = auch hinter dichtem Wald, 0 = aus
+    int earlyGoldMine = 1;   // einen Bergmann für das erste Goldbergwerk freihalten
+    int firstMinesFirst = 1; // Bretter zuerst für das erste Eisen- und das erste Kohlebergwerk, 0 = aus
     // Ohne Gold im eigenen Land zuerst dorthin ausbreiten: 1 = sobald es ein Kohle- und ein Eisenbergwerk gibt,
     // 2 = sobald es ein Kohlebergwerk gibt, 3 = sofort, 0 = aus
     int claimFirstGold = 3;
@@ -209,11 +215,14 @@ struct AIParams
     int maxShips = 6;
     int maxShipsBySea = 12;     // ... wenn der Gegner nur per Schiff erreichbar ist
     int harborGarrison = 24;    // so viele Soldaten sollen am Hafen für Seeangriffe Platz haben
+    int harborArmy = 30;        // ab so vielen Soldaten ohne Aufgabe auch ohne Front an Land, 0 = nur, wenn der Gegner
+                                // allein per Schiff zu erreichen ist
     int maxHarborGarrison = 80; // ... und bis zu so viele, wenn im Lager Soldaten ohne Platz warten
     int maxSitesOverseas = 8; // Betriebe, die jenseits des Meeres gleichzeitig im Bau sein dürfen (0 = beliebig viele)
     int seaMinAttackers = 5;  // kleinere Landungen lohnen die Überfahrt nicht
     int coalLandWeight = 3;   // Zuschlag je freiem Kohlefeld, wenn der Gegner nur per Schiff kommt, 0 = aus
-    int coalSpotsWanted = 25; // ... solange Kohlebergwerke und freie Plätze dafür zusammen weniger sind
+    int replaceUsedUpCoal = 1; // ... oder wenn im eigenen Land keine Kohle mehr zu fördern ist
+    int coalSpotsWanted = 25;  // ... solange Kohlebergwerke und freie Plätze dafür zusammen weniger sind
     int coalPerUser =
       15; // ... und so viel Kohle je Schmelze und Schmiede als Vorrat, bevor kein Bergwerk mehr dazukommt
     int goldYieldsToCoal = 1; // ... und Goldbergwerke geben Bergleute ab, wenn Erz ohne Kohle liegen bleibt, 0 = aus
@@ -383,10 +392,15 @@ private:
         getI("freeHinterland", p.freeHinterland);
         getI("dominantStrengthPct", p.dominantStrengthPct);
         getI("dominantAttackPct", p.dominantAttackPct);
+        getI("dominantHinterland", p.dominantHinterland);
         getI("fillMidGarrisons", p.fillMidGarrisons);
         getI("connectFront", p.connectFront);
         getI("advanceToEnemy", p.advanceToEnemy);
         getI("lookoutTowers", p.lookoutTowers);
+        getI("keepNetworkWhole", p.keepNetworkWhole);
+        getI("spareTroopsForOre", p.spareTroopsForOre);
+        getI("ignorePoorOre", p.ignorePoorOre);
+        getI("reconnectSites", p.reconnectSites);
         getI("joinRoadNetworks", p.joinRoadNetworks);
         getI("reliefRoads", p.reliefRoads);
         getI("surplusLimit", p.surplusLimit);
@@ -399,6 +413,7 @@ private:
         getI("giveUpForMilitary", p.giveUpForMilitary);
         getI("earlyGoldMine", p.earlyGoldMine);
         getI("claimFirstGold", p.claimFirstGold);
+        getI("firstMinesFirst", p.firstMinesFirst);
         getI("goldApproachWeight", p.goldApproachWeight);
         getI("weaponsBeforeGranite", p.weaponsBeforeGranite);
         getI("hubMinPrivates", p.hubMinPrivates);
@@ -454,9 +469,11 @@ private:
         getI("maxShipsBySea", p.maxShipsBySea);
         getI("harborGarrison", p.harborGarrison);
         getI("maxHarborGarrison", p.maxHarborGarrison);
+        getI("harborArmy", p.harborArmy);
         getI("maxSitesOverseas", p.maxSitesOverseas);
         getI("seaMinAttackers", p.seaMinAttackers);
         getI("coalLandWeight", p.coalLandWeight);
+        getI("replaceUsedUpCoal", p.replaceUsedUpCoal);
         getI("coalSpotsWanted", p.coalSpotsWanted);
         getI("coalPerUser", p.coalPerUser);
         getI("goldYieldsToCoal", p.goldYieldsToCoal);

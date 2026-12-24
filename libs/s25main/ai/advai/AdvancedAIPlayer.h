@@ -352,6 +352,8 @@ private:
     std::optional<int> landLostWithout(const nobMilitary& building, int buildingCost = 0) const;
     /// Gibt es weder ein Bergwerk noch einen Bauplatz für eines?
     bool lacksOre(BuildingType mine, AIResource ore) const;
+    /// Lohnt sich irgendwo im eigenen Land ein weiteres Bergwerk?
+    bool hasSpotForMine(BuildingType mine, AIResource ore) const;
     /// Freie Felder mit Kohle oder Eisen, falls davon im eigenen Land gar nichts zu holen ist
     std::vector<MapPoint> lackingOreFields() const;
     /// Alle Fahnen, die über Wege mit einem Lager verbunden sind, ohne die Punkte in unusable
@@ -501,6 +503,8 @@ private:
     bool isReachableBySea(MapPoint target) const;
     /// Gibt es Gegner, die nur Schiffe erreichen?
     bool hasEnemyOnlyBySea() const;
+    /// Die Armee soll von den Häfen aus angreifen, weil es an Land keinen Gegner oder noch keine Front gibt
+    bool fightsFromHarbors() const;
     /// Sucht Gegner, die ihren Startplatz verloren haben, zum Beispiel mit einem letzten Hafen auf einer Insel
     void updateEnemyPositions();
     /// Merkt sich Militärgebäude, die weitab vom eigenen Wegenetz liegen und deshalb keinen Nachschub bekommen
@@ -534,6 +538,10 @@ private:
     void manageShipyards();
     /// Große Militärgebäude am Hafen: Nur aus ihrem Umkreis fahren Soldaten mit
     bool buildHarborGarrison();
+    /// Können Soldaten aus einem Gebäude an diesem Platz mit Schiffen angreifen?
+    bool isGarrisonAtHarbor(MapPoint pt) const;
+    /// Für so viele Soldaten fehlt an den Häfen Platz, negativ bei zu viel Platz
+    int missingHarborGarrison() const;
     /// Startet Expeditionen, solange sich eine Kolonie lohnt, und bricht vergebliche ab
     void manageExpeditions();
     /// Schickt wartende Expeditionsschiffe zum besten freien Hafenplatz
@@ -644,6 +652,7 @@ private:
     };
     std::vector<ReliefRoad> reliefRoads_; ///< Zuletzt gebaute Entlastungswege
     unsigned nextRelocationGF_ = 0;
+    bool needsSoldiersForOre_ = false; // ein leeres Gebäude am fehlenden Erz wartet auf einen Soldaten
     unsigned lastAttackGF_ = 0;
     unsigned lastContactGF_ = 0; // zuletzt ein Angriffsziel in Reichweite eigener Soldaten, auch per Schiff
     TacticSelector tacticSelector_;
@@ -675,6 +684,7 @@ private:
     OpeningPlan openingPlan_;
     helpers::EnumArray<int, BuildingType> openingFails_{}; ///< vergebliche Platzsuchen je Gebäudetyp
     bool openingPlaced_ = false; ///< alle Gebäude des Eröffnungsplans gesetzt (oder nicht setzbar)
+    int mineBoardReserve_ = 0;   // Bretter für das erste Eisen- und das erste Kohlebergwerk
     int openingBoardReserve_ = 0, openingStoneReserve_ = 0; ///< Material für noch nicht gesetzte Plangebäude
     // ---- Holz-Ressourcen-Survey (vor dem ersten Bau + jeden Ökonomie-Takt neu) ----
     bool smallMap_ = false;   ///< sehr kleine Karte -> genügsame Holzkette (Wege-Engpass)
