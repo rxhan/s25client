@@ -1576,8 +1576,11 @@ struct GoldLandFixture : LargeWorldWithGCExecution
         hq->addToInventory(goods, true);
         // Coins are only useful once weapons can be made
         for(const auto& mine : {std::make_pair(BuildingType::CoalMine, -6), std::make_pair(BuildingType::IronMine, 6)})
-            BuildingFactory::createBuilding(world, mine.first, world.makeMapPoint(hqPos + Position(0, mine.second)),
-                                            curPlayer, Nation::Romans);
+        {
+            const MapPoint pos = world.makeMapPoint(hqPos + Position(0, mine.second));
+            BuildingFactory::createBuilding(world, mine.first, pos, curPlayer, Nation::Romans);
+            world.recalcBQAroundPointBig(pos);
+        }
     }
     /// Let the AI play until the condition is met
     template<typename Condition>
