@@ -155,7 +155,7 @@ int AdvancedAIPlayer::wantedDonkeyBreeders() const
 
 bool AdvancedAIPlayer::buildReliefRoad(MapPoint fromFlag)
 {
-    const noFlag* from = gwb.getSpecObj<noFlag>(fromFlag);
+    const auto* from = gwb.getSpecObj<noFlag>(fromFlag);
     if(!from)
         return false;
     const Direction jamDir = busiestDirection(*from);
@@ -187,7 +187,7 @@ bool AdvancedAIPlayer::buildReliefRoad(MapPoint fromFlag)
     std::vector<Direction> bestRoute;
     for(const MapPoint pt : collectPoints(fromFlag, kMaxRoadLength))
     {
-        const noFlag* to = gwb.getSpecObj<noFlag>(pt);
+        const auto* to = gwb.getSpecObj<noFlag>(pt);
         if(!to || to == from || to->getPlayer() != playerId || (to != &end && to->getNumWares() >= kJammedWares)
            || gwb.isMilitaryBuildingOnNode(gwb.getNeighbour(pt, Direction::NorthWest), true))
             continue;

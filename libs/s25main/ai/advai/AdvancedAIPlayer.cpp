@@ -77,6 +77,16 @@ namespace {
     constexpr unsigned kLatestGreeting = 600;  // GF, danach ist es ein geladenes Spiel
     constexpr unsigned kTacticInterval = 1200; // Lage einmal je Spielminute bewerten
 
+    /// Sortiert Paare aus Wertung und Platz, der beste zuerst. std::sort ordnet gleich gute Plätze je nach Compiler
+    /// anders an, und die KI spielt dann anders. Hier gewinnt bei Gleichstand immer der zuletzt gefundene
+    template<typename T, typename Compare>
+    void sortCandidates(std::vector<T>& candidates, Compare isBetter)
+    {
+        std::reverse(candidates.begin(), candidates.end());
+        std::stable_sort(candidates.begin(), candidates.end(),
+                         [&](const T& lhs, const T& rhs) { return isBetter(lhs.first, rhs.first); });
+    }
+
     /// Alle Nachrichten gehen fertig übersetzt an alle, es zählt also die Sprache dieses Rechners
     bool isGameInGerman()
     {
@@ -1583,23 +1593,25 @@ std::vector<BuildingType> AdvancedAIPlayer::supplierTypes(BuildingType bt) const
     using B = BuildingType;
     switch(bt)
     {
-        case B::Sawmill: return {B::Woodcutter}; // Bretter <- Holz
-        case B::Forester:
-            return {B::Woodcutter}; // pflanzt, wo gefÃ¤llt wird
         // HolzfÃ¤ller in NÃ„CHSTE NÃ„HE der FÃ¶rster (nur dort werden BÃ¤ume nachgepflanzt
         // -> nachhaltig). 2-3 HolzfÃ¤ller scharen sich so um jeden FÃ¶rster.
         case B::Woodcutter: return {B::Forester};
+        case B::Sawmill:  // Bretter <- Holz
+        case B::Forester: // pflanzt, wo gefÃ¤llt wird
+            return {B::Woodcutter};
         case B::Ironsmelter: return {B::IronMine, B::CoalMine}; // Barren <- Erz + Kohle
-        case B::Metalworks: return {B::Ironsmelter};            // Werkzeug <- Barren
-        case B::Armory: return {B::Ironsmelter};                // Waffen  <- Barren
-        case B::Mill: return {B::Farm};                         // Mehl   <- Getreide
-        case B::Bakery: return {B::Mill};                       // Brot   <- Mehl
-        case B::Brewery: return {B::Farm};                      // Bier   <- Getreide
-        case B::PigFarm: return {B::Farm};                      // Schwein<- Getreide
-        case B::DonkeyBreeder: return {B::Farm};                // Esel   <- Getreide
-        case B::Mint: return {B::GoldMine};                     // MÃ¼nzen <- Gold
-        case B::Slaughterhouse: return {B::PigFarm};            // Fleisch<- Schwein
-        default: return {};                                     // Quelle/keine Vorstufe
+        case B::Metalworks:                                     // Werkzeug <- Barren
+        case B::Armory:                                         // Waffen  <- Barren
+            return {B::Ironsmelter};
+        case B::Mill:          // Mehl   <- Getreide
+        case B::Brewery:       // Bier   <- Getreide
+        case B::PigFarm:       // Schwein<- Getreide
+        case B::DonkeyBreeder: // Esel   <- Getreide
+            return {B::Farm};
+        case B::Bakery: return {B::Mill};            // Brot   <- Mehl
+        case B::Mint: return {B::GoldMine};          // MÃ¼nzen <- Gold
+        case B::Slaughterhouse: return {B::PigFarm}; // Fleisch<- Schwein
+        default: return {};                          // Quelle/keine Vorstufe
     }
 }
 
@@ -1681,7 +1693,7 @@ bool AdvancedAIPlayer::placeNear(BuildingType bt, const std::vector<MapPoint>& c
     }
     if(cands.empty())
         return false;
-    std::sort(cands.begin(), cands.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+    sortCandidates(cands, std::greater<>());
     int tries = 0;
     for(const auto& c : cands)
     {
@@ -1801,7 +1813,7 @@ unsigned AdvancedAIPlayer::estimateWarehouseRoadDistance(MapPoint bldPos) const
         unsigned best = std::numeric_limits<unsigned>::max();
         for(const nobBaseWarehouse* wh : aii.getStorehouses())
         {
-            const noFlag* whFlag = gwb.getSpecObj<noFlag>(gwb.getNeighbour(wh->getPos(), Direction::SouthEast));
+            const auto* whFlag = gwb.getSpecObj<noFlag>(gwb.getNeighbour(wh->getPos(), Direction::SouthEast));
             if(!whFlag)
                 continue;
             unsigned dist = 0;
@@ -1815,7 +1827,7 @@ unsigned AdvancedAIPlayer::estimateWarehouseRoadDistance(MapPoint bldPos) const
     };
 
     unsigned rest = std::numeric_limits<unsigned>::max();
-    if(const noFlag* targetFlag = gwb.getSpecObj<noFlag>(target))
+    if(const auto* targetFlag = gwb.getSpecObj<noFlag>(target))
     {
         if(targetFlag->getPlayer() == playerId)
             rest = nearestWarehouseFlagDistance(*targetFlag);
@@ -1823,7 +1835,7 @@ unsigned AdvancedAIPlayer::estimateWarehouseRoadDistance(MapPoint bldPos) const
     {
         for(MapPoint pt : collectPoints(target, 10))
         {
-            const noFlag* flag = gwb.getSpecObj<noFlag>(pt);
+            const auto* flag = gwb.getSpecObj<noFlag>(pt);
             if(!flag || flag->getPlayer() != playerId)
                 continue;
             const unsigned flagRest = nearestWarehouseFlagDistance(*flag);
@@ -2039,12 +2051,12 @@ void AdvancedAIPlayer::enqueueConnect(MapPoint flagPos, bool allowDestroy, unsig
 // Ist die Fahne bereits ans Lager-Netz angebunden (Weg Ã¼ber StraÃŸen vorhanden)?
 bool AdvancedAIPlayer::isFlagConnected(MapPoint flagPos) const
 {
-    const noFlag* f = gwb.getSpecObj<noFlag>(flagPos);
+    const auto* f = gwb.getSpecObj<noFlag>(flagPos);
     if(!f)
         return false;
     for(const nobBaseWarehouse* wh : aii.getStorehouses())
     {
-        const noFlag* whF = gwb.getSpecObj<noFlag>(gwb.getNeighbour(wh->getPos(), Direction::SouthEast));
+        const auto* whF = gwb.getSpecObj<noFlag>(gwb.getNeighbour(wh->getPos(), Direction::SouthEast));
         if(whF && (whF == f || aii.findPathOnRoads(*f, *whF)))
             return true;
     }
@@ -2069,7 +2081,7 @@ void AdvancedAIPlayer::runConnect()
             keep.push_back(e);
             continue;
         }
-        const noFlag* f = gwb.getSpecObj<noFlag>(e.flag);
+        const auto* f = gwb.getSpecObj<noFlag>(e.flag);
         if(!f)
         {
             // Fahne noch nicht in der Welt (Bau-Befehl noch nicht ausgefÃ¼hrt)
@@ -2156,7 +2168,7 @@ void AdvancedAIPlayer::reconnectOrphanedBuildings()
 {
     auto consider = [&](MapPoint bldPos) {
         const MapPoint flagPos = gwb.getNeighbour(bldPos, Direction::SouthEast);
-        const noFlag* f = gwb.getSpecObj<noFlag>(flagPos);
+        const auto* f = gwb.getSpecObj<noFlag>(flagPos);
         if(!f || f->getPlayer() != playerId)
             return;
         if(isFlagConnected(flagPos))
@@ -2200,7 +2212,7 @@ void AdvancedAIPlayer::runRoadOptimize()
             for(unsigned x = 0; x < static_cast<unsigned>(sz.x); ++x)
             {
                 const MapPoint fp(x, y);
-                const noFlag* f = gwb.getSpecObj<noFlag>(fp);
+                const auto* f = gwb.getSpecObj<noFlag>(fp);
                 if(!f || f->getPlayer() != playerId)
                     continue;
                 bool hasRoad = false;
@@ -2229,7 +2241,7 @@ void AdvancedAIPlayer::runRoadOptimize()
         for(unsigned y = 0; y < static_cast<unsigned>(sz.y) && !pruned; ++y)
             for(unsigned x = 0; x < static_cast<unsigned>(sz.x) && !pruned; ++x)
             {
-                const noFlag* f = gwb.getSpecObj<noFlag>(MapPoint(x, y));
+                const auto* f = gwb.getSpecObj<noFlag>(MapPoint(x, y));
                 if(!f || f->getPlayer() != playerId)
                     continue;
                 pruned = pruneDeadRoadBranch(*f, Direction::NorthWest, false);
@@ -2242,7 +2254,7 @@ void AdvancedAIPlayer::runRoadOptimize()
     // Alle eigenen GebÃ¤ude-Fahnen einsammeln (Netzknoten).
     std::vector<const noFlag*> flags;
     auto addFlag = [&](MapPoint bldPos) {
-        if(const noFlag* f = gwb.getSpecObj<noFlag>(gwb.getNeighbour(bldPos, Direction::SouthEast)))
+        if(const auto* f = gwb.getSpecObj<noFlag>(gwb.getNeighbour(bldPos, Direction::SouthEast)))
             flags.push_back(f);
     };
     for(const nobBaseWarehouse* wh : aii.getStorehouses())
@@ -2264,8 +2276,12 @@ void AdvancedAIPlayer::runRoadOptimize()
 
     // Nach STAU (wartende Waren an der Fahne) absteigend sortieren -> zuerst die
     // EngpÃ¤sse entlasten.
-    std::sort(flags.begin(), flags.end(),
-              [](const noFlag* a, const noFlag* b) { return a->getNumWares() > b->getNumWares(); });
+    std::vector<std::pair<unsigned, const noFlag*>> flagsByJam;
+    flagsByJam.reserve(flags.size());
+    for(const noFlag* flag : flags)
+        flagsByJam.emplace_back(flag->getNumWares(), flag);
+    sortCandidates(flagsByJam, std::greater<>());
+    std::transform(flagsByJam.begin(), flagsByJam.end(), flags.begin(), [](const auto& entry) { return entry.second; });
 
     // Nur die obersten Kandidaten betrachten, wenige AbkÃ¼rzungen pro Lauf bauen
     // (Konflikte/TrÃ¤ger-Flut vermeiden).
@@ -2339,7 +2355,7 @@ bool AdvancedAIPlayer::pruneDeadRoadBranch(const noFlag& startFlag, Direction ex
         return false;
 
     const noRoadNode* otherNode = foundRoad->getF1() == &startFlag ? foundRoad->getF2() : foundRoad->getF1();
-    const noFlag* otherFlag = dynamic_cast<const noFlag*>(otherNode);
+    const auto* otherFlag = dynamic_cast<const noFlag*>(otherNode);
     if(!otherFlag)
         return false;
     const Direction reverseDir = foundRoad->getOtherFlagDir(startFlag) + 3u;
@@ -2365,7 +2381,7 @@ bool AdvancedAIPlayer::pruneLongUnusedRoadDetour()
     for(unsigned y = 0; y < static_cast<unsigned>(sz.y); ++y)
         for(unsigned x = 0; x < static_cast<unsigned>(sz.x); ++x)
         {
-            const noFlag* start = gwb.getSpecObj<noFlag>(MapPoint(x, y));
+            const auto* start = gwb.getSpecObj<noFlag>(MapPoint(x, y));
             if(!start || start->getPlayer() != playerId)
                 continue;
 
@@ -2377,8 +2393,8 @@ bool AdvancedAIPlayer::pruneLongUnusedRoadDetour()
                 if(rs->getLength() < 8)
                     continue;
 
-                const noFlag* f1 = dynamic_cast<const noFlag*>(rs->getF1());
-                const noFlag* f2 = dynamic_cast<const noFlag*>(rs->getF2());
+                const auto* f1 = dynamic_cast<const noFlag*>(rs->getF1());
+                const auto* f2 = dynamic_cast<const noFlag*>(rs->getF2());
                 if(!f1 || !f2 || f1->getPlayer() != playerId || f2->getPlayer() != playerId)
                     continue;
 
@@ -2409,7 +2425,7 @@ bool AdvancedAIPlayer::pruneLongUnusedRoadDetour()
 
 bool AdvancedAIPlayer::buildShortcutFrom(MapPoint fromFlag)
 {
-    const noFlag* from = gwb.getSpecObj<noFlag>(fromFlag);
+    const auto* from = gwb.getSpecObj<noFlag>(fromFlag);
     if(!from)
         return false;
     constexpr unsigned R = 10;
@@ -2417,7 +2433,7 @@ bool AdvancedAIPlayer::buildShortcutFrom(MapPoint fromFlag)
     {
         if(pt == fromFlag)
             continue;
-        const noFlag* cand = gwb.getSpecObj<noFlag>(pt);
+        const auto* cand = gwb.getSpecObj<noFlag>(pt);
         if(!cand || cand->getPlayer() != playerId)
             continue;
         // Keine MilitÃ¤rgebÃ¤ude-Fahne als Ziel.
@@ -2534,7 +2550,7 @@ bool AdvancedAIPlayer::planConnection(MapPoint bldFlag, std::vector<Direction>& 
         return false; // Kein Lager mehr (Hauptquartier verloren)
     if(isCutOff(bldFlag))
         return false; // Alle Wegsuchen wären vergeblich
-    const noFlag* whFlag = gwb.getSpecObj<noFlag>(whFlagPos);
+    const auto* whFlag = gwb.getSpecObj<noFlag>(whFlagPos);
     if(!whFlag)
         return false;
 
@@ -2582,7 +2598,7 @@ bool AdvancedAIPlayer::planConnection(MapPoint bldFlag, std::vector<Direction>& 
         bool junction = false;
         bool isMilitaryFlag = false;
         unsigned distance = 0;
-        const noFlag* cand = gwb.getSpecObj<noFlag>(pt);
+        const auto* cand = gwb.getSpecObj<noFlag>(pt);
         if(cand)
         {
             if(cand->getPlayer() != playerId)
@@ -3078,7 +3094,7 @@ void AdvancedAIPlayer::buildLookoutTower()
                     spots.emplace_back(gwb.calcDistance(pt, target), pt);
         }
     }
-    std::sort(spots.begin(), spots.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    sortCandidates(spots, std::less<>());
     constexpr std::size_t kMaxTries = 15;
     for(std::size_t i = 0; i < std::min(spots.size(), kMaxTries); ++i)
     {
@@ -3316,19 +3332,16 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
     };
     const bool wantBarracks =
       total(BuildingType::Barracks) == 0 || total(BuildingType::Barracks) * 4 < std::max(4, numMilitary());
-    if(scarce && stock(GoodType::Stones) >= 7)
-        buildTypes = {BuildingType::Watchtower, BuildingType::Guardhouse, BuildingType::Barracks};
-    else if(scarce && stock(GoodType::Stones) >= 3)
-        buildTypes = {BuildingType::Guardhouse, BuildingType::Barracks};
-    else if(wantBarracks)
+    const int stones = stock(GoodType::Stones);
+    if(wantBarracks && (!scarce || stones < 3))
         buildTypes = {BuildingType::Barracks, BuildingType::Guardhouse, BuildingType::Watchtower,
                       BuildingType::Fortress};
-    else if(stock(GoodType::Stones) >= 10 && numMilitary() >= 6 - profile_.bigMilitaryEarlier)
+    else if(!scarce && stones >= 10 && numMilitary() >= 6 - profile_.bigMilitaryEarlier)
         buildTypes = {BuildingType::Fortress, BuildingType::Watchtower, BuildingType::Guardhouse,
                       BuildingType::Barracks};
-    else if(stock(GoodType::Stones) >= 7 && numMilitary() >= 4 - profile_.bigMilitaryEarlier)
+    else if(stones >= 7 && (scarce || numMilitary() >= 4 - profile_.bigMilitaryEarlier))
         buildTypes = {BuildingType::Watchtower, BuildingType::Guardhouse, BuildingType::Barracks};
-    else if(stock(GoodType::Stones) >= 3)
+    else if(stones >= 3)
         buildTypes = {BuildingType::Guardhouse, BuildingType::Barracks};
     else
         buildTypes = {BuildingType::Barracks};
@@ -3496,10 +3509,10 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
             dy += h;
         if(dx == 0 && dy == 0)
             return 0;
-        constexpr double kPi = 3.14159265358979323846;
-        const double ang = std::atan2(static_cast<double>(dy), static_cast<double>(dx)) + kPi; // 0..2pi
-        int s = static_cast<int>(ang / (2.0 * kPi) * 8.0);
-        return s < 0 ? 0 : (s > 7 ? 7 : s);
+        // Ohne Winkelfunktionen, denn die runden nicht überall gleich
+        if(dy < 0)
+            return dx < 0 ? (dy > dx ? 0 : 1) : (dx < -dy ? 2 : 3);
+        return dx > 0 ? (dy < dx ? 4 : 5) : (-dx < dy ? 6 : 7);
     };
     int sectorMil[8] = {0, 0, 0, 0, 0, 0, 0, 0};
     if(hqPos.isValid())
@@ -3617,7 +3630,7 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
             }
         }
         debugCands += cands.size();
-        std::sort(cands.begin(), cands.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+        sortCandidates(cands, std::greater<>());
         int tries = 0;
         for(const auto& c : cands)
         {
@@ -3690,7 +3703,7 @@ bool AdvancedAIPlayer::tryAttack()
         {
             if(!aii.isVisible(pt))
                 continue;
-            const nobMilitary* enemy = gwb.getSpecObj<nobMilitary>(pt);
+            const auto* enemy = gwb.getSpecObj<nobMilitary>(pt);
             if(!enemy)
                 continue;
             const unsigned char owner = enemy->getPlayer();
@@ -3699,7 +3712,7 @@ bool AdvancedAIPlayer::tryAttack()
 
             const int frac = std::max(1, soldiersAvailable() * P.attackFractionPct / 100
                                            * static_cast<int>(profile_.attackFractionPct) / 100);
-            const unsigned n = static_cast<unsigned>(frac);
+            const auto n = static_cast<unsigned>(frac);
             if(n == 0)
                 return false;
             // Mit starken Soldaten angreifen.
@@ -4012,7 +4025,9 @@ void AdvancedAIPlayer::adjustTransport()
         return;
     TransportOrders order = getOrderingFromTransportPrio(STD_TRANSPORT_PRIO);
     // Nur Münzen und Waffen gehen vor
+    // NOLINTNEXTLINE(readability-qualified-auto)
     const auto itTools = order.begin() + getTransportPrioFromOrdering(order, GoodType::PickAxe);
+    // NOLINTNEXTLINE(readability-qualified-auto)
     const auto itTarget = order.begin() + getTransportPrioFromOrdering(order, GoodType::Sword) + 1;
     std::rotate(itTarget, itTools, itTools + 1);
     transportSet_ = aii.ChangeTransport(order);
@@ -4076,7 +4091,9 @@ void AdvancedAIPlayer::limitToolDemand(helpers::EnumArray<int, Tool>& demand) co
       Tool::Rollingpin, Tool::Hammer, Tool::RodAndLine, Tool::Bow,      Tool::Shovel, Tool::Cleaver};
     if(AIParams::get().bowsFirst != 0)
     {
+        // NOLINTNEXTLINE(readability-qualified-auto)
         const auto itBow = std::find(urgency.begin(), urgency.end(), Tool::Bow);
+        // NOLINTNEXTLINE(readability-qualified-auto)
         const auto itPickAxe = std::find(urgency.begin(), urgency.end(), Tool::PickAxe);
         std::rotate(itPickAxe + 1, itBow, itBow + 1);
     }
@@ -4095,6 +4112,7 @@ void AdvancedAIPlayer::limitToolDemand(helpers::EnumArray<int, Tool>& demand) co
     constexpr int kUnusedOre = 6;
     if(mintNeedsCrucible() || (stock(GoodType::IronOre) >= kUnusedOre && stock(GoodType::Coal) >= kUnusedOre))
     {
+        // NOLINTNEXTLINE(readability-qualified-auto)
         const auto it = std::find(urgency.begin(), urgency.end(), Tool::Crucible);
         std::rotate(urgency.begin(), it, it + 1);
     }

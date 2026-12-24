@@ -48,6 +48,9 @@
 #include <string>
 #include <vector>
 
+// This is mostly a tool: most branches depend on environment variables and on how the games develop
+// LCOV_EXCL_START
+
 struct GlobalFixture : rttr::test::Fixture
 {
     GlobalFixture() { libsiedler2::setAllocator(new GlAllocator); }
@@ -84,7 +87,7 @@ Stats gather(const GamePlayer& p)
     s.stores = static_cast<unsigned>(br.getStorehouses().size());
     for(unsigned i = 0; i < 40; ++i)
     {
-        const BuildingType bt = BuildingType(i);
+        const auto bt = BuildingType(i);
         if(!BuildingProperties::isUsual(bt))
             continue;
         s.econ += static_cast<unsigned>(br.getBuildings(bt).size());
@@ -165,7 +168,7 @@ Quality computeQuality(const GameWorldBase& w, const GamePlayer& p)
     Quality q;
     q.defeated = p.isDefeated();
     const BuildingRegister& br = p.getBuildingRegister();
-    const unsigned char pid = static_cast<unsigned char>(p.getPlayerId());
+    const auto pid = static_cast<unsigned char>(p.getPlayerId());
 
     auto anyWorking = [&](BuildingType bt) {
         for(const nobUsual* u : br.getBuildings(bt))
@@ -178,7 +181,7 @@ Quality computeQuality(const GameWorldBase& w, const GamePlayer& p)
     int econBld = 0;
     for(unsigned i = 0; i < 40; ++i)
     {
-        const BuildingType bt = BuildingType(i);
+        const auto bt = BuildingType(i);
         if(!BuildingProperties::isUsual(bt))
             continue;
         for(const nobUsual* u : br.getBuildings(bt))
@@ -214,7 +217,7 @@ Quality computeQuality(const GameWorldBase& w, const GamePlayer& p)
             const MapPoint pt(x, y);
             if(w.getNode(pt).owner == pid + 1)
                 ++q.territory;
-            const noFlag* f = w.getSpecObj<noFlag>(pt);
+            const auto* f = w.getSpecObj<noFlag>(pt);
             if(f && f->getPlayer() == pid)
                 for(const auto* rseg : f->getRoutes())
                     if(rseg)
@@ -314,7 +317,7 @@ double runMatch(const std::string& mapRel, unsigned numPlayers, unsigned advSide
 
     auto game = std::make_shared<Game>(ggs, std::make_unique<TestEventManager>(), players);
     GameWorld& world = game->world_;
-    TestEventManager& em = static_cast<TestEventManager&>(*game->em_);
+    auto& em = static_cast<TestEventManager&>(*game->em_);
 
     MapLoader loader(world);
     if(!loader.load(rttr::test::rttrBaseDir / mapRel))
@@ -400,7 +403,7 @@ double runMatch(const std::string& mapRel, unsigned numPlayers, unsigned advSide
         unsigned orphanBld = 0, orphanSites = 0;
         for(unsigned i = 0; i < 40; ++i)
         {
-            const BuildingType bt = BuildingType(i);
+            const auto bt = BuildingType(i);
             if(!BuildingProperties::isUsual(bt))
                 continue;
             for(const nobUsual* u : br.getBuildings(bt))
@@ -630,3 +633,4 @@ BOOST_AUTO_TEST_CASE(SelfPlaySuite)
 }
 
 BOOST_AUTO_TEST_SUITE_END()
+// LCOV_EXCL_STOP

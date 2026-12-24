@@ -60,8 +60,8 @@ BOOST_AUTO_TEST_CASE(PausesConsumersShortlyBeforeTheEnd)
     BOOST_TEST(!goals.paused[BuildingType::CoalMine]);
 
     // The boards and the flour are collected too
-    goals = planEconomyGoals({GoodType::Wood, GoodType::Boards, GoodType::Grain, GoodType::Flour}, 3u, stopMinutes,
-                             soldierStopMinutes);
+    const std::vector<GoodType> collected = {GoodType::Wood, GoodType::Boards, GoodType::Grain, GoodType::Flour};
+    goals = planEconomyGoals(collected, 3u, stopMinutes, soldierStopMinutes);
     BOOST_TEST(!goals.paused[BuildingType::Sawmill]);
     BOOST_TEST(!goals.paused[BuildingType::Mill]);
     BOOST_TEST(goals.paused[BuildingType::Brewery]);

@@ -976,7 +976,7 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIFeedsCoalMinesIfOreIsLeft, BiggerWorldWithGCEx
             if(std::get<0>(distributionMap[i]) == GoodType::Fish && std::get<1>(distributionMap[i]) == mine)
                 return static_cast<unsigned>(settings.distribution[i]);
         }
-        return 0u;
+        return 0u; // LCOV_EXCL_LINE
     };
     BuildingFactory::createBuilding(world, BuildingType::CoalMine, world.makeMapPoint(hqPos + Position(4, 0)),
                                     curPlayer, Nation::Romans);
@@ -1059,13 +1059,16 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIMovesSoldiersToTheBorder, LargeWorldWithGCExec
     }
     BOOST_TEST(occupied.size() > numSoldiers);
     // Every remaining building must still be connected to the HQ
+    std::vector<const noBaseBuilding*> remaining(blds.getMilitaryBuildings().begin(),
+                                                 blds.getMilitaryBuildings().end());
     for(const BuildingType type : helpers::enumRange<BuildingType>())
     {
-        if(!BuildingProperties::isUsual(type))
-            continue;
-        for(const nobUsual* bld : blds.getBuildings(type))
-            BOOST_TEST(world.getPlayer(curPlayer).findWarehouse(*bld, FW::NoCondition(), false, false) != nullptr);
+        if(BuildingProperties::isUsual(type))
+            remaining.insert(remaining.end(), blds.getBuildings(type).begin(), blds.getBuildings(type).end());
     }
+    BOOST_TEST_REQUIRE(!remaining.empty());
+    for(const noBaseBuilding* bld : remaining)
+        BOOST_TEST(world.getPlayer(curPlayer).findWarehouse(*bld, FW::NoCondition(), false, false) != nullptr);
 }
 
 // Losing a workplace is better than never getting any ore and hence no soldiers
