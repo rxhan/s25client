@@ -102,6 +102,8 @@ private:
     bool runOpening();
     /// Reißt ein Bergwerk ab, wenn sein Erz ungenutzt herumliegt und für das andere Erz Bergleute fehlen.
     void balanceMines();
+    /// Ohne das erste Kohle- und Eisenbergwerk gibt es keine Waffen
+    bool isFirstMineMissing(BuildingType bt) const;
     /// Gold liegt im eigenen Land, aber alle Bergleute graben nach Kohle und Eisen
     bool missesFirstGoldMine() const;
     /// Reicht das Material für ein weiteres Gebäude? Zieht ab, was offene Baustellen

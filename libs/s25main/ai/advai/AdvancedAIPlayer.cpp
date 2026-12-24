@@ -701,6 +701,16 @@ void AdvancedAIPlayer::balanceMines()
 {
     if(AIParams::get().mineBalance == 0 || currentGF_ < nextMineBalanceGF_)
         return;
+    constexpr unsigned kWaitGF = 3000; // bis der Bergmann zurück ist und das neue Bergwerk steht
+    // Steine helfen nicht weiter, wenn der Bergmann für die ersten Waffen fehlt
+    const auto needsMiner = [&](BuildingType bt) { return isFirstMineMissing(bt) && staffableCount(bt) <= 0; };
+    if(countBuildings(BuildingType::GraniteMine) > 0
+       && (needsMiner(BuildingType::CoalMine) || needsMiner(BuildingType::IronMine)))
+    {
+        aii.DestroyBuilding(aii.GetBuildings(BuildingType::GraniteMine).front()->GetPos());
+        nextMineBalanceGF_ = currentGF_ + kWaitGF;
+        return;
+    }
     // So wenig ist da, während das andere ungenutzt herumliegt
     constexpr int kMissing = 8;
     const int coal = stock(GoodType::Coal);
@@ -730,7 +740,6 @@ void AdvancedAIPlayer::balanceMines()
         return a->GetProductivity() < b->GetProductivity();
     });
     aii.DestroyBuilding(worst->GetPos());
-    constexpr unsigned kWaitGF = 3000; // bis der Bergmann zurück ist und das neue Bergwerk steht
     nextMineBalanceGF_ = currentGF_ + kWaitGF;
 }
 
@@ -849,6 +858,11 @@ int AdvancedAIPlayer::staffableCount(BuildingType bt) const
     return std::max(0, n);
 }
 
+bool AdvancedAIPlayer::isFirstMineMissing(BuildingType bt) const
+{
+    return AIParams::get().weaponsBeforeGranite != 0 && total(bt) == 0 && wantedCount(bt) > 0;
+}
+
 bool AdvancedAIPlayer::missesFirstGoldMine() const
 {
     // So viele Bergleute versorgen Kohle, Eisen und Gold zugleich
@@ -876,6 +890,8 @@ int AdvancedAIPlayer::desiredCount(BuildingType bt) const
             --staffable;
     } else if(bt == BuildingType::IronMine && total(bt) > 0 && missesFirstGoldMine())
         --staffable;
+    else if(bt == BuildingType::GraniteMine)
+        staffable -= isFirstMineMissing(BuildingType::CoalMine) + isFirstMineMissing(BuildingType::IronMine);
     else if(bt == BuildingType::GoldMine)
     {
         // Ohne Waffen nützt Gold nichts: je ein Bergmann bleibt für Kohle und Eisen frei
