@@ -6,6 +6,7 @@
 #include "PointOutput.h"
 #include "Ware.h"
 #include "ai/advai/AdvancedAIPlayer.h"
+#include "ai/advai/HarborGround.h"
 #include "buildings/noBuildingSite.h"
 #include "buildings/nobHarborBuilding.h"
 #include "buildings/nobMilitary.h"
@@ -1278,6 +1279,44 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIRemovesFlagNextToHarborFlag, SeaWorldWithGCExe
     }
     BOOST_TEST(!world.GetSpecObj<noFlag>(flagPos));
     BOOST_TEST(world.GetBQ(harborPos, curPlayer) == BuildingQuality::Harbor);
+}
+
+// Leveling the ground for a building next to a harbor spot can make it useless forever
+BOOST_FIXTURE_TEST_CASE(AdvancedAIKnowsWhenLevelingRuinsHarborSpot, SeaWorldWithGCExecution<2>)
+{
+    const MapPoint harborPos = world.GetHarborPoint(HarborId(2));
+    const int altitude = world.GetNode(harborPos).altitude;
+    const auto isHarborPossible = [&] { return world.GetNode(harborPos).bq == BuildingQuality::Harbor; };
+    BOOST_TEST_REQUIRE(isHarborPossible());
+    unsigned numRuined = 0;
+    for(const MapPoint pt : world.GetPointsInRadius(harborPos, 4))
+    {
+        if(world.CalcDistance(pt, harborPos) < 3)
+            continue; // Would be blocked by the building itself
+        for(const int diff : {-4, -3, -2, -1, 0, 1, 2, 3, 4})
+        {
+            BOOST_TEST_CONTEXT("Building at " << pt << " with height difference " << diff)
+            {
+                world.ChangeAltitude(pt, altitude + diff);
+                BOOST_TEST_REQUIRE(isHarborPossible());
+                const bool isRuined = advai::ruinsHarborGround(world, BuildingType::Sawmill, pt, harborPos);
+                BOOST_TEST(!advai::ruinsHarborGround(world, BuildingType::Woodcutter, pt, harborPos));
+                // Same as what the planer does
+                for(const auto dir : helpers::enumRange<Direction>())
+                {
+                    if(dir != Direction::SouthEast)
+                        world.ChangeAltitude(world.GetNeighbour(pt, dir), altitude + diff);
+                }
+                BOOST_TEST(isRuined == !isHarborPossible());
+                numRuined += isRuined;
+                world.ChangeAltitude(pt, altitude);
+                for(const MapPoint nb : world.GetNeighbours(pt))
+                    world.ChangeAltitude(nb, altitude);
+                BOOST_TEST_REQUIRE(isHarborPossible());
+            }
+        }
+    }
+    BOOST_TEST(numRuined > 0u);
 }
 
 BOOST_AUTO_TEST_SUITE_END()
