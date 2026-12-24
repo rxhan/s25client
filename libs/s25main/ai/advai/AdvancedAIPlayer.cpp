@@ -3165,13 +3165,12 @@ void AdvancedAIPlayer::concentrateSoldiers()
     constexpr int kMaxLoss = 40;
     // Weit hinter der Front ist ein Gebäude auch während der Angriffe entbehrlich, es sei denn, der Gegner
     // kann dort mit Schiffen landen
-    const bool enemyCanLand = ggs.isEnabled(AddonId::SEA_ATTACK) && gwb.getNumHarborPoints() > 0;
     // Mit erdrückender Übermacht entscheidet nur noch der Angriff, dafür dürfen auch Betriebe wegfallen
     const AIParams& P = AIParams::get();
     const std::optional<unsigned> strength = strengthPercent();
     const bool isDominant = P.dominantHinterland > 0 && P.dominantStrengthPct > 0 && strength
                             && static_cast<int>(*strength) >= P.dominantStrengthPct;
-    const int maxHinterlandLoss = enemyCanLand ? 0 : (isDominant ? P.dominantHinterland : P.freeHinterland);
+    const int maxHinterlandLoss = enemyCanLand() ? 0 : (isDominant ? P.dominantHinterland : P.freeHinterland);
     const bool isCalm = currentGF_ - lastAttackGF_ >= kMaxCalmGF;
     const bool freeHinterland = maxHinterlandLoss > 0;
     if(AIParams::get().concentrateSoldiers == 0 || currentGF_ < nextConcentrationGF_ || (!isCalm && !freeHinterland)
@@ -3308,7 +3307,7 @@ bool AdvancedAIPlayer::replaceUnmannedBuilding()
     RTTR_FOREACH_PT(MapPoint, gwb.getSize())
     {
         if(!aii.isOwnTerritory(pt) || !canUseBq(aii.getBuildingQuality(pt), BuildingQuality::Hut)
-           || isKnownUnreachable(pt) || gwb.isMilitaryBuildingNearNode(pt, playerId)
+           || isKnownUnreachable(pt) || !isMilitaryAllowedAt(pt)
            || isCutOff(gwb.getNeighbour(pt, Direction::SouthEast)))
             continue;
         const int gain = neutralLandValue(pt, MILITARY_RADIUS[0]);
@@ -3490,6 +3489,19 @@ std::vector<MapPoint> AdvancedAIPlayer::coalFieldsToClaim() const
     return fields;
 }
 
+/// So weit beansprucht ein Militärgebäude Land
+static unsigned milClaimRadius(const BuildingType bt)
+{
+    switch(bt)
+    {
+        case BuildingType::Barracks: return MILITARY_RADIUS[0];
+        case BuildingType::Guardhouse: return MILITARY_RADIUS[1];
+        case BuildingType::Watchtower: return MILITARY_RADIUS[2];
+        case BuildingType::Fortress: return MILITARY_RADIUS[3];
+        default: return MILITARY_RADIUS[1];
+    }
+}
+
 bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
 {
     // GebÃ¤udewahl nach verfÃ¼gbarem Stein: stark bauen, aber auf kleinere
@@ -3627,18 +3639,6 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
         }
         return distance;
     };
-    // Militärradius je Bautyp (= gameData MILITARY_RADIUS {8,9,10,11}). Bestimmt,
-    // wie weit ein Gebäude Territorium beansprucht -> Reichweite des Landgewinn-Gates.
-    auto milClaimRadius = [](BuildingType bt) -> unsigned {
-        switch(bt)
-        {
-            case BuildingType::Barracks: return 8;
-            case BuildingType::Guardhouse: return 9;
-            case BuildingType::Watchtower: return 10;
-            case BuildingType::Fortress: return 11;
-            default: return 9;
-        }
-    };
     // Zählt im Radius die NUTZBAREN, noch nicht eigenen Landfelder: nicht eigenes
     // Territorium UND bebaubares Terrain (getBuildingQualityAnyOwner != Nothing ->
     // schließt Wasser und unbebaubare Felsspitzen aus; Minenberge/Feindland zählen
@@ -3755,8 +3755,9 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
         });
     };
 
+    const bool waitsForSites = uncommittedMaterial().boards < AIParams::get().boardsForMoreFronts;
     bool placed = false;
-    std::size_t debugCands = 0;
+    std::size_t numCands = 0;
     std::vector<std::tuple<int, MapPoint, BuildingType>> unreachable;
 
     for(BuildingType bt : buildTypes)
@@ -3818,9 +3819,11 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
                 if(denseEnough && !atSpearhead && !(inColony ? advanceOverseas : anyLandForCoal || coalFields > 0))
                     continue;
                 const bool onlyRuleSpacing = inColony || claimsScarceSpot || atSpearhead;
-                if((minD < wantedSpacing && !claimsScarceSpot && !atSpearhead)
-                   || ((onlyRuleSpacing || AIParams::get().milRuleCheck != 0)
-                       && gwb.isMilitaryBuildingNearNode(pt, playerId)))
+                if(minD < wantedSpacing && !claimsScarceSpot && !atSpearhead)
+                    continue;
+                // Neben einer Baustelle ist der Platz nur vorerst gesperrt, neben einem fertigen Gebäude für immer
+                if((!waitsForSites || inColony || claimsScarceSpot || minD <= kMinMilitarySpacing)
+                   && !isMilitaryAllowedAt(pt))
                     continue;
                 // LANDGEWINN-Gate: kein Expansions-Militärgebäude, wenn sein Radius
                 // kaum NUTZBARES neues Land abdeckt (z.B. am Wasser-/Gebirgsrand,
@@ -3857,11 +3860,14 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
                 cands.emplace_back(score, pt);
             }
         }
-        debugCands += cands.size();
+        numCands += cands.size();
         sortCandidates(cands, std::greater<>());
         int tries = 0;
         for(const auto& c : cands)
         {
+            // Erst die Baustelle neben dem besten Platz fertig bauen, statt das knappe Material zu verteilen
+            if(waitsForSites && !isMilitaryAllowedAt(c.second))
+                return false;
             // Der Platz an der Lücke zählt, auch wenn die Straße dorthin lang wird
             // aufgeschobene Anbindung (korrekt, ohne Konflikte)
             if(placeAt(bt, c.second, false, isNearGap(c.second) ? kLongConnectRadius : kConnectRadius))
@@ -3877,6 +3883,8 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
         if(placed)
             break;
     }
+    if(!placed && numCands == 0 && !isOpeningBuilding && !scarce && !denseEnough && !waitsForSites)
+        placed = placeMilitaryInSecondRow(buildTypes);
     // Ohne Erz im eigenen Land gibt es keine Waffen, dann lohnt sich auch eine lange Straße zu neuem Land
     if(!placed && AIParams::get().longRoadsForLand != 0 && soldiersAvailable() > totalMilitary()
        && (lacksOre(BuildingType::IronMine, AIResource::Ironore) || lacksOre(BuildingType::CoalMine, AIResource::Coal)))
@@ -3898,11 +3906,46 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
         if(milPos.size() >= 6 && dbgm < 120)
         {
             ++dbgm;
-            std::cerr << "[placeMil] milPos=" << milPos.size() << " cands=" << debugCands << " placed=" << placed
-                      << "\n";
+            std::cerr << "[placeMil] milPos=" << milPos.size() << " cands=" << numCands << " placed=" << placed << "\n";
         }
     }
     return placed;
+}
+
+bool AdvancedAIPlayer::placeMilitaryInSecondRow(const std::vector<BuildingType>& buildTypes)
+{
+    const int minGain = AIParams::get().secondRowMinGain;
+    if(minGain <= 0)
+        return false;
+    for(const BuildingType bt : buildTypes)
+    {
+        if(!aii.canBuildBuildingtype(bt) || !canAfford(bt))
+            continue;
+        const BuildingQuality size = chainOf(bt).size;
+        const unsigned radius = milClaimRadius(bt);
+        std::vector<std::pair<int, MapPoint>> cands;
+        RTTR_FOREACH_PT(MapPoint, gwb.getSize())
+        {
+            if(!aii.isOwnTerritory(pt) || !canUseBq(aii.getBuildingQuality(pt), size) || isKnownUnreachable(pt)
+               || isNearPendingSite(pt) || isReservedForHarbor(bt, pt) || !isMilitaryAllowedAt(pt)
+               || isCutOff(gwb.getNeighbour(pt, Direction::SouthEast)))
+                continue;
+            const int gain = neutralLandValue(pt, radius);
+            if(gain >= minGain)
+                cands.emplace_back(gain, pt);
+        }
+        sortCandidates(cands, std::greater<>());
+        constexpr std::size_t kMaxTries = 15;
+        if(cands.size() > kMaxTries)
+            cands.resize(kMaxTries);
+        for(const auto& cand : cands)
+        {
+            if(placeAt(bt, cand.second, false, kConnectRadius))
+                return true;
+            unreachableSites_[gwb.getIdx(cand.second)] = currentGF_;
+        }
+    }
+    return false;
 }
 
 // ===========================================================================
@@ -4819,6 +4862,15 @@ bool AdvancedAIPlayer::isKnownUnreachable(MapPoint pt) const
     constexpr unsigned kRetryAfter = 6000; // bis dahin kann das Wegenetz näher gerückt sein
     const auto it = unreachableSites_.find(gwb.getIdx(pt));
     return it != unreachableSites_.end() && currentGF_ - it->second < kRetryAfter;
+}
+
+bool AdvancedAIPlayer::isMilitaryAllowedAt(MapPoint pt) const
+{
+    return !gwb.isMilitaryBuildingNearNode(pt, playerId)
+           && std::none_of(pendingSites_.begin(), pendingSites_.end(), [&](const PendingSite& site) {
+                  return BuildingProperties::isMilitary(site.type)
+                         && gwb.calcDistance(pt, site.pos) <= kMinMilitarySpacing;
+              });
 }
 
 bool AdvancedAIPlayer::isNearPendingSite(MapPoint pt) const

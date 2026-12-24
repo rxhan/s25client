@@ -191,6 +191,18 @@ bool AdvancedAIPlayer::fightsFromHarbors() const
               });
 }
 
+bool AdvancedAIPlayer::enemyCanLand() const
+{
+    if(!ggs.isEnabled(AddonId::SEA_ATTACK))
+        return false;
+    return helpers::containsIf(helpers::idRange<HarborId>(gwb.getNumHarborPoints()), [&](const HarborId harborId) {
+        const MapPoint pt = gwb.getHarborPoint(harborId);
+        const unsigned owner = gwb.getNode(pt).owner;
+        return owner != 0 && aii.isPlayerAttackable(owner - 1)
+               && aii.isBuildingOnNode(pt, BuildingType::HarborBuilding);
+    });
+}
+
 bool AdvancedAIPlayer::isFreeHarborSpot(HarborId harborId) const
 {
     return !aii.isBuildingOnNode(gwb.getHarborPoint(harborId), BuildingType::HarborBuilding);
@@ -572,7 +584,13 @@ int AdvancedAIPlayer::colonyValue(HarborId harborId) const
     {
         const bool hasHarbor = helpers::containsIf(
           aii.getHarbors(), [&](const nobHarborBuilding* harbor) { return isNextToHarbor(*harbor, spot); });
-        return hasHarbor ? 0 : kBridgeheadValue + static_cast<int>(numOwn);
+        if(hasHarbor)
+            return 0;
+        // Der Hafen muss nah genug für eine Straße zur abgeschnittenen Besatzung sein
+        unsigned distance = 2 * BASE_ATTACKING_DISTANCE;
+        for(const MapPoint garrison : cutOffGarrisons_)
+            distance = std::min(distance, gwb.calcDistance(garrison, spot));
+        return kBridgeheadValue + static_cast<int>(numOwn + 2 * BASE_ATTACKING_DISTANCE - distance);
     }
     // Wo schon ein Hafen in der Nähe steht oder das Land zu Fuß zu haben ist, lohnt sich keine Kolonie
     if(onSameLand(spot, startPositions_[playerId])

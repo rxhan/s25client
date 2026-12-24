@@ -1714,6 +1714,7 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsShipyardFurtherAway, HomeHarborFixture)
     {
         if(canUseBq(world.getBQ(pt, curPlayer), BuildingQuality::House))
         {
+            world.destroyNO(pt, false);
             world.setNO(pt, new noStaticObject(pt, 500));
             world.recalcBQAroundPointBig(pt);
         }
