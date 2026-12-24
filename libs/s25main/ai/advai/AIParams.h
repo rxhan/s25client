@@ -118,6 +118,7 @@ struct AIParams
     int freeHinterland = 40; // ... und bei Übermacht im Hinterland, wenn höchstens so viel Land verloren geht, 0 = aus
     int dominantStrengthPct = 300; // ab dieser Übermacht genügt für Angriffe dominantAttackPct, 0 = aus
     int dominantAttackPct = 90;
+    int dominantHinterland = 150;    // ... und im Hinterland darf so viel Land samt Betrieben verloren gehen, 0 = aus
     int fillMidGarrisons = 1;        // dann auch Gebäude in Angriffsreichweite des Gegners voll besetzen
     int connectFront = 1;            // dann auch eroberte Gebäude an der Front ans Wegenetz anschließen
     int advanceToEnemy = 1;          // dann neue Militärgebäude in Richtung des Gegners bauen
@@ -208,7 +209,8 @@ struct AIParams
     int maxSitesOverseas = 8; // Betriebe, die jenseits des Meeres gleichzeitig im Bau sein dürfen (0 = beliebig viele)
     int seaMinAttackers = 5;  // kleinere Landungen lohnen die Überfahrt nicht
     int coalLandWeight = 3;   // Zuschlag je freiem Kohlefeld, wenn der Gegner nur per Schiff kommt, 0 = aus
-    int coalSpotsWanted = 25; // ... solange Kohlebergwerke und freie Plätze dafür zusammen weniger sind
+    int replaceUsedUpCoal = 1; // ... oder wenn im eigenen Land keine Kohle mehr zu fördern ist
+    int coalSpotsWanted = 25;  // ... solange Kohlebergwerke und freie Plätze dafür zusammen weniger sind
     int coalPerUser =
       15; // ... und so viel Kohle je Schmelze und Schmiede als Vorrat, bevor kein Bergwerk mehr dazukommt
     int goldYieldsToCoal = 1; // ... und Goldbergwerke geben Bergleute ab, wenn Erz ohne Kohle liegen bleibt, 0 = aus
@@ -371,6 +373,7 @@ private:
         getI("freeHinterland", p.freeHinterland);
         getI("dominantStrengthPct", p.dominantStrengthPct);
         getI("dominantAttackPct", p.dominantAttackPct);
+        getI("dominantHinterland", p.dominantHinterland);
         getI("fillMidGarrisons", p.fillMidGarrisons);
         getI("connectFront", p.connectFront);
         getI("advanceToEnemy", p.advanceToEnemy);
@@ -449,6 +452,7 @@ private:
         getI("maxSitesOverseas", p.maxSitesOverseas);
         getI("seaMinAttackers", p.seaMinAttackers);
         getI("coalLandWeight", p.coalLandWeight);
+        getI("replaceUsedUpCoal", p.replaceUsedUpCoal);
         getI("coalSpotsWanted", p.coalSpotsWanted);
         getI("coalPerUser", p.coalPerUser);
         getI("goldYieldsToCoal", p.goldYieldsToCoal);

@@ -323,6 +323,8 @@ private:
     std::optional<int> landLostWithout(const nobMilitary& building, int buildingCost = 0) const;
     /// Gibt es weder ein Bergwerk noch einen Bauplatz für eines?
     bool lacksOre(BuildingType mine, AIResource ore) const;
+    /// Lohnt sich irgendwo im eigenen Land ein weiteres Bergwerk?
+    bool hasSpotForMine(BuildingType mine, AIResource ore) const;
     /// Freie Felder mit Kohle oder Eisen, falls davon im eigenen Land gar nichts zu holen ist
     std::vector<MapPoint> lackingOreFields() const;
     /// Alle Fahnen, die über Wege mit einem Lager verbunden sind, ohne die Punkte in unusable
