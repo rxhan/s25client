@@ -3188,7 +3188,7 @@ bool AdvancedAIPlayer::replaceUnmannedBuilding()
     RTTR_FOREACH_PT(MapPoint, gwb.getSize())
     {
         if(!aii.isOwnTerritory(pt) || !canUseBq(aii.getBuildingQuality(pt), BuildingQuality::Hut)
-           || isKnownUnreachable(pt) || gwb.isMilitaryBuildingNearNode(pt, playerId)
+           || isKnownUnreachable(pt) || !isMilitaryAllowedAt(pt)
            || isCutOff(gwb.getNeighbour(pt, Direction::SouthEast)))
             continue;
         const int gain = neutralLandValue(pt, MILITARY_RADIUS[0]);
@@ -3625,6 +3625,7 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
         });
     };
 
+    const bool waitsForSites = uncommittedMaterial().boards < AIParams::get().boardsForMoreFronts;
     bool placed = false;
     std::size_t debugCands = 0;
     std::vector<std::tuple<int, MapPoint, BuildingType>> unreachable;
@@ -3688,9 +3689,11 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
                 if(denseEnough && !atSpearhead && !(inColony ? advanceOverseas : !freeCoal.empty()))
                     continue;
                 const bool onlyRuleSpacing = inColony || claimsScarceSpot || atSpearhead;
-                if((minD < wantedSpacing && !claimsScarceSpot && !atSpearhead)
-                   || ((onlyRuleSpacing || AIParams::get().milRuleCheck != 0)
-                       && gwb.isMilitaryBuildingNearNode(pt, playerId)))
+                if(minD < wantedSpacing && !claimsScarceSpot && !atSpearhead)
+                    continue;
+                // Neben einer Baustelle ist der Platz nur vorerst gesperrt, neben einem fertigen Gebäude für immer
+                if((!waitsForSites || inColony || claimsScarceSpot || minD <= kMinMilitarySpacing)
+                   && !isMilitaryAllowedAt(pt))
                     continue;
                 // LANDGEWINN-Gate: kein Expansions-Militärgebäude, wenn sein Radius
                 // kaum NUTZBARES neues Land abdeckt (z.B. am Wasser-/Gebirgsrand,
@@ -3732,6 +3735,9 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
         int tries = 0;
         for(const auto& c : cands)
         {
+            // Erst die Baustelle neben dem besten Platz fertig bauen, statt das knappe Material zu verteilen
+            if(waitsForSites && !isMilitaryAllowedAt(c.second))
+                return false;
             // Der Platz an der Lücke zählt, auch wenn die Straße dorthin lang wird
             // aufgeschobene Anbindung (korrekt, ohne Konflikte)
             if(placeAt(bt, c.second, false, isNearGap(c.second) ? kLongConnectRadius : kConnectRadius))
@@ -4670,6 +4676,15 @@ bool AdvancedAIPlayer::isKnownUnreachable(MapPoint pt) const
     constexpr unsigned kRetryAfter = 6000; // bis dahin kann das Wegenetz näher gerückt sein
     const auto it = unreachableSites_.find(gwb.getIdx(pt));
     return it != unreachableSites_.end() && currentGF_ - it->second < kRetryAfter;
+}
+
+bool AdvancedAIPlayer::isMilitaryAllowedAt(MapPoint pt) const
+{
+    return !gwb.isMilitaryBuildingNearNode(pt, playerId)
+           && std::none_of(pendingSites_.begin(), pendingSites_.end(), [&](const PendingSite& site) {
+                  return BuildingProperties::isMilitary(site.type)
+                         && gwb.calcDistance(pt, site.pos) <= kMinMilitarySpacing;
+              });
 }
 
 bool AdvancedAIPlayer::isNearPendingSite(MapPoint pt) const

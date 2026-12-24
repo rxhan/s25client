@@ -82,7 +82,7 @@ std::vector<MapPoint> AdvancedAIPlayer::possibleMilitarySites() const
         if(std::all_of(nearby.begin(), nearby.end(), [&](MapPoint n) { return aii.isOwnTerritory(n); })
            || std::any_of(military.begin(), military.end(),
                           [&](MapPoint other) { return gwb.calcDistance(pt, other) < spacing; })
-           || gwb.isMilitaryBuildingNearNode(pt, playerId))
+           || !isMilitaryAllowedAt(pt))
             continue;
         const std::vector<MapPoint> area = collectPoints(pt, kClaimRadius);
         const auto landGain = std::count_if(area.begin(), area.end(), [&](MapPoint n) {

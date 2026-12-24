@@ -28,6 +28,8 @@
 #include "figures/nofPassiveSoldier.h"
 #include "helpers/EnumRange.h"
 #include "helpers/containerUtils.h"
+#include "helpers/serializeEnums.h"
+#include "helpers/serializePoint.h"
 #include "network/GameMessage_Chat.h"
 #include "notifications/BuildingNote.h"
 #include "notifications/NodeNote.h"
@@ -50,6 +52,7 @@
 #include "gameData/ToolConsts.h"
 #include "gameData/WorldDescription.h"
 #include "rttr/test/random.hpp"
+#include "s25util/Serializer.h"
 #include <boost/test/unit_test.hpp>
 #include <cstdlib>
 #include <memory>
@@ -1125,6 +1128,45 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIMovesSoldiersToTheBorder, LargeWorldWithGCExec
     BOOST_TEST_REQUIRE(!remaining.empty());
     for(const noBaseBuilding* bld : remaining)
         BOOST_TEST(world.getPlayer(curPlayer).findWarehouse(*bld, FW::NoCondition(), false, false) != nullptr);
+}
+
+// The game ignores orders for military buildings next to others, even if those are only planned yet
+BOOST_FIXTURE_TEST_CASE(AdvancedAIOrdersOnlyAllowedMilitaryBuildings, LargeWorldWithGCExecution)
+{
+    GoodsAndPeopleCounts goods;
+    goods.goods[GoodType::Boards] = 200;
+    goods.goods[GoodType::Stones] = 200;
+    goods.people[Job::Helper] = 50;
+    goods.people[Job::Builder] = 10;
+    goods.people[Job::Private] = 50;
+    world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
+
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    unsigned numOrders = 0, numRefused = 0;
+    for(unsigned gf = 0; gf < 10000; gf++)
+    {
+        em.executeNextGF();
+        ai.runGF(em.getCurrentGF(), true);
+        for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+        {
+            if(dynamic_cast<const gc::SetBuildingSite*>(gc.get()))
+            {
+                Serializer ser;
+                gc->serialize(ser);
+                helpers::popEnum<gc::GCType>(ser);
+                const auto pt = helpers::popPoint<MapPoint>(ser);
+                if(BuildingProperties::isMilitary(helpers::popEnum<BuildingType>(ser)))
+                {
+                    ++numOrders;
+                    if(world.isMilitaryBuildingNearNode(pt, curPlayer))
+                        ++numRefused;
+                }
+            }
+            gc->execute(world, curPlayer);
+        }
+    }
+    BOOST_TEST(numOrders > 5u);
+    BOOST_TEST(numRefused == 0u);
 }
 
 // A second warehouse is no replacement for the connection to the goods in the first one

@@ -182,9 +182,8 @@ struct AIParams
     int graniteMines = 1;             // Granitbergwerke, wenn die Steinbrüche nicht mehr reichen
     int attackStrengthPct = 130;      // so stark müssen die Angreifer im Vergleich zu den Verteidigern sein
 
-    // Militärgebäude nur dort beauftragen, wo die Spielregeln sie zulassen (Abstand auch zu Baustellen).
-    // 1 = überall, 0 = nur in Kolonien
-    int milRuleCheck = 0;
+    // Mit weniger unverplanten Brettern auf die Baustelle neben dem besten Platz warten, statt woanders zu bauen
+    int boardsForMoreFronts = 100;
 
     // Zusammenspiel mit Verbündeten, je 1 = an (Default), 0 = aus (für A/B-Messung)
     // "teamTrade0", "teamAttack0", ... gelten für einen einzelnen Spieler.
@@ -333,6 +332,7 @@ private:
         getI("stonesAheadPerQuarry", p.stonesAheadPerQuarry);
         getI("maxOpenSites", p.maxOpenSites);
         getI("surplusBoards", p.surplusBoards);
+        getI("boardsForMoreFronts", p.boardsForMoreFronts);
         getI("surplusSoldiersPerMil", p.surplusSoldiersPerMil);
         getU("milSpacingSurplus", p.milSpacingSurplus);
         getI("buildingsPerExtraSite", p.buildingsPerExtraSite);
@@ -427,7 +427,6 @@ private:
         getI("armoryIronPlan", p.armoryIronPlan);
         getI("quarriesBeforeMines", p.quarriesBeforeMines);
         getI("attackStrengthPct", p.attackStrengthPct);
-        getI("milRuleCheck", p.milRuleCheck);
         getI("teamTrade", p.teamTrade);
         getI("teamAttack", p.teamAttack);
         p.playerTeamTrade.fill(p.teamTrade);

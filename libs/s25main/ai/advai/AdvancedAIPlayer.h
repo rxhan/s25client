@@ -248,6 +248,7 @@ private:
     void runConnect();
     /// Reißt eine Baustelle ab, die sich nicht anbinden lässt
     void giveUpSite(MapPoint pt);
+    static constexpr unsigned kMinMilitarySpacing = 4; // wie GameWorldBase::isMilitaryBuildingNearNode
     static constexpr unsigned kConnectRadius = 11;
     static constexpr unsigned kLongConnectRadius = 25;
     bool isFlagConnected(MapPoint flagPos) const;
@@ -558,6 +559,8 @@ private:
     /// Beauftragte Baustellen, die es in der Welt noch nicht gibt: Befehle wirken erst
     /// am nächsten Netzwerk-Frame, bis dahin würde alles doppelt gebaut und bezahlt.
     int countPendingSites(BuildingType bt) const;
+    /// Lassen die Spielregeln hier ein weiteres Militärgebäude zu? Auch Baustellen und beauftragte Gebäude zählen
+    bool isMilitaryAllowedAt(MapPoint pt) const;
     bool isNearPendingSite(MapPoint pt) const;
     void forgetExecutedSites();
     /// Ließ sich dieser Platz für ein Militärgebäude vor Kurzem nicht anbinden?
