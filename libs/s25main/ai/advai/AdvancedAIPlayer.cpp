@@ -1373,7 +1373,7 @@ int AdvancedAIPlayer::basicCount(BuildingType bt) const
         }
         case BuildingType::Fishery: return 1 + mil / 5 + (mines ? 1 : 0) + ((mines && foodStock == 0) ? 1 : 0);
         case BuildingType::Hunter:
-            return 1 + mil / 5; // Basis-Nahrung
+            return 1 + AIParams::get().extraHunters + mil / std::max(1, AIParams::get().hunterMilDiv); // Basis-Nahrung
 
         // ====== METALL-KETTE: ALLES an den Zulieferer koppeln, NICHT an mil! ======
         // (FrÃ¼her skalierten Schlosserei/Schmiede mit mil -> 10 Schmieden bei 2
@@ -1612,6 +1612,7 @@ bool AdvancedAIPlayer::placeNear(BuildingType bt, const std::vector<MapPoint>& c
         return false;
 
     const ChainInfo& ci = chainOf(bt);
+    const bool canSupplyOverseas = BuildingProperties::IsMilitary(bt) || !hasEnoughSitesOverseas();
 
     // Alle geeigneten BauplÃ¤tze sammeln (nicht nur den besten), nach Score
     // sortieren und der Reihe nach versuchen, bis die StraÃŸenanbindung klappt.
@@ -1649,6 +1650,8 @@ bool AdvancedAIPlayer::placeNear(BuildingType bt, const std::vector<MapPoint>& c
     {
         const MapPoint pt = spot.pt;
         if(!canUseBq(aii.GetBuildingQuality(pt), ci.size) || isCutOff(gwb.GetNeighbour(pt, Direction::SouthEast)))
+            continue;
+        if(!canSupplyOverseas && !onSameLand(pt, startPositions_[playerId]))
             continue;
         if(isNearPendingSite(pt) || isReservedForHarbor(bt, pt) || !placementAllowed(bt, pt)
            || (!BuildingProperties::IsMilitary(bt) && isVacatedForMilitary(pt))
@@ -2902,7 +2905,7 @@ std::set<const noRoadNode*> AdvancedAIPlayer::connectedNodes(const std::vector<c
     std::set<const noRoadNode*> connected;
     std::vector<const noRoadNode*> open;
     const auto visit = [&](const noRoadNode* node) {
-        if(connected.insert(node).second)
+        if(node && connected.insert(node).second)
             open.push_back(node);
     };
     for(const noRoadNode* start : starts)
@@ -3012,7 +3015,8 @@ void AdvancedAIPlayer::adjustMidGarrisons()
 void AdvancedAIPlayer::buildLookoutTower()
 {
     constexpr int kMaxSites = 3;
-    if(AIParams::get().lookoutTowers == 0 || hasEnemyOnlyBySea() || !openingPlaced_ || !preparesAttacks()
+    if(AIParams::get().lookoutTowers == 0 || (hasEnemyOnlyBySea() && !hasBridgeheadHarbor()) || !openingPlaced_
+       || !preparesAttacks()
        || !aii.CanBuildBuildingtype(BuildingType::LookoutTower)
        || countSites(BuildingType::LookoutTower) + countPendingSites(BuildingType::LookoutTower) >= kMaxSites
        || !canAfford(BuildingType::LookoutTower))
@@ -4058,6 +4062,12 @@ void AdvancedAIPlayer::limitToolDemand(helpers::EnumArray<int, Tool>& demand) co
     std::array<Tool, helpers::NumEnumValues_v<Tool>> urgency = {
       Tool::Saw,        Tool::Axe,    Tool::PickAxe,    Tool::Crucible, Tool::Tongs,  Tool::Scythe,
       Tool::Rollingpin, Tool::Hammer, Tool::RodAndLine, Tool::Bow,      Tool::Shovel, Tool::Cleaver};
+    if(AIParams::get().bowsFirst != 0)
+    {
+        const auto itBow = std::find(urgency.begin(), urgency.end(), Tool::Bow);
+        const auto itPickAxe = std::find(urgency.begin(), urgency.end(), Tool::PickAxe);
+        std::rotate(itPickAxe + 1, itBow, itBow + 1);
+    }
     // Liegen Bretter auf Lager, hat die Holzkette Zeit
     if(uncommittedMaterial().boards >= AIParams::get().surplusBoards)
         std::rotate(urgency.begin(), urgency.begin() + 2, urgency.end());
