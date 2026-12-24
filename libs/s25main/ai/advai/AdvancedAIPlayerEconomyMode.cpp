@@ -63,6 +63,7 @@ void AdvancedAIPlayer::updateEconomyGoals()
     const AIParams& P = AIParams::get();
     const EconomyModeHandler* economyMode = gwb.getEconHandler();
     economyGoals_ = {};
+    expandsForGoals_ = false;
     if(ggs.objective != GameObjective::EconomyMode || !economyMode || economyMode->isOver()
        || P.playerEconomyGoals[playerId] == 0)
         return;
@@ -70,9 +71,15 @@ void AdvancedAIPlayer::updateEconomyGoals()
     if(!economyMode->isInfinite())
         minutesLeft = (economyMode->GetEndFrame() - std::min(currentGF_, economyMode->GetEndFrame())) / 1200;
     economyGoals_ = planEconomyGoals(economyMode->GetGoodTypesToCollect(), minutesLeft,
-                                     static_cast<unsigned>(std::max(0, P.economyGoalsStopMinutes)));
+                                     static_cast<unsigned>(std::max(0, P.economyGoalsStopMinutes)),
+                                     static_cast<unsigned>(std::max(0, P.economyGoalsSoldierStopMinutes)));
     // Der Grundausbau geht vor, er trägt auch die gesuchten Waren
-    if(!openingPlaced_ || numEconomy() < P.economyGoalsFrom)
+    const auto lastMinutes = static_cast<unsigned>(std::max(0, P.economyGoalsLastMinutes));
+    const boost::optional<unsigned> strength = strengthPercent();
+    expandsForGoals_ = openingPlaced_ && numEconomy() >= P.economyGoalsFrom
+                       && (lastMinutes == 0 || !minutesLeft || *minutesLeft <= lastMinutes)
+                       && (!strength || static_cast<int>(*strength) >= P.economyGoalsMinStrength);
+    if(!expandsForGoals_)
         economyGoals_.extra = {};
 }
 
@@ -106,7 +113,7 @@ void AdvancedAIPlayer::pauseForEconomyGoals()
 
 bool AdvancedAIPlayer::collectsTools() const
 {
-    if(numEconomy() < AIParams::get().economyGoalsFrom)
+    if(!expandsForGoals_)
         return false;
     for(const Tool tool : helpers::enumRange<Tool>())
         if(economyGoals_.collected[TOOL_TO_GOOD[tool]])
@@ -117,7 +124,7 @@ bool AdvancedAIPlayer::collectsTools() const
 void AdvancedAIPlayer::addCollectedTools(helpers::EnumArray<int, Tool>& demand) const
 {
     const int count = AIParams::get().economyGoalsTools;
-    if(numEconomy() < AIParams::get().economyGoalsFrom)
+    if(!expandsForGoals_ && !economyGoals_.onlyCollectedTools)
         return;
     for(const Tool tool : helpers::enumRange<Tool>())
     {

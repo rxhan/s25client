@@ -101,6 +101,9 @@ struct AIParams
     std::array<int, MAX_PLAYERS> playerEconomyGoals = make_filled(1);
     int economyGoalsFrom = 45;       // zusätzliche Betriebe dafür erst ab so vielen Wirtschaftsgebäuden
     int economyGoalsStopMinutes = 7; // so lange vor der Wertung enden Verbrauch und Ausbau ohne Nutzen dafür
+    int economyGoalsSoldierStopMinutes = 3; // ... und so lange davor Waffen, Bier und Beförderungen
+    int economyGoalsLastMinutes = 45;       // ... und nur in den letzten Minuten vor der Wertung, 0 = von Anfang an
+    int economyGoalsMinStrength = 0;        // ... und nur mit so viel Prozent der Stärke des stärksten Gegners
     int economyGoalsTools = 3;       // so viele gesuchte Werkzeuge werden zusätzlich bestellt
     int goldSpread = 1;        // ohne Kaserne: Münzen an alle Militärgebäude statt nur an ein Beförderungs-Gebäude
     int promotionHub = 1;      // Kaserne: Münzen dort bündeln, wo jede bis zu vier Soldaten befördert
@@ -156,6 +159,9 @@ struct AIParams
     int swordsPerBrewery = 6;      // eine Brauerei mehr je so viele Schwerter, für die kein Bier da ist, 0 = aus
     int mintBeforeWeapons = 1;    // Tiegel für eine unbesetzte Münzprägerei vor den Waffen
     int toolTransport = 1;        // Werkzeuge vor den Massenwaren tragen, sonst bleiben sie auf vollen Straßen liegen
+    int extraHunters = 2;         // so viele Jäger mehr als einer je hunterMilDiv Militärgebäude
+    int hunterMilDiv = 3;         // ein Jäger je so viele Militärgebäude
+    int bowsFirst = 1;            // Bögen gleich nach den Spitzhacken, Jäger brauchen keine weiteren Betriebe
     int foodPlan = 1;             // Nahrung an die Bergwerke verteilen, deren Erz gerade fehlt
     int minMineProductivity = 60; // darunter fehlt Nahrung: erst Werkzeug für Nahrung, dann Spitzhacken, 0 = aus
     int toolIronShare = 10;       // Anteil der Schlossereien am Eisen (Schmieden: 8), 0 = Voreinstellung des Spiels
@@ -333,6 +339,9 @@ private:
             getI(("economyGoals" + std::to_string(i)).c_str(), p.playerEconomyGoals[i]);
         getI("economyGoalsFrom", p.economyGoalsFrom);
         getI("economyGoalsStopMinutes", p.economyGoalsStopMinutes);
+        getI("economyGoalsSoldierStopMinutes", p.economyGoalsSoldierStopMinutes);
+        getI("economyGoalsLastMinutes", p.economyGoalsLastMinutes);
+        getI("economyGoalsMinStrength", p.economyGoalsMinStrength);
         getI("economyGoalsTools", p.economyGoalsTools);
         getI("goldSpread", p.goldSpread);
         getI("wellPlan", p.wellPlan);
@@ -390,6 +399,9 @@ private:
         getI("armoryPctPerBrewery", p.armoryPctPerBrewery);
         getI("swordsPerBrewery", p.swordsPerBrewery);
         getI("mintBeforeWeapons", p.mintBeforeWeapons);
+        getI("extraHunters", p.extraHunters);
+        getI("hunterMilDiv", p.hunterMilDiv);
+        getI("bowsFirst", p.bowsFirst);
         getI("foodPlan", p.foodPlan);
         getI("toolTransport", p.toolTransport);
         getI("minMineProductivity", p.minMineProductivity);

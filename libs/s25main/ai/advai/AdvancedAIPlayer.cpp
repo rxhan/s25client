@@ -1373,7 +1373,7 @@ int AdvancedAIPlayer::basicCount(BuildingType bt) const
         }
         case BuildingType::Fishery: return 1 + mil / 5 + (mines ? 1 : 0) + ((mines && foodStock == 0) ? 1 : 0);
         case BuildingType::Hunter:
-            return 1 + mil / 5; // Basis-Nahrung
+            return 1 + AIParams::get().extraHunters + mil / std::max(1, AIParams::get().hunterMilDiv); // Basis-Nahrung
 
         // ====== METALL-KETTE: ALLES an den Zulieferer koppeln, NICHT an mil! ======
         // (FrÃ¼her skalierten Schlosserei/Schmiede mit mil -> 10 Schmieden bei 2
@@ -4029,6 +4029,12 @@ void AdvancedAIPlayer::limitToolDemand(helpers::EnumArray<int, Tool>& demand) co
     std::array<Tool, helpers::NumEnumValues_v<Tool>> urgency = {
       Tool::Saw,        Tool::Axe,    Tool::PickAxe,    Tool::Crucible, Tool::Tongs,  Tool::Scythe,
       Tool::Rollingpin, Tool::Hammer, Tool::RodAndLine, Tool::Bow,      Tool::Shovel, Tool::Cleaver};
+    if(AIParams::get().bowsFirst != 0)
+    {
+        const auto itBow = std::find(urgency.begin(), urgency.end(), Tool::Bow);
+        const auto itPickAxe = std::find(urgency.begin(), urgency.end(), Tool::PickAxe);
+        std::rotate(itPickAxe + 1, itBow, itBow + 1);
+    }
     // Liegen Bretter auf Lager, hat die Holzkette Zeit
     if(uncommittedMaterial().boards >= AIParams::get().surplusBoards)
         std::rotate(urgency.begin(), urgency.begin() + 2, urgency.end());
