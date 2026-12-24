@@ -98,6 +98,7 @@ struct AIParams
     int idleSoldiers = 10;     // ab so vielen untätigen Soldaten in den Lagern rückt die Armee vor, 0 = aus
     int advanceStrengthPct = 130;  // und nur, wenn sie im Vergleich zum stärksten Gegner so stark ist
     int concentrateSoldiers = 1;   // bei Übermacht entbehrliche Gebäude an der Front aufgeben
+    int freeHinterland = 40; // ... und bei Übermacht im Hinterland, wenn höchstens so viel Land verloren geht, 0 = aus
     int dominantStrengthPct = 300; // ab dieser Übermacht genügt für Angriffe dominantAttackPct, 0 = aus
     int dominantAttackPct = 90;
     int fillMidGarrisons = 1;     // dann auch Gebäude in Angriffsreichweite des Gegners voll besetzen
@@ -105,6 +106,11 @@ struct AIParams
     int advanceToEnemy = 1;       // dann neue Militärgebäude in Richtung des Gegners bauen
     int lookoutTowers = 1;        // Spähturm, wenn nahe Ziele nicht zu sehen sind
     int joinRoadNetworks = 1;     // getrennte Wegenetze der Lager wieder verbinden
+    int joinCutOffLand = 2; // Land ohne Verbindung zum Wegenetz anschließen, 2 = auch hinter dichtem Wald, 0 = aus
+    int earlyGoldMine = 1;        // einen Bergmann für das erste Goldbergwerk freihalten
+    int claimFirstGold = 1;       // mit Kohle und Eisen, aber ohne Gold im eigenen Land, zuerst dorthin ausbreiten
+    int weaponsBeforeGranite = 1; // Granitbergwerk erst, wenn Kohle und Eisen je einen Bergmann haben
+    int clearingWoodcutters = 4;  // so viele Holzfäller gleichzeitig roden Wald auf dem Weg nach vorn, 0 = aus
     int hubMinPrivates = 10;      // so viele Gefreite braucht es, damit sich eine Kaserne lohnt
     int privatesPerGoldMine = 40; // je so viele unbeförderte Soldaten ein Goldbergwerk mehr, 0 = aus
     int goldLandWeight = 3;       // Zuschlag je Goldfeld beim Expandieren, solange ein Goldbergwerk fehlt
@@ -113,6 +119,7 @@ struct AIParams
     int wellPlan = 1;             // ein Brunnen je Bäckerei, Brauerei und Eselzucht statt einer für zwei
     int mineBalance = 1;          // Bergleute zwischen Kohle und Eisen umverteilen, wenn eines davon liegen bleibt
     int relocateSoldiers = 1;     // ohne Waffen Soldaten aus dem Hinterland an die Grenze umziehen lassen
+    int replaceUnmanned = 1;      // dann auch unbesetzte Militärgebäude durch welche an besseren Stellen ersetzen
     int oreLandWeight = 8;        // Zuschlag je Feld mit Kohle oder Eisen, solange dafür Bergwerke fehlen
     int toolPlan = 1;             // Werkzeug nach Dringlichkeit, Schlosserei ohne Bedarf aus, Schmieden laufen weiter
     int ordersPerMetalworks = 3;  // so viele offene Werkzeugbestellungen je Schlosserei (nur mit Addon)
@@ -122,6 +129,7 @@ struct AIParams
     int economyFirstUntilGF = 72000; // spätestens dann enden beide Regeln, auf kleinen Karten ist der Platz begrenzt
     int economyFirstStrength = 70; // ... und sobald die eigene Stärke unter so viel Prozent des stärksten Gegners liegt
     int mintBeforeWeapons = 1;    // Tiegel für eine unbesetzte Münzprägerei vor den Waffen
+    int toolTransport = 1;        // Werkzeuge vor den Massenwaren tragen, sonst bleiben sie auf vollen Straßen liegen
     int foodPlan = 1;             // Nahrung an die Bergwerke verteilen, deren Erz gerade fehlt
     int minMineProductivity = 60; // darunter fehlt Nahrung: erst Werkzeug für Nahrung, dann Spitzhacken, 0 = aus
     int toolIronShare = 10;       // Anteil der Schlossereien am Eisen (Schmieden: 8), 0 = Voreinstellung des Spiels
@@ -270,6 +278,7 @@ private:
         getI("wellPlan", p.wellPlan);
         getI("mineBalance", p.mineBalance);
         getI("relocateSoldiers", p.relocateSoldiers);
+        getI("replaceUnmanned", p.replaceUnmanned);
         getI("oreLandWeight", p.oreLandWeight);
         getI("promotionHub", p.promotionHub);
         getI("hubSupply", p.hubSupply);
@@ -280,6 +289,7 @@ private:
         getI("idleSoldiers", p.idleSoldiers);
         getI("advanceStrengthPct", p.advanceStrengthPct);
         getI("concentrateSoldiers", p.concentrateSoldiers);
+        getI("freeHinterland", p.freeHinterland);
         getI("dominantStrengthPct", p.dominantStrengthPct);
         getI("dominantAttackPct", p.dominantAttackPct);
         getI("fillMidGarrisons", p.fillMidGarrisons);
@@ -287,6 +297,11 @@ private:
         getI("advanceToEnemy", p.advanceToEnemy);
         getI("lookoutTowers", p.lookoutTowers);
         getI("joinRoadNetworks", p.joinRoadNetworks);
+        getI("joinCutOffLand", p.joinCutOffLand);
+        getI("clearingWoodcutters", p.clearingWoodcutters);
+        getI("earlyGoldMine", p.earlyGoldMine);
+        getI("claimFirstGold", p.claimFirstGold);
+        getI("weaponsBeforeGranite", p.weaponsBeforeGranite);
         getI("hubMinPrivates", p.hubMinPrivates);
         getI("privatesPerGoldMine", p.privatesPerGoldMine);
         getI("goldLandWeight", p.goldLandWeight);
@@ -302,6 +317,7 @@ private:
         getI("economyFirstStrength", p.economyFirstStrength);
         getI("mintBeforeWeapons", p.mintBeforeWeapons);
         getI("foodPlan", p.foodPlan);
+        getI("toolTransport", p.toolTransport);
         getI("minMineProductivity", p.minMineProductivity);
         getI("toolIronShare", p.toolIronShare);
         getI("maxMetalworks", p.maxMetalworks);

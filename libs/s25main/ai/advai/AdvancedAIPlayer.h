@@ -81,6 +81,13 @@ private:
     std::vector<unsigned> walkDistancesFrom(std::vector<MapPoint> queue) const;
     /// Schritte zum nächsten bekannten Land eines Gegners, sonst zu seinem Startplatz
     std::vector<unsigned> walkDistancesToEnemy() const;
+    /// Kann von dieser Fahne aus keine Straße zu einem Lager führen, weil fremdes Land dazwischen liegt?
+    bool isCutOff(MapPoint flagPos) const;
+    void updateRoadLand() const;
+    /// Schritte zum nächsten eroberten Gebäude ohne Landverbindung, leer wenn es keines gibt
+    std::vector<unsigned> walkDistancesToCutOff() const;
+    /// Wald auf dem Weg nach vorn lässt weder Straßen noch Militärgebäude zu
+    void clearForestAhead(bool foundMilitarySite);
 
     // ---- Reaktive Schicht (AIEvents -> sofortige Reaktion) ----
     void drainEvents();
@@ -95,6 +102,10 @@ private:
     bool runOpening();
     /// Reißt ein Bergwerk ab, wenn sein Erz ungenutzt herumliegt und für das andere Erz Bergleute fehlen.
     void balanceMines();
+    /// Ohne das erste Kohle- und Eisenbergwerk gibt es keine Waffen
+    bool isFirstMineMissing(BuildingType bt) const;
+    /// Gold liegt im eigenen Land, aber alle Bergleute graben nach Kohle und Eisen
+    bool missesFirstGoldMine() const;
     /// Reicht das Material für ein weiteres Gebäude? Zieht ab, was offene Baustellen
     /// noch brauchen und was für den Eröffnungsplan zurückgelegt ist. Verhindert, dass
     /// sich wenige Bretter auf viele Baustellen verteilen und keine fertig wird.
@@ -132,6 +143,7 @@ private:
     /// Verteilt die Nahrung so auf die Bergwerke, dass Kohle, Eisenerz und Gold zueinander passen,
     /// und gibt den Schlossereien mehr Eisen.
     void adjustDistribution();
+    void adjustTransport();
     /// Liegt Gold bereit, das ohne Münzpräger niemand verarbeitet?
     bool mintNeedsCrucible() const;
     /// Behält vom Bedarf nur so viele der dringendsten Werkzeuge, wie die Schlosserei bald schafft.
@@ -143,7 +155,7 @@ private:
     // ---- Platzierung & Wege ----
     // immediate=true: Straße sofort bauen (geringe Latenz, für Militär an der
     // Front wichtig). Sonst aufgeschoben über runConnect (Wirtschaft).
-    bool placeAt(BuildingType bt, MapPoint pt, bool immediate = false);
+    bool placeAt(BuildingType bt, MapPoint pt, bool immediate = false, unsigned roadRadius = kConnectRadius);
     bool connectToNetwork(MapPoint bldPos);
     MapPoint nearestWarehouseFlag(MapPoint from) const;
     /// JH-artige Wegenetz-Anbindung: plant die beste Straße von bldFlag ins Netz
@@ -176,7 +188,7 @@ private:
     // Fahne real in der Welt existiert und gegen den AKTUELLEN Zustand verbunden
     // werden kann. Das verhindert Geisterfahnen, nicht angebundene Häuser und
     // sich überschneidende/unsinnige Straßen aus Stapel-Platzierung.
-    void enqueueConnect(MapPoint flagPos, bool allowDestroy = true);
+    void enqueueConnect(MapPoint flagPos, bool allowDestroy = true, unsigned radius = kConnectRadius);
     /// Bindet eigene Gebäude, die (durch Eroberung oder Gebietsverlust) vom
     /// Wegenetz getrennt sind, wieder an (ohne sie bei Misserfolg abzureißen).
     void reconnectOrphanedBuildings();
@@ -186,6 +198,7 @@ private:
     /// Reißt eine Baustelle ab, die sich nicht anbinden lässt
     void giveUpSite(MapPoint pt);
     static constexpr unsigned kConnectRadius = 11;
+    static constexpr unsigned kLongConnectRadius = 25;
     bool isFlagConnected(MapPoint flagPos) const;
 
     /// Periodische Wegenetz-Optimierung: erkennt Staus (volle Fahnen) und baut
@@ -205,6 +218,9 @@ private:
     /// Grenze: das entbehrlichste im Hinterland abreißen. So wächst das Land auch ohne Waffen
     /// weiter, bis zu den fehlenden Erzen.
     void relocateSoldiers();
+    /// Ersetzt ein unbesetztes Militärgebäude, wenn anderswo eines viel mehr Land oder Erz bringt
+    bool replaceUnmannedBuilding();
+    static constexpr int kUnmannedReserve = 2;
     /// Many buildings with few soldiers each are weak and leave nobody for promotions
     bool spreadsSoldiersTooThin() const;
     /// Own military strength compared to the strongest enemy
@@ -379,6 +395,7 @@ private:
         bool roadIssued = false;  // Straße bereits beauftragt (auf Ausführung warten)
         bool allowDestroy = true; // bei Dauer-Misserfolg Gebäude abreißen? (Geisterbau
                                   // ja; WIEDER-Anbindung bestehender/eroberter Bauten nein)
+        unsigned radius = kConnectRadius;
     };
     std::vector<PendingConnect> pendingConnect_;
 
@@ -402,12 +419,15 @@ private:
     unsigned lastContactGF_ = 0; // zuletzt ein Angriffsziel in Reichweite eigener Soldaten, auch per Schiff
     TacticSelector tacticSelector_;
     TacticProfile profile_;
+    bool transportSet_ = false;
     boost::optional<Distributions> distribution_; // zuletzt eingestellte Verteilung
     std::vector<unsigned> walkDistances_; ///< je Feld, UINT_MAX = zu Fuß nicht erreichbar
     std::vector<unsigned> landRegions_;   ///< je Feld Nummer des Landes, 0 = nicht begehbar
     std::vector<HarborId> usefulHarbors_; ///< Hafenplätze, von denen Schiffe einen anderen erreichen
     unsigned numLandTargets_ = 0;         ///< Angreifbare Gebäude in Reichweite beim letzten Angriffsversuch zu Fuß
     unsigned lastLandTargetGF_ = 0;
+    mutable std::vector<char> roadLand_; ///< je Feld, 1 = eine Straße kann von hier zu einem Lager führen
+    mutable unsigned roadLandGF_ = 0;    ///< Stand von roadLand_
     unsigned nextSeaAttackGF_ = 0;
     struct SeaTarget
     {
