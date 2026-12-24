@@ -341,7 +341,7 @@ void AdvancedAIPlayer::clearHarborSpots()
         // Bis dorthin reicht auch die Umgebung der Hafenflagge
         for(const MapPoint pt : collectPoints(spot, 2))
         {
-            const noFlag* flag = gwb.getSpecObj<noFlag>(pt);
+            const auto* flag = gwb.getSpecObj<noFlag>(pt);
             const MapPoint buildingPt = gwb.getNeighbour(pt, Direction::NorthWest);
             if(flag && flag->getPlayer() == playerId && (isNeededForHarbor(pt) || isNextToHarborFlag(pt))
                && !gwb.getSpecObj<noBuilding>(buildingPt) && !gwb.getSpecObj<noBuildingSite>(buildingPt))
@@ -841,6 +841,7 @@ bool AdvancedAIPlayer::trySeaAttack()
            }))
             continue;
         std::vector<unsigned> strengths;
+        strengths.reserve(attackers.size());
         for(const auto& attacker : attackers)
             strengths.push_back(soldierStrength(attacker.soldier->getRank()));
         const unsigned strength = std::accumulate(strengths.begin(), strengths.end(), 0u);
