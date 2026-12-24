@@ -879,7 +879,7 @@ void AdvancedAIPlayer::balanceMines()
     }
     // So wenig ist da, während das andere ungenutzt herumliegt
     constexpr int kMissing = 8;
-    const int coal = stock(GoodType::Coal);
+    const int coal = usableCoal();
     const int ore = stock(GoodType::IronOre);
     BuildingType surplus, missing;
     if(coal >= kUnusedOreStock && ore < kMissing)
@@ -1399,7 +1399,7 @@ int AdvancedAIPlayer::basicCount(BuildingType bt) const
                     const int coalUsers = total(BuildingType::Ironsmelter) + total(BuildingType::Armory);
                     coalReserve = std::max(coalReserve, AIParams::get().coalPerUser * coalUsers);
                 }
-                const bool enoughCoal = stock(GoodType::Coal) >= coalReserve;
+                const bool enoughCoal = usableCoal() >= coalReserve;
                 const int ironWanted = 1 + mil / 6 + profile_.extraOreMines;
                 if(bt == BuildingType::CoalMine)
                 {
@@ -4050,6 +4050,17 @@ void AdvancedAIPlayer::limitToolDemand(helpers::EnumArray<int, Tool>& demand) co
         }
     }
     demand = limited;
+}
+
+int AdvancedAIPlayer::usableCoal() const
+{
+    if(AIParams::get().onlyStoredCoal == 0)
+        return stock(GoodType::Coal);
+    // Auf überfüllten oder abgerissenen Straßen kann Kohle lange festhängen
+    int coal = 0;
+    for(const nobBaseWarehouse* wh : aii.GetStorehouses())
+        coal += static_cast<int>(wh->GetNumRealWares(GoodType::Coal));
+    return coal;
 }
 
 bool AdvancedAIPlayer::isIronOreScarce() const
