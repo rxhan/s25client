@@ -621,16 +621,31 @@ void AdvancedAIPlayer::connectHarborGarrisons()
     }
 }
 
+bool AdvancedAIPlayer::isDecidedAtSea() const
+{
+    if(hasEnemyOnlyBySea())
+        return true;
+    // Bei vielen Inseln behält ein geschlagener Gegner dort Häfen, die nur per Schiff zu finden sind
+    const auto numAcrossSea = std::count_if(usefulHarbors_.begin(), usefulHarbors_.end(), [&](const HarborId harborId) {
+        return !onSameLand(gwb.GetHarborPoint(harborId), startPositions_[playerId]);
+    });
+    return 2 * static_cast<std::size_t>(numAcrossSea) > usefulHarbors_.size() && isSuperior();
+}
+
 void AdvancedAIPlayer::scoutEnemyCoast()
 {
-    // Ist der Gegner auch an Land zu erreichen, wird nur nebenbei gespäht
-    const bool onlyBySea = hasEnemyOnlyBySea();
+    // Entscheidet sich die Partie an Land, wird nur nebenbei gespäht
+    const bool isThorough = isDecidedAtSea();
+    // Ein Schiff kommt nur an wenigen Häfen vorbei, dann geht ihm die Reichweite aus
+    constexpr unsigned kShipsPerScout = 4;
+    const auto maxExploring = isThorough ? std::max(1u, aii.GetNumShips() / kShipsPerScout) : 1u;
+    const auto numExploring = std::count_if(aii.GetShips().begin(), aii.GetShips().end(),
+                                            [](const noShip* ship) { return ship->IsOnExplorationExpedition(); });
     if(currentGF_ < nextSeaAttackGF_ || aii.GetNumShips() == 0
-       || (!onlyBySea
+       || (!isThorough
            && std::none_of(aii.GetShips().begin(), aii.GetShips().end(),
                            [](const noShip* ship) { return ship->IsIdling(); }))
-       || std::any_of(aii.GetShips().begin(), aii.GetShips().end(),
-                      [](const noShip* ship) { return ship->IsOnExplorationExpedition(); }))
+       || static_cast<unsigned>(numExploring) >= maxExploring)
         return;
     for(const nobHarborBuilding* harbor : aii.GetHarbors())
     {
@@ -638,21 +653,20 @@ void AdvancedAIPlayer::scoutEnemyCoast()
             continue;
         // Kommt ein Erkunder nicht an, wartet der Hafen sonst für immer
         constexpr unsigned kMaxWaitGF = 6000;
-        if(onlyBySea && currentGF_ >= explorationStartGF_ + kMaxWaitGF)
+        if(isThorough && currentGF_ >= explorationStartGF_ + kMaxWaitGF)
             aii.StartStopExplorationExpedition(harbor->GetPos(), false);
         return;
     }
-    // Erst spähen, wenn auch jemand angreifen könnte
+    // Erst spähen, wenn auch jemand angreifen könnte. Die letzten Häfen des Gegners sind oft leer
+    const int minAttackers = isThorough ? 1 : AIParams::get().seaMinAttackers;
     for(const nobHarborBuilding* harbor : aii.GetHarbors())
     {
         for(const Direction dir : helpers::enumRange<Direction>())
         {
             const SeaId seaId = gwb.GetSeaId(harbor->GetHarborPosID(), dir);
-            if(seaId
-               && static_cast<int>(gwb.GetNumSoldiersForSeaAttackAtSea(playerId, seaId))
-                    >= AIParams::get().seaMinAttackers)
+            if(seaId && static_cast<int>(gwb.GetNumSoldiersForSeaAttackAtSea(playerId, seaId)) >= minAttackers)
             {
-                if(!onlyBySea || !sendScoutsAway(*harbor))
+                if(!isThorough || !sendScoutsAway(*harbor))
                 {
                     aii.StartStopExplorationExpedition(harbor->GetPos(), true);
                     explorationStartGF_ = currentGF_;
@@ -693,14 +707,19 @@ bool AdvancedAIPlayer::trySeaAttack()
         return false;
     if(P.seaWaves != 0)
     {
-        // Ohne freies Schiff warten die Soldaten nur im Hafen und fehlen für lohnendere Ziele
-        constexpr unsigned kBoardingGF = 400;
+        // Ohne Schiff warten die Soldaten nur im Hafen und fehlen für lohnendere Ziele
         const auto numIdle = std::count_if(aii.GetShips().begin(), aii.GetShips().end(),
                                            [](const noShip* ship) { return ship->IsIdling(); });
+        // Fahren alle nur Waren, holt das nächste ankommende die Soldaten ab. Das dauert, daher ein Angriff zur Zeit
+        const bool hasTransporter =
+          isDecidedAtSea() && helpers::contains_if(aii.GetShips(), [](const noShip* ship) {
+              return !ship->IsOnExpedition() && !ship->IsOnExplorationExpedition() && !ship->IsOnAttackMission();
+          });
+        const unsigned boardingGF = numIdle > 0 ? 400 : 2000;
         const auto numBoarding = std::count_if(seaTargets_.begin(), seaTargets_.end(), [&](const SeaTarget& target) {
-            return currentGF_ < target.gf + kBoardingGF;
+            return currentGF_ < target.gf + boardingGF;
         });
-        if(numIdle <= numBoarding)
+        if(numBoarding >= (numIdle > 0 ? numIdle : static_cast<decltype(numIdle)>(hasTransporter)))
             return false;
     }
 

@@ -1008,6 +1008,61 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIExploresWithTooFewScoutsInHarbor, ShipReadyFix
     BOOST_TEST(ship.IsOnExplorationExpedition());
 }
 
+// One ship passes only a few harbors before it returns
+BOOST_FIXTURE_TEST_CASE(AdvancedAIExploresWithSeveralShips, ShipReadyFixture<2>)
+{
+    ggs.setSelection(AddonId::SEA_ATTACK, 0);
+    const GamePlayer& player = world.GetPlayer(curPlayer);
+    // Separate the land at the top with our HQ from the rest, so only ships reach the enemy
+    const auto water = world.GetNode(MapPoint(0, 0)).t1;
+    for(const MapCoord y : {player.GetHQPos().y + 10, player.GetHQPos().y + 11, player.GetHQPos().y + 12})
+    {
+        for(MapPoint pt(0, y); pt.x < world.GetWidth(); ++pt.x)
+            world.GetNodeWriteable(pt).t1 = world.GetNodeWriteable(pt).t2 = water;
+    }
+    world.InitAfterLoad();
+    auto* harbor = player.GetBuildingRegister().GetHarbors().front();
+    BOOST_TEST_REQUIRE(ggs.GetNumScoutsExpedition() == 3u);
+    GoodsAndPeopleCounts goods;
+    goods[Job::Scout] = 6;
+    harbor->AddToInventory(goods, true);
+    // Exploring is only useful if there is somebody who can attack
+    for(const int x : {-6, 6})
+    {
+        const MapPoint milPos = world.MakeMapPoint(harbor->GetPos() + Position(x, 0));
+        auto* bld = static_cast<nobMilitary*>(
+          BuildingFactory::CreateBuilding(world, BuildingType::Watchtower, milPos, curPlayer, Nation::Romans));
+        for(unsigned i = 0; i < 6; i++)
+        {
+            auto& soldier =
+              world.AddFigure(milPos, std::make_unique<nofPassiveSoldier>(milPos, curPlayer, bld, bld, 0));
+            world.GetPlayer(curPlayer).IncreaseInventoryJob(soldier.GetJobType(), 1);
+            bld->AddPassiveSoldier(world.RemoveFigure(milPos, soldier));
+        }
+    }
+
+    const MapPoint shipPos = player.GetShipByID(0)->GetPos();
+    while(player.GetNumShips() < 8u)
+    {
+        auto& ship = world.AddFigure(shipPos, std::make_unique<noShip>(shipPos, curPlayer));
+        world.GetPlayer(curPlayer).RegisterShip(ship);
+    }
+
+    const auto numExploring = [&]() {
+        return std::count_if(player.GetShips().begin(), player.GetShips().end(),
+                             [](const noShip* ship) { return ship->IsOnExplorationExpedition(); });
+    };
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    for(unsigned gf = 0; gf < 20000 && numExploring() < 2; gf++)
+    {
+        em.ExecuteNextGF();
+        ai.RunGF(em.GetCurrentGF(), true);
+        for(gc::GameCommandPtr& gc : ai.FetchGameCommands())
+            gc->Execute(world, curPlayer);
+    }
+    BOOST_TEST(numExploring() == 2);
+}
+
 // On an island without enemies new land with coal is worth more than soldiers guarding the old one
 BOOST_FIXTURE_TEST_CASE(AdvancedAIExpandsToCoalOnItsIsland, SeaWorldWithGCExecution<2>)
 {
