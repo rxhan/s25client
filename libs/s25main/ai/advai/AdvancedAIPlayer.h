@@ -407,6 +407,8 @@ private:
     bool blocksHarborSpot(MapPoint start, const std::vector<Direction>& route) const;
     /// Liegt der Punkt dort, wo ein Hafen auf einem noch freien Hafenplatz stehen würde?
     bool isNeededForHarbor(MapPoint pt) const;
+    /// Liegt der Punkt direkt neben der Flagge eines noch freien Hafenplatzes? Eine Flagge dort verhindert den Hafen
+    bool isNextToHarborFlag(MapPoint pt) const;
     /// Weg, der freie Hafenplätze umgeht (auch den, den die zugehörige Baustelle gleich belegt)
     bool findRoadAroundHarborSpots(MapPoint start, MapPoint target, std::vector<Direction>& route,
                                    unsigned& length) const;

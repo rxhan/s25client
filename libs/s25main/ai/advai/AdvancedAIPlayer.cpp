@@ -2539,7 +2539,7 @@ bool AdvancedAIPlayer::planConnection(MapPoint bldFlag, std::vector<Direction>& 
             // Fahne muss selbst ans Lager angebunden sein (sonst nutzlos).
             if(cand != whFlag && !aii.FindPathOnRoads(*cand, *whFlag, &distance))
                 continue;
-        } else if(isOwnRoadPoint(pt) && !gwb.IsFlagAround(pt))
+        } else if(isOwnRoadPoint(pt) && !gwb.IsFlagAround(pt) && !isNextToHarborFlag(pt))
         {
             // (b) Kreuzungsfahne mitten auf einer StraÃŸe -> Steiner-Punkt.
             // Die StraÃŸe ist Teil des Netzes (Restweg unbekannt -> 0, was kurze
@@ -2585,7 +2585,8 @@ void AdvancedAIPlayer::setFlagsAlongRoad(MapPoint startFlag, const std::vector<D
     for(unsigned i = 1; i + 2 < route.size(); ++i)
     {
         cur = gwb.GetNeighbour(cur, route[i]);
-        aii.SetFlag(cur);
+        if(!isNextToHarborFlag(cur))
+            aii.SetFlag(cur);
     }
 }
 
