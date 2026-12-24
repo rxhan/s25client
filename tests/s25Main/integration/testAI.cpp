@@ -568,6 +568,35 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIDoesNotRepeatToolOrders, BiggerWorldWithGCExec
     BOOST_TEST(maxOrders <= 6u);
 }
 
+// Hunters feed the miners without any other building, bread takes much longer
+BOOST_FIXTURE_TEST_CASE(AdvancedAIOrdersBowsBeforeScythes, BiggerWorldWithGCExecution)
+{
+    ggs.setSelection(AddonId::TOOL_ORDERING, 1);
+    GoodsAndPeopleCounts goods;
+    for(const Tool tool :
+        {Tool::Saw, Tool::Axe, Tool::PickAxe, Tool::Crucible, Tool::Tongs, Tool::Hammer, Tool::Shovel})
+        goods.goods[TOOL_TO_GOOD[tool]] = 50;
+    goods.people[Job::Helper] = 100;
+    world.GetSpecObj<nobBaseWarehouse>(hqPos)->AddToInventory(goods, true);
+    BOOST_TEST_REQUIRE(BuildingFactory::CreateBuilding(
+      world, BuildingType::Metalworks, world.MakeMapPoint(hqPos + Position(4, 0)), curPlayer, Nation::Romans));
+    // The baker needs a rolling pin
+    BOOST_TEST_REQUIRE(BuildingFactory::CreateBuilding(
+      world, BuildingType::Bakery, world.MakeMapPoint(hqPos + Position(-4, 0)), curPlayer, Nation::Romans));
+
+    const GamePlayer& player = world.GetPlayer(curPlayer);
+    const auto isOrdered = [&](Tool tool) { return player.GetToolsOrdered(tool) > 0; };
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    for(unsigned gf = 0; gf < 6000 && !isOrdered(Tool::Bow) && !isOrdered(Tool::Scythe); gf++)
+    {
+        em.ExecuteNextGF();
+        ai.RunGF(em.GetCurrentGF(), true);
+        for(gc::GameCommandPtr& gc : ai.FetchGameCommands())
+            gc->Execute(world, curPlayer);
+    }
+    BOOST_TEST(player.GetToolsOrdered(Tool::Bow) >= 1u);
+}
+
 // The iron is kept for weapons if no tool is missing
 BOOST_FIXTURE_TEST_CASE(AdvancedAIStopsMetalworksWithoutToolDemand, BiggerWorldWithGCExecution)
 {
