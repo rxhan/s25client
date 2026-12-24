@@ -177,8 +177,8 @@ std::string normalizeChatText(const std::string& text)
 
 std::string goodName(const GoodType good, const bool german)
 {
-    const auto it = std::find_if(goodWords.begin(), goodWords.end(),
-                                 [good](const GoodWords& words) { return words.good == good; });
+    const auto it =
+      std::find_if(goodWords.begin(), goodWords.end(), [good](const GoodWords& words) { return words.good == good; });
     if(it == goodWords.end())
         return "";
     return german ? it->german : it->english;
@@ -191,8 +191,9 @@ std::string formatTeamMessage(const TeamMessage& msg, const bool german)
     switch(msg.type)
     {
         case TeamMessageType::NeedGood:
-            return german ? "Ich brauche " + goodName(msg.good, german) + " (" + count + "). Kann jemand etwas abgeben?" :
-                            "I need " + goodName(msg.good, german) + " (" + count + "). Can anyone spare some?";
+            return german ?
+                     "Ich brauche " + goodName(msg.good, german) + " (" + count + "). Kann jemand etwas abgeben?" :
+                     "I need " + goodName(msg.good, german) + " (" + count + "). Can anyone spare some?";
         case TeamMessageType::SendGood:
         {
             // Die Lieferung nennt die Ware, die wirklich kommt
@@ -267,8 +268,8 @@ boost::optional<TeamMessage> parseTeamMessage(const std::string& text)
     {
         msg.percent = findPercent(text);
         const bool asks = hasAnyWord(normalized, {"wer", "who"});
-        msg.type = (asks || msg.percent > 0) && msg.pos.isValid() ? TeamMessageType::ProposeAttack :
-                                                                    TeamMessageType::Attack;
+        msg.type =
+          (asks || msg.percent > 0) && msg.pos.isValid() ? TeamMessageType::ProposeAttack : TeamMessageType::Attack;
     } else
         return boost::none;
     return msg;

@@ -106,8 +106,8 @@ boost::optional<unsigned> AdvancedAIPlayer::findEnemyInText(const std::string& t
     {
         const GamePlayer& other = gwb.GetPlayer(i);
         const std::string name = normalizeChatText(other.name);
-        if(i == playerId || !other.isUsed() || other.IsDefeated() || !aii.IsPlayerAttackable(i) || name.size() <= longest
-           || name == " " || normalized.find(name) == std::string::npos)
+        if(i == playerId || !other.isUsed() || other.IsDefeated() || !aii.IsPlayerAttackable(i)
+           || name.size() <= longest || name == " " || normalized.find(name) == std::string::npos)
             continue;
         longest = name.size();
         result = i;
@@ -327,8 +327,8 @@ void AdvancedAIPlayer::sendGoods(const unsigned receiver, GoodType good, unsigne
     unsigned available = 0;
     for(const nobBaseWarehouse* wh : aii.GetStorehouses())
         available += std::min(wh->GetAvailableWaresForTrading(good), (wh->GetNumRealFigures(Job::PackDonkey) + 1) / 2);
-    const int amount = std::min<int>({static_cast<int>(std::min(count, kMaxCaravan)), static_cast<int>(available),
-                                      spareGoods(good)});
+    const int amount =
+      std::min<int>({static_cast<int>(std::min(count, kMaxCaravan)), static_cast<int>(available), spareGoods(good)});
     if(std::getenv("RTTR_AI_DEBUG"))
         std::cerr << "[trade] p=" << static_cast<int>(playerId) << " min=" << currentGF_ / 1200 << " "
                   << goodName(good, false) << " stock=" << stock(good) << " spare=" << spareGoods(good)
@@ -499,7 +499,8 @@ void AdvancedAIPlayer::joinAttack(const unsigned leader, const MapPoint pos, con
     // Sehr kleine Gruppen helfen nicht und fehlen dann in der eigenen Verteidigung
     constexpr unsigned kMinPercent = 25;
     const auto* target = gwb.GetSpecObj<nobBaseMilitary>(pos);
-    if(profile_.attack && target && canAttackOnLand(*target))
+    // Im Wirtschaftsmodus entscheidet attackForEconomy, welche Angriffe sich lohnen
+    if(profile_.attack && ggs.objective != GameObjective::EconomyMode && target && canAttackOnLand(*target))
     {
         const LandAttack own = rateLandAttack(*target);
         const unsigned percent = own.ratio * 100 / static_cast<unsigned>(std::max(1, P.attackStrengthPct));

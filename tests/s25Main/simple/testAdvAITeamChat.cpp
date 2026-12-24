@@ -50,12 +50,12 @@ BOOST_AUTO_TEST_CASE(FormattedMessagesAreUnderstood)
 BOOST_AUTO_TEST_CASE(AllGoodNamesAreUnderstood)
 {
     for(const GoodType good :
-        {GoodType::Bread,   GoodType::Fish,   GoodType::Meat,       GoodType::Boards,     GoodType::Stones,
-         GoodType::Wood,    GoodType::Coal,   GoodType::IronOre,    GoodType::Iron,       GoodType::Gold,
-         GoodType::Coins,   GoodType::Beer,   GoodType::Water,      GoodType::Grain,      GoodType::Flour,
-         GoodType::Ham,     GoodType::Sword,  GoodType::Tongs,      GoodType::Hammer,     GoodType::Axe,
-         GoodType::Saw,     GoodType::PickAxe, GoodType::Shovel,    GoodType::Crucible,   GoodType::RodAndLine,
-         GoodType::Scythe,  GoodType::Cleaver, GoodType::Rollingpin, GoodType::Bow})
+        {GoodType::Bread,  GoodType::Fish,    GoodType::Meat,       GoodType::Boards,   GoodType::Stones,
+         GoodType::Wood,   GoodType::Coal,    GoodType::IronOre,    GoodType::Iron,     GoodType::Gold,
+         GoodType::Coins,  GoodType::Beer,    GoodType::Water,      GoodType::Grain,    GoodType::Flour,
+         GoodType::Ham,    GoodType::Sword,   GoodType::Tongs,      GoodType::Hammer,   GoodType::Axe,
+         GoodType::Saw,    GoodType::PickAxe, GoodType::Shovel,     GoodType::Crucible, GoodType::RodAndLine,
+         GoodType::Scythe, GoodType::Cleaver, GoodType::Rollingpin, GoodType::Bow})
     {
         for(const bool german : {true, false})
         {

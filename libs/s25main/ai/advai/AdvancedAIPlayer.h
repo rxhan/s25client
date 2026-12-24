@@ -12,6 +12,7 @@
 #pragma once
 
 #include "ChatComments.h"
+#include "EconomyAttack.h"
 #include "OpeningPlan.h"
 #include "Tactics.h"
 #include "TeamChat.h"
@@ -110,6 +111,10 @@ private:
     bool shouldKeepDepletedWoodcutter(MapPoint pos) const;
     bool shouldDestroyDepletedWoodcutter(MapPoint pos);
     void forgetDepletedWoodcutter(MapPoint pos);
+    /// Genug Bäume im Jagdgebiet, dass regelmäßig neues Wild entsteht
+    bool hasForestForGame(MapPoint pos) const;
+    /// Jäger ohne Wild: nur abreißen, wenn er lange nichts findet und zu wenig Wald in der Nähe ist
+    bool shouldDestroyIdleHunter(MapPoint pos);
 
     // ---- Eröffnung aus dem Startbestand (s. OpeningPlan.h) ----
     /// Arbeitet den Eröffnungsplan in Reihenfolge ab. true, solange noch bezahlt
@@ -287,6 +292,22 @@ private:
         unsigned attackers = 0;
     };
     LandAttack rateLandAttack(const nobBaseMilitary& target) const;
+    /// Sichtbare Gebäude, die Soldaten zu Fuß angreifen können
+    std::vector<const nobBaseMilitary*> findLandTargets() const;
+    /// Stärke jedes Soldaten, der dieses Ziel angreifen kann, die stärksten zuerst
+    std::vector<unsigned> attackerStrengths(const nobBaseMilitary& target) const;
+
+    // ---- Wirtschaftsmodus (AdvancedAIPlayerEconomyMode.cpp, s. EconomyAttack.h) ----
+    /// Greift nur an, wenn es dem Sammeln der verlangten Waren hilft
+    bool attackForEconomy();
+    /// Ob sich die Taktik nach dem Gegner richten soll oder nur aufgebaut wird
+    bool allowsAttackTactics() const;
+    /// Ob es sich lohnt, Truppen für Angriffe bereitzustellen. Im Wirtschaftsmodus nur mit genug Restzeit
+    bool preparesAttacks() const;
+    /// Seeangriffe dauern lange und bleiben ohne Nachschub. Im Wirtschaftsmodus nur bei Übermacht
+    bool allowsSeaAttacks() const;
+    /// Ermittelt, was ein Angriff auf dieses Ziel bringt und riskiert
+    EconomyAttack assessEconomyAttack(const nobBaseMilitary& target, const GoodImportance& importance) const;
     /// Wert eines Soldaten im Kampf. Ein General besiegt im Schnitt sechs Gefreite nacheinander,
     /// die Trefferpunkte (3 bis 7) unterschätzen das. Werte aus den Zweikampf-Regeln in noFighting
     /// berechnet: besiegte Gefreite je Dienstgrad, im Verhältnis zum Gefreiten.
@@ -542,6 +563,12 @@ private:
         unsigned firstGF = 0;
     };
     std::vector<DepletedWoodcutter> depletedWoodcutters_;
+    struct IdleHunter
+    {
+        MapPoint pos;
+        unsigned firstGF, lastGF; ///< erste und letzte erfolglose Suche seit der letzten Jagd
+    };
+    std::vector<IdleHunter> idleHunters_;
     /// Sperre (in settingsInterval-Takten) nach dem Bau eines Upgrade-Turms, bis er
     /// fertig ist und das Territorium ihn zum Inland macht – kein Doppelbau.
     int upgradeBuildCd_ = 0;

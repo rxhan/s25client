@@ -30,7 +30,7 @@ struct TeamMessage
     GoodType good = GoodType::Nothing;
     unsigned count = 0; ///< 0 = nicht angegeben
     MapPoint pos = MapPoint::Invalid();
-    unsigned percent = 0; ///< vorhandener Anteil der für den Angriff nötigen Stärke
+    unsigned percent = 0;    ///< vorhandener Anteil der für den Angriff nötigen Stärke
     std::string player = {}; ///< Empfänger oder Gegner, wird beim Lesen nicht gefüllt
 };
 

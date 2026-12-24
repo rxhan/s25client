@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "HeadlessGame.h"
+#include "EconomyModeHandler.h"
 #include "EventManager.h"
 #include "GlobalGameSettings.h"
 #include "PlayerInfo.h"
@@ -17,6 +18,7 @@
 #include "world/MapLoader.h"
 #include "gameTypes/MapInfo.h"
 #include "gameData/GameConsts.h"
+#include "gameData/GoodConsts.h"
 #include <boost/nowide/fstream.hpp>
 #include <boost/nowide/iostream.hpp>
 #include <chrono>
@@ -89,7 +91,8 @@ void HeadlessGame::Run(unsigned maxGF)
 
     game_.Start(false);
 
-    while(em_.GetCurrentGF() < maxGF && !game_.IsGameFinished())
+    const auto isEconomyModeOver = [this] { return world_.getEconHandler() && world_.getEconHandler()->isOver(); };
+    while(em_.GetCurrentGF() < maxGF && !game_.IsGameFinished() && !isEconomyModeOver())
     {
         // In the actual game, the network frame intervall is based on ping (highest_ping < NFW-length < 20*gf_length).
         bool isnfw = em_.GetCurrentGF() % 20 == 0;
@@ -282,6 +285,27 @@ void HeadlessGame::WriteResult(const bfs::path& path) const
     if(numAlive != 1)
         winner = -1;
 
+    EconomyModeHandler* economyMode = world_.getEconHandler();
+    if(economyMode)
+    {
+        // Here the most goods count, a draw has no winner
+        economyMode->UpdateAmounts();
+        winner = -1;
+        unsigned mostWins = 0;
+        for(const EconomyModeHandler::EconTeam& team : economyMode->GetTeams())
+        {
+            if(team.goodTypeWins == mostWins)
+                winner = -1;
+            else if(team.goodTypeWins > mostWins)
+            {
+                mostWins = team.goodTypeWins;
+                winner = 0;
+                while(!team.containsPlayer(winner))
+                    ++winner;
+            }
+        }
+    }
+
     bnw::ofstream file(path);
     file << "{\"end_gf\":" << em_.GetCurrentGF() << ",\"finished\":" << (game_.IsGameFinished() ? "true" : "false")
          << ",\"winner\":" << winner << ",\"winner_team\":"
@@ -296,7 +320,24 @@ void HeadlessGame::WriteResult(const bfs::path& path) const
             file << (j ? "," : "") << snapshots_[i].players[j];
         file << "]}";
     }
-    file << "]}\n";
+    file << "]";
+    if(economyMode)
+    {
+        const std::vector<GoodType>& goods = economyMode->GetGoodTypesToCollect();
+        file << ",\"economy\":{\"goods\":[";
+        for(size_t i = 0; i < goods.size(); ++i)
+            file << (i ? "," : "") << "\"" << WARE_NAMES[goods[i]] << "\"";
+        file << "],\"amounts\":[";
+        for(unsigned playerId = 0; playerId < world_.GetNumPlayers(); ++playerId)
+        {
+            file << (playerId ? ",[" : "[");
+            for(size_t i = 0; i < goods.size(); ++i)
+                file << (i ? "," : "") << economyMode->GetAmount(i, playerId);
+            file << "]";
+        }
+        file << "]}";
+    }
+    file << "}\n";
     if(!file.flush())
         throw std::runtime_error("Could not write result to " + path.string());
 }

@@ -7,9 +7,11 @@
 #include "QuickStartGame.h"
 #include "RTTR_Version.h"
 #include "RttrConfig.h"
+#include "addons/AddonEconomyModeGameLength.h"
 #include "addons/const_addons.h"
 #include "ai/random.h"
 #include "files.h"
+#include "helpers/containerUtils.h"
 #include "random/Random.h"
 #include "s25util/System.h"
 
@@ -41,7 +43,8 @@ int main(int argc, char** argv)
         ("help,h", "Show help")
         ("map,m", po::value<std::string>()->required(),"Map to load")
         ("ai", po::value<std::vector<std::string>>()->required(),"AI player(s) to add")
-        ("objective", po::value<std::string>()->default_value("domination"),"domination(default)|conquer")
+        ("objective", po::value<std::string>()->default_value("domination"),"domination(default)|conquer|economy")
+        ("economy_minutes", po::value<unsigned>()->default_value(120),"Length of a game in economy mode, see the addon")
         ("start_wares", po::value<std::string>()->default_value("normal"),"vlow|low|normal(default)|alot")
         ("team", po::value<std::vector<unsigned>>()->default_value({}, ""),"Team of each AI in the same order: 1-4 or 0 for none (optional)")
         ("trade", "Allow trading with allies (addon, disabled by default)")
@@ -113,7 +116,18 @@ int main(int argc, char** argv)
             ggs.objective = GameObjective::TotalDomination;
         else if(objective == "conquer")
             ggs.objective = GameObjective::Conquer3_4;
-        else
+        else if(objective == "economy")
+        {
+            ggs.objective = GameObjective::EconomyMode;
+            const std::chrono::minutes length(options["economy_minutes"].as<unsigned>());
+            const int selection = helpers::indexOf(AddonEconomyModeGameLengthList, length);
+            if(selection <= 0)
+            {
+                bnw::cerr << "unsupported length for the economy mode: " << length.count() << std::endl;
+                return 1;
+            }
+            ggs.setSelection(AddonId::ECONOMY_MODE_GAME_LENGTH, static_cast<unsigned>(selection));
+        } else
         {
             bnw::cerr << "unknown objective: " << objective << std::endl;
             return 1;
