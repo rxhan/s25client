@@ -11,7 +11,7 @@ namespace AI {
 std::minstd_rand& getRandomGenerator()
 {
     // Saat: normalerweise zufällig (std::random_device). Für reproduzierbare
-    // Self-Play-Messungen kann über die Umgebungsvariable RTTR_AI_SEED eine
+    // Self-play-Messungen kann über die Umgebungsvariable RTTR_AI_SEED eine
     // feste Saat erzwungen werden – sonst variiert das Verhalten der
     // (Gegner-)KI von Lauf zu Lauf und macht jede Bewertung unbrauchbar.
     static std::minstd_rand rng([] {

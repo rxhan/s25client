@@ -8,14 +8,22 @@
 #include "addons/Addons.h"
 #include "helpers/containerUtils.h"
 #include "helpers/serializeEnums.h"
+#include "gameTypes/BuildingType.h"
+#include "gameTypes/MineResourceBehavior.h"
 #include "gameData/MilitaryConsts.h"
 #include "s25util/Log.h"
 #include "s25util/Serializer.h"
 #include <boost/mp11/algorithm.hpp>
 #include <boost/mp11/list.hpp>
 #include <algorithm>
+#include <array>
 #include <iostream>
 #include <stdexcept>
+
+namespace {
+constexpr std::array<BuildingType, 4> MINE_BUILDING_TYPES = {BuildingType::GraniteMine, BuildingType::CoalMine,
+                                                             BuildingType::IronMine, BuildingType::GoldMine};
+} // namespace
 
 GlobalGameSettings::GlobalGameSettings()
     : speed(GameSpeed::Normal), objective(GameObjective::None), startWares(StartWares::Normal), lockedTeams(false),
@@ -78,8 +86,11 @@ void GlobalGameSettings::registerAllAddons()
         AddonFrontierDistanceReachable,
         AddonHalfCostMilEquip,
         AddonInexhaustibleFish,
-        AddonInexhaustibleGraniteMines,
-        AddonInexhaustibleMines,
+        AddonGraniteMineResourceBehavior,
+        AddonCoalMineResourceBehavior,
+        AddonIronMineResourceBehavior,
+        AddonGoldMineResourceBehavior,
+        AddonMineNoOutputFallback,
         AddonLimitCatapults,
         AddonManualRoadEnlargement,
         AddonMaxRank,
@@ -91,6 +102,8 @@ void GlobalGameSettings::registerAllAddons()
         AddonMoreAnimals,
         AddonNoAlliedPush,
         AddonNoCoinsDefault,
+        AddonSingleSoldierCoinTraining,
+        AddonStrandedSoldierReturnSearch,
         AddonNumScoutsExploration,
         AddonPeacefulMode,
         AddonRefundMaterials,
@@ -108,7 +121,9 @@ void GlobalGameSettings::registerAllAddons()
         AddonForesterFarmFieldAvoidance,
         AddonForesterReachRadius,
         AddonWoodcutterReachRadius,
-        AddonStonemasonReachRadius
+        AddonStonemasonReachRadius,
+        AddonBuildingRadius,
+        AddonForesterHarborAvoidance
     >;
     // clang-format on
     using namespace boost::mp11;
@@ -140,27 +155,43 @@ const Addon* GlobalGameSettings::getAddon(unsigned idx) const
         return addons[idx].addon.get();
 }
 
-GlobalGameSettings::AddonWithState* GlobalGameSettings::getAddon(AddonId id)
+const Addon* GlobalGameSettings::getAddon(AddonId idx, unsigned& status) const
 {
-    auto it = helpers::find_if(addons, [id](const AddonWithState& cur) { return cur.addon->getId() == id; });
-    return it != addons.end() ? &*it : nullptr;
+    const AddonWithState* addon = findAddon(idx);
+    if(addon)
+    {
+        status = addon->status;
+        return addon->addon.get();
+    }
+    return nullptr;
 }
 
-const GlobalGameSettings::AddonWithState* GlobalGameSettings::getAddon(AddonId id) const
+const Addon* GlobalGameSettings::getAddon(AddonId idx) const
 {
-    auto it = helpers::find_if(addons, [id](const AddonWithState& cur) { return cur.addon->getId() == id; });
+    unsigned status;
+    return getAddon(idx, status);
+}
+
+GlobalGameSettings::AddonWithState* GlobalGameSettings::findAddon(AddonId id)
+{
+    return const_cast<AddonWithState*>(static_cast<const GlobalGameSettings&>(*this).findAddon(id));
+}
+
+const GlobalGameSettings::AddonWithState* GlobalGameSettings::findAddon(AddonId id) const
+{
+    auto it = helpers::findIf(addons, [id](const AddonWithState& cur) { return cur.addon->getId() == id; });
     return it != addons.end() ? &*it : nullptr;
 }
 
 bool GlobalGameSettings::isEnabled(AddonId id) const
 {
-    const auto* addon = getAddon(id);
+    const auto* addon = findAddon(id);
     return addon && addon->status != addon->addon->getDefaultStatus();
 }
 
 unsigned GlobalGameSettings::getSelection(AddonId id) const
 {
-    const auto* addon = getAddon(id);
+    const auto* addon = findAddon(id);
     return addon ? addon->status : 0;
 }
 
@@ -183,18 +214,31 @@ void GlobalGameSettings::registerAddon(std::unique_ptr<Addon> addon)
 /**
  *  loads the saved addon configuration from the SETTINGS.
  */
-void GlobalGameSettings::LoadSettings()
+void GlobalGameSettings::loadSettings()
 {
     resetAddons();
 
+    bool migrateLegacyInexhaustibleMines = false;
     for(const auto& it : SETTINGS.addons.configuration)
-        setSelection(static_cast<AddonId>(it.first), it.second);
+    {
+        const auto id = static_cast<AddonId>(it.first);
+        const unsigned status = it.second;
+        if(id == AddonId::INEXHAUSTIBLE_MINES)
+        {
+            migrateLegacyInexhaustibleMines = status != 0;
+            continue;
+        }
+
+        setSelection(id, status);
+    }
+    if(migrateLegacyInexhaustibleMines)
+        applyLegacyInexhaustibleMines();
 }
 
 /**
  *  saves the current addon configuration to the SETTINGS.
  */
-void GlobalGameSettings::SaveSettings() const
+void GlobalGameSettings::saveSettings() const
 {
     SETTINGS.addons.configuration.clear();
     for(const AddonWithState& addon : addons)
@@ -204,23 +248,23 @@ void GlobalGameSettings::SaveSettings() const
 /**
  *  saves the current addon configuration to a serializer object.
  */
-void GlobalGameSettings::Serialize(Serializer& ser) const
+void GlobalGameSettings::serialize(Serializer& ser) const
 {
     // LOG.writeToFile(">>> Addon Status:\n");
 
     helpers::pushEnum<uint8_t>(ser, speed);
     helpers::pushEnum<uint8_t>(ser, objective);
     helpers::pushEnum<uint8_t>(ser, startWares);
-    ser.PushBool(lockedTeams);
+    ser.pushBool(lockedTeams);
     helpers::pushEnum<uint8_t>(ser, exploration);
-    ser.PushBool(teamView);
-    ser.PushBool(randomStartPosition);
+    ser.pushBool(teamView);
+    ser.pushBool(randomStartPosition);
 
-    ser.PushUnsignedInt(addons.size());
+    ser.pushUnsignedInt(addons.size());
     for(const AddonWithState& addon : addons)
     {
-        ser.PushUnsignedInt(static_cast<unsigned>(addon.addon->getId()));
-        ser.PushUnsignedInt(addon.status);
+        ser.pushUnsignedInt(static_cast<unsigned>(addon.addon->getId()));
+        ser.pushUnsignedInt(addon.status);
 
         // LOG.writeToFile("\t0x%08X=%d\n") % AddonId::type_(it->addon->getId()) % it->status;
     }
@@ -229,44 +273,66 @@ void GlobalGameSettings::Serialize(Serializer& ser) const
 /**
  *  reads the current addon configuration from a serializer object.
  */
-void GlobalGameSettings::Deserialize(Serializer& ser)
+void GlobalGameSettings::deserialize(Serializer& ser)
 {
     speed = helpers::popEnum<GameSpeed>(ser);
     objective = helpers::popEnum<GameObjective>(ser);
     startWares = helpers::popEnum<StartWares>(ser);
-    lockedTeams = ser.PopBool();
+    lockedTeams = ser.popBool();
     exploration = helpers::popEnum<Exploration>(ser);
-    teamView = ser.PopBool();
-    randomStartPosition = ser.PopBool();
+    teamView = ser.popBool();
+    randomStartPosition = ser.popBool();
 
-    unsigned count = ser.PopUnsignedInt();
+    unsigned count = ser.popUnsignedInt();
 
     resetAddons();
 
+    bool migrateLegacyInexhaustibleMines = false;
     for(unsigned i = 0; i < count; ++i)
     {
-        auto addon = static_cast<AddonId>(ser.PopUnsignedInt());
-        unsigned status = ser.PopUnsignedInt();
+        auto addon = static_cast<AddonId>(ser.popUnsignedInt());
+        unsigned status = ser.popUnsignedInt();
+        if(addon == AddonId::INEXHAUSTIBLE_MINES)
+        {
+            migrateLegacyInexhaustibleMines = status != 0;
+            continue;
+        }
+
         setSelection(addon, status);
+    }
+    if(migrateLegacyInexhaustibleMines)
+        applyLegacyInexhaustibleMines();
+}
+
+/// Only mine types with an explicitly configured non-default behavior keep their setting. This is required because
+/// GRANITEMINE_RESOURCE_BEHAVIOR reuses the id of the old INEXHAUSTIBLE_GRANITEMINES bool addon, so old data always
+/// contains a value for it (usually 0), while the old global setting made granite mines inexhaustible as well.
+void GlobalGameSettings::applyLegacyInexhaustibleMines()
+{
+    for(const BuildingType mineType : MINE_BUILDING_TYPES)
+    {
+        if(getMineResourceBehavior(*this, mineType) == MineResourceBehavior::Default)
+            setSelection(getMineResourceBehaviorAddonId(mineType),
+                         static_cast<unsigned>(MineResourceBehavior::Inexhaustible));
     }
 }
 
 void GlobalGameSettings::setSelection(AddonId id, unsigned selection)
 {
-    auto* addon = getAddon(id);
+    auto* addon = findAddon(id);
     if(!addon)
-        LOG.write(_("Addon %1$#x not found!\n"), LogTarget::FileAndStderr) % static_cast<unsigned>(id);
+        LOG.write(_("Addon %1$#x not found!\n"), LogTarget::FileAndStderr) % rttr::enumCast(id);
     else
         addon->status = selection;
 }
 
-unsigned GlobalGameSettings::GetMaxMilitaryRank() const
+unsigned GlobalGameSettings::getMaxMilitaryRank() const
 {
     unsigned selection = getSelection(AddonId::MAX_RANK);
     RTTR_Assert(selection <= MAX_MILITARY_RANK);
     return MAX_MILITARY_RANK - selection;
 }
-unsigned GlobalGameSettings::GetNumScoutsExpedition() const
+unsigned GlobalGameSettings::getNumScoutsExpedition() const
 {
     unsigned selection = getSelection(AddonId::NUM_SCOUTS_EXPLORATION);
     return selection + 1;

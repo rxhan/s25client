@@ -67,7 +67,7 @@ BOOST_AUTO_TEST_CASE(WeakensTheEnemyOnlyWhenSuperiorAndInTime)
     BOOST_TEST(rateEconomyAttack(attack) > 0);
     attack.minutesLeft = 15;
     BOOST_TEST(rateEconomyAttack(attack) <= 0);
-    attack.minutesLeft = boost::none; // Unlimited
+    attack.minutesLeft = std::nullopt; // Unlimited
     BOOST_TEST(rateEconomyAttack(attack) > 0);
 }
 
@@ -103,7 +103,7 @@ BOOST_AUTO_TEST_CASE(AvoidsBecomingATarget)
     attack.warehouses = 1;
     attack.strengthPercent = 80;
     BOOST_TEST(rateEconomyAttack(attack) < 0);
-    attack.strengthPercent = boost::none; // Unknown is not better than slightly superior
+    attack.strengthPercent = std::nullopt; // Unknown is not better than slightly superior
     BOOST_TEST(rateEconomyAttack(attack) > 0);
     BOOST_TEST(rateEconomyAttack(attack) <= safeValue);
 }

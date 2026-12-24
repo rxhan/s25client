@@ -41,8 +41,8 @@ public:
     ~glSmartBitmap();
     void reset();
 
-    Position GetOrigin() const override { return origin_; }
-    Extent GetSize() const override { return size_; }
+    Position getOrigin() const override { return origin_; }
+    Extent getSize() const override { return size_; }
     /// Return the space required on the texture
     Extent getRequiredTexSize() const;
 
@@ -58,8 +58,8 @@ public:
     unsigned getTexture() const { return texture; }
 
     void generateTexture();
-    void DrawFull(const Position& dstPos, unsigned color = 0xFFFFFFFF) override { draw(dstPos, color); }
-    void Draw(Rect dstArea, Rect srcArea, unsigned color = 0xFFFFFFFF) override;
+    void drawFull(const Position& dstPos, unsigned color = 0xFFFFFFFF) override { draw(dstPos, color); }
+    void draw(Rect dstArea, Rect srcArea, unsigned color = 0xFFFFFFFF) override;
     void drawRect(Rect dstArea, Rect srcArea, unsigned color = 0xFFFFFFFF, unsigned player_color = 0);
     void draw(DrawPoint drawPt, unsigned color = 0xFFFFFFFF, unsigned player_color = 0);
     void drawForPlayer(DrawPoint drawPt, unsigned player_color) { draw(drawPt, 0xFFFFFFFF, player_color); }
@@ -70,6 +70,6 @@ public:
 
     void add(libsiedler2::baseArchivItem_Bitmap* bmp);
     void add(std::unique_ptr<libsiedler2::baseArchivItem_Bitmap> bmp);
-    void add(libsiedler2::ArchivItem_Bitmap_Player* bmp);
+    void add(libsiedler2::ArchivItem_Bitmap_Player* bmp, int nyOffset = 0);
     void addShadow(libsiedler2::baseArchivItem_Bitmap* bmp);
 };

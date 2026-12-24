@@ -20,10 +20,7 @@ namespace {
     /// Unterhalb dieses Steinvorrats gehört ein Steinbruch zur Eröffnung.
     constexpr int kLowStones = 40;
 
-    int boardsOf(BuildingType bt)
-    {
-        return BUILDING_COSTS[bt].boards;
-    }
+    int boardsOf(BuildingType bt) { return BUILDING_COSTS[bt].boards; }
 } // namespace
 
 int maxWorkers(const Inventory& inventory, Job job)

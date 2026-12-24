@@ -8,6 +8,7 @@
 #include "EventManager.h"
 #include "GameInterface.h"
 #include "GamePlayer.h"
+#include "GameSetup.h"
 #include "ILocalGameState.h"
 #include "PlayerInfo.h"
 #include "RttrForeachPt.h"
@@ -20,13 +21,10 @@
 #include "random/Random.h"
 #include "variant.h"
 #include "world/GameWorld.h"
-#include "world/MapLoader.h"
 #include "nodeObjs/noFlag.h"
 #include "gameTypes/Inventory.h"
 #include "gameTypes/MapInfo.h"
 #include "gameData/GoodConsts.h"
-#include "s25util/tmpFile.h"
-#include <boost/filesystem/operations.hpp>
 #include <boost/nowide/fstream.hpp>
 #include <algorithm>
 #include <numeric>
@@ -39,7 +37,7 @@ namespace bfs = boost::filesystem;
 namespace {
 /// The commands of the AIs are executed at the same interval as in ai-battle
 constexpr unsigned AI_COMMAND_INTERVAL_GF = 20;
-/// Interval between two statistic steps, see Game::RunGF
+/// Interval between two statistic steps, see Game::runGF
 constexpr unsigned STATISTIC_INTERVAL_GF = 600;
 constexpr unsigned SNAPSHOT_INTERVAL_GF = 5 * 1200;
 constexpr unsigned TRACK_INTERVAL_GF = 20;
@@ -50,10 +48,10 @@ constexpr unsigned MERCHANDISE_WEAPONS = 12;
 
 struct LocalGameState : ILocalGameState
 {
-    unsigned GetPlayerId() const override { return 0; }
-    bool IsHost() const override { return true; }
-    std::string FormatGFTime(unsigned) const override { return ""; }
-    void SystemChat(const std::string&) override {}
+    unsigned getPlayerId() const override { return 0; }
+    bool isHost() const override { return true; }
+    std::string formatGFTime(unsigned) const override { return ""; }
+    void systemChat(const std::string&) override {}
 };
 
 /// The scripts keep a reference
@@ -74,7 +72,7 @@ struct NullGameInterface : GameInterface, GameCommandFactory
     void GI_CancelRoadBuilding() override {}
     void GI_BuildRoad() override {}
     Cheats& GI_GetCheats() override { return cheats; }
-    bool AddGC(gc::GameCommandPtr) override { return false; }
+    bool addGC(gc::GameCommandPtr) override { return false; }
 
     Cheats cheats;
 };
@@ -93,7 +91,7 @@ std::string escapeJson(const std::string& text)
 }
 
 template<class T>
-std::string optionalToJson(const boost::optional<T>& value)
+std::string optionalToJson(const std::optional<T>& value)
 {
     return value ? std::to_string(*value) : "null";
 }
@@ -102,14 +100,14 @@ std::string optionalToJson(const boost::optional<T>& value)
 ReplayBattle::ReplayBattle(const bfs::path& replayPath, const ReplayBattleOptions& options) : options_(options)
 {
     MapInfo mapInfo;
-    if(!replay_.LoadHeader(replayPath) || !replay_.LoadGameData(mapInfo))
-        throw std::runtime_error("Invalid replay: " + replay_.GetLastErrorMsg());
+    if(!replay_.loadHeader(replayPath) || !replay_.loadGameData(mapInfo))
+        throw std::runtime_error("Invalid replay: " + replay_.getLastErrorMsg());
     if(mapInfo.type != MapType::OldMap)
         throw std::runtime_error("The replay must start at the beginning of the game");
 
     std::vector<PlayerInfo> players;
-    for(unsigned i = 0; i < replay_.GetNumPlayers(); ++i)
-        players.emplace_back(replay_.GetPlayer(i));
+    for(unsigned i = 0; i < replay_.getNumPlayers(); ++i)
+        players.emplace_back(replay_.getPlayer(i));
     if(options_.seat && (*options_.seat >= players.size() || !players[*options_.seat].isUsed()))
         throw std::runtime_error("There is no such player in the replay");
 
@@ -117,34 +115,15 @@ ReplayBattle::ReplayBattle(const bfs::path& replayPath, const ReplayBattleOption
         replay_.ggs.objective = GameObjective::None;
 
     // Use the recorded seed for loading as it decides on the start positions
-    RANDOM.Init(replay_.getSeed());
+    RANDOM.init(replay_.getSeed());
     game_ = std::make_unique<Game>(replay_.ggs, 0u, players);
     GameWorld& world = game_->world_;
     interface_ = std::make_unique<NullGameInterface>(world);
-    world.SetGameInterface(interface_.get());
-    for(unsigned i = 0; i < world.GetNumPlayers(); ++i)
-        world.GetPlayer(i).MakeStartPacts();
-
-    TmpFile mapFile(mapInfo.filepath.extension().string());
-    mapFile.close();
-    if(!mapInfo.mapData.DecompressToFile(mapFile.filePath))
-        throw std::runtime_error("Could not extract the map");
-    MapLoader loader(world);
-    if(!loader.Load(mapFile.filePath))
-        throw std::runtime_error("Could not load the map");
-    if(mapInfo.luaData.uncompressedLength)
-    {
-        TmpFile luaFile(".lua");
-        luaFile.close();
-        if(!mapInfo.luaData.DecompressToFile(luaFile.filePath)
-           || !loader.LoadLuaScript(*game_, localGameState, luaFile.filePath))
-            throw std::runtime_error("Could not load the script of the map");
-    }
-    MapLoader::SetupResources(world, replay_.GetMinorVersion() >= 3);
-    world.InitAfterLoad();
+    world.setGameInterface(interface_.get());
+    setupGameWorld(*game_, mapInfo, localGameState, &replay_);
 
     if(options_.seed != 0)
-        RANDOM.Init(replay_.getSeed() + options_.seed);
+        RANDOM.init(replay_.getSeed() + options_.seed);
     AI::getRandomGenerator().seed(replay_.getSeed() + options_.seed);
 
     ghosts_.resize(players.size());
@@ -154,9 +133,9 @@ ReplayBattle::ReplayBattle(const bfs::path& replayPath, const ReplayBattleOption
         if(!players[i].isUsed())
             continue;
         if(options_.seat == i)
-            ais_[i] = AIFactory::Create(options_.ai, i, world);
+            ais_[i] = AIFactory::create(options_.ai, i, world);
         else if(options_.liveAIs && players[i].ps == PlayerState::AI)
-            ais_[i] = AIFactory::Create(players[i].aiInfo, i, world);
+            ais_[i] = AIFactory::create(players[i].aiInfo, i, world);
         else
             ghosts_[i] = std::make_unique<GhostPlayer>(world, i, options_.repair);
     }
@@ -164,58 +143,58 @@ ReplayBattle::ReplayBattle(const bfs::path& replayPath, const ReplayBattleOption
     producedGoods_.resize(players.size());
     captured_.resize(players.size(), std::vector<unsigned>(players.size()));
     defeatedGF_.resize(players.size());
-    endGF_ = replay_.GetLastGF();
+    endGF_ = replay_.getLastGF();
     if(options_.maxGF)
         endGF_ = std::min(endGF_, options_.maxGF);
-    if(const auto gf = replay_.ReadGF())
+    if(const auto gf = replay_.readGF())
         nextReplayGF_ = *gf;
 }
 
 ReplayBattle::~ReplayBattle() = default;
 
-void ReplayBattle::Run()
+void ReplayBattle::run()
 {
-    game_->Start(false);
-    TrackMilitaryBuildings();
-    while(game_->em_->GetCurrentGF() < endGF_)
+    game_->start(false);
+    trackMilitaryBuildings();
+    while(game_->em_->getCurrentGF() < endGF_)
     {
-        const unsigned gf = game_->em_->GetCurrentGF();
-        ExecuteReplayCommands();
+        const unsigned gf = game_->em_->getCurrentGF();
+        executeReplayCommands();
         const bool isCommandGF = gf % AI_COMMAND_INTERVAL_GF == 0;
         if(isCommandGF)
-            ExecuteAICommands();
+            executeAICommands();
         for(const auto& ghost : ghosts_)
         {
             if(ghost)
-                ghost->RunGF(gf);
+                ghost->runGF(gf);
         }
         for(const auto& ai : ais_)
         {
             if(ai)
-                ai->RunGF(gf, isCommandGF);
+                ai->runGF(gf, isCommandGF);
         }
 
-        game_->RunGF();
+        game_->runGF();
 
-        const unsigned newGF = game_->em_->GetCurrentGF();
+        const unsigned newGF = game_->em_->getCurrentGF();
         if(newGF % TRACK_INTERVAL_GF == 0)
-            TrackMilitaryBuildings();
+            trackMilitaryBuildings();
         if(newGF % STATISTIC_INTERVAL_GF == 0)
-            CountProducedGoods();
+            countProducedGoods();
         if(newGF % SNAPSHOT_INTERVAL_GF == 0)
-            TakeSnapshot();
+            takeSnapshot();
     }
 }
 
-void ReplayBattle::ExecuteReplayCommands()
+void ReplayBattle::executeReplayCommands()
 {
-    const unsigned gf = game_->em_->GetCurrentGF();
+    const unsigned gf = game_->em_->getCurrentGF();
     if(!nextReplayGF_ || *nextReplayGF_ != gf)
         return;
     const AsyncChecksum checksum = AsyncChecksum::create(*game_);
     while(nextReplayGF_ && *nextReplayGF_ == gf)
     {
-        const auto cmd = replay_.ReadCommand();
+        const auto cmd = replay_.readCommand();
         if(const auto* gameCmd = boost::variant2::get_if<Replay::GameCommand>(&cmd))
         {
             const AsyncChecksum& recorded = gameCmd->cmds.checksum;
@@ -224,56 +203,56 @@ void ReplayBattle::ExecuteReplayCommands()
             if(ghosts_.at(gameCmd->player))
             {
                 for(const gc::GameCommandPtr& gc : gameCmd->cmds.gcs)
-                    ghosts_[gameCmd->player]->Execute(gc, gf);
+                    ghosts_[gameCmd->player]->execute(gc, gf);
             }
         }
-        if(const auto nextGF = replay_.ReadGF())
+        if(const auto nextGF = replay_.readGF())
             nextReplayGF_ = *nextGF;
         else
-            nextReplayGF_ = boost::none;
+            nextReplayGF_ = std::nullopt;
     }
 }
 
-void ReplayBattle::ExecuteAICommands()
+void ReplayBattle::executeAICommands()
 {
     for(const auto& ai : ais_)
     {
         if(!ai)
             continue;
-        for(const gc::GameCommandPtr& gc : ai->FetchGameCommands())
-            gc->Execute(game_->world_, ai->GetPlayerId());
+        for(const gc::GameCommandPtr& gc : ai->fetchGameCommands())
+            gc->execute(game_->world_, ai->getPlayerId());
     }
 }
 
-void ReplayBattle::CountProducedGoods()
+void ReplayBattle::countProducedGoods()
 {
     // The game resets its counters with every statistic step, so add up the values of each step
     for(unsigned playerId = 0; playerId < producedGoods_.size(); ++playerId)
     {
-        const auto& stat = game_->world_.GetPlayer(playerId).GetStatistic(StatisticTime::T15Minutes);
+        const auto& stat = game_->world_.getPlayer(playerId).getStatistic(StatisticTime::T15Minutes);
         for(unsigned i = 0; i < NUM_STAT_MERCHANDISE_TYPES; ++i)
             producedGoods_[playerId][i] += stat.merchandiseData[i][stat.currentIndex];
     }
 }
 
-void ReplayBattle::TrackMilitaryBuildings()
+void ReplayBattle::trackMilitaryBuildings()
 {
     const GameWorld& world = game_->world_;
     std::map<unsigned, MilitaryBuilding> buildings;
-    for(unsigned playerId = 0; playerId < world.GetNumPlayers(); ++playerId)
+    for(unsigned playerId = 0; playerId < world.getNumPlayers(); ++playerId)
     {
-        const GamePlayer& player = world.GetPlayer(playerId);
+        const GamePlayer& player = world.getPlayer(playerId);
         if(!player.isUsed())
             continue;
-        if(player.IsDefeated() && !defeatedGF_[playerId])
-            defeatedGF_[playerId] = game_->em_->GetCurrentGF();
-        for(const nobMilitary* building : player.GetBuildingRegister().GetMilitaryBuildings())
+        if(player.isDefeated() && !defeatedGF_[playerId])
+            defeatedGF_[playerId] = game_->em_->getCurrentGF();
+        for(const nobMilitary* building : player.getBuildingRegister().getMilitaryBuildings())
         {
-            const unsigned idx = world.GetIdx(building->GetPos());
-            buildings[idx] = MilitaryBuilding{static_cast<unsigned char>(playerId), building->GetObjId()};
+            const unsigned idx = world.getIdx(building->getPos());
+            buildings[idx] = MilitaryBuilding{static_cast<unsigned char>(playerId), building->getObjId()};
             // A captured building stays the same object
             const auto it = militaryBuildings_.find(idx);
-            if(it != militaryBuildings_.end() && it->second.objId == building->GetObjId()
+            if(it != militaryBuildings_.end() && it->second.objId == building->getObjId()
                && it->second.player != playerId)
                 ++captured_[playerId][it->second.player];
         }
@@ -281,7 +260,7 @@ void ReplayBattle::TrackMilitaryBuildings()
     militaryBuildings_ = std::move(buildings);
 }
 
-void ReplayBattle::WriteWeaponChain(std::ostream& os, const GamePlayer& player)
+void ReplayBattle::writeWeaponChain(std::ostream& os, const GamePlayer& player)
 {
     // For each building: finished, under construction, sum of the productivity in percent
     constexpr std::array<std::pair<BuildingType, const char*>, 21> chain = {
@@ -306,21 +285,21 @@ void ReplayBattle::WriteWeaponChain(std::ostream& os, const GamePlayer& player)
        {BuildingType::PigFarm, "pig_farm"},
        {BuildingType::Slaughterhouse, "slaughterhouse"},
        {BuildingType::DonkeyBreeder, "donkey_breeder"}}};
-    const BuildingRegister& buildings = player.GetBuildingRegister();
+    const BuildingRegister& buildings = player.getBuildingRegister();
     os << "\"chain\":{";
     for(const auto& entry : chain)
     {
         unsigned productivity = 0;
-        for(const nobUsual* building : buildings.GetBuildings(entry.first))
-            productivity += building->GetProductivity();
-        const auto& sites = buildings.GetBuildingSites();
+        for(const nobUsual* building : buildings.getBuildings(entry.first))
+            productivity += building->getProductivity();
+        const auto& sites = buildings.getBuildingSites();
         const auto numSites = std::count_if(sites.begin(), sites.end(), [&entry](const noBuildingSite* site) {
-            return site->GetBuildingType() == entry.first;
+            return site->getBuildingType() == entry.first;
         });
-        os << "\"" << entry.second << "\":[" << buildings.GetBuildings(entry.first).size() << "," << numSites << ","
+        os << "\"" << entry.second << "\":[" << buildings.getBuildings(entry.first).size() << "," << numSites << ","
            << productivity << "],";
     }
-    const Inventory& inventory = player.GetInventory();
+    const Inventory& inventory = player.getInventory();
     os << "\"stock\":{\"boards\":" << inventory[GoodType::Boards] << ",\"stones\":" << inventory[GoodType::Stones]
        << ",\"coal\":" << inventory[GoodType::Coal] << ",\"iron_ore\":" << inventory[GoodType::IronOre]
        << ",\"iron\":" << inventory[GoodType::Iron] << ",\"gold\":" << inventory[GoodType::Gold]
@@ -329,16 +308,16 @@ void ReplayBattle::WriteWeaponChain(std::ostream& os, const GamePlayer& player)
        << ",\"pickaxes\":" << inventory[GoodType::PickAxe] << "},\"miners\":" << inventory[Job::Miner] << "}";
 }
 
-void ReplayBattle::WriteTraffic(std::ostream& os, const GameWorld& world, unsigned playerId)
+void ReplayBattle::writeTraffic(std::ostream& os, const GameWorld& world, unsigned playerId)
 {
     constexpr unsigned maxWares = 8;
     unsigned flags = 0, wares = 0, busyFlags = 0, fullFlags = 0, busyJunctions = 0;
-    RTTR_FOREACH_PT(MapPoint, world.GetSize())
+    RTTR_FOREACH_PT(MapPoint, world.getSize())
     {
-        const auto* flag = world.GetSpecObj<noFlag>(pt);
-        if(!flag || flag->GetPlayer() != playerId)
+        const auto* flag = world.getSpecObj<noFlag>(pt);
+        if(!flag || flag->getPlayer() != playerId)
             continue;
-        const unsigned numWares = flag->GetNumWares();
+        const unsigned numWares = flag->getNumWares();
         ++flags;
         wares += numWares;
         if(numWares >= maxWares)
@@ -346,22 +325,22 @@ void ReplayBattle::WriteTraffic(std::ostream& os, const GameWorld& world, unsign
         if(numWares < maxWares - 2)
             continue;
         ++busyFlags;
-        const auto got = world.GetNO(world.GetNeighbour(pt, Direction::NorthWest))->GetType();
+        const auto got = world.getNO(world.getNeighbour(pt, Direction::NorthWest))->getType();
         if(got != NodalObjectType::Building && got != NodalObjectType::Buildingsite)
             ++busyJunctions;
     }
     os << "\"traffic\":{\"flags\":" << flags << ",\"wares\":" << wares << ",\"busy_flags\":" << busyFlags
-       << ",\"full_flags\":" << fullFlags << ",\"busy_flags_without_building\":" << busyJunctions << ",\"storehouses\":"
-       << world.GetPlayer(playerId).GetBuildingRegister().GetStorehouses().size() << "}";
+       << ",\"full_flags\":" << fullFlags << ",\"busy_flags_without_building\":" << busyJunctions
+       << ",\"storehouses\":" << world.getPlayer(playerId).getBuildingRegister().getStorehouses().size() << "}";
 }
 
-void ReplayBattle::TakeSnapshot()
+void ReplayBattle::takeSnapshot()
 {
     std::ostringstream ss;
-    ss << "{\"gf\":" << game_->em_->GetCurrentGF() << ",\"players\":[";
+    ss << "{\"gf\":" << game_->em_->getCurrentGF() << ",\"players\":[";
     for(unsigned playerId = 0; playerId < producedGoods_.size(); ++playerId)
     {
-        const GamePlayer& player = game_->world_.GetPlayer(playerId);
+        const GamePlayer& player = game_->world_.getPlayer(playerId);
         if(playerId)
             ss << ",";
         if(!player.isUsed())
@@ -370,12 +349,12 @@ void ReplayBattle::TakeSnapshot()
             continue;
         }
         const auto& produced = producedGoods_[playerId];
-        const auto& people = player.GetInventory().people;
-        ss << "{\"land\":" << player.GetStatisticCurrentValue(StatisticType::Country)
-           << ",\"buildings\":" << player.GetStatisticCurrentValue(StatisticType::Buildings)
-           << ",\"military_buildings\":" << player.GetBuildingRegister().GetMilitaryBuildings().size()
-           << ",\"military\":" << player.GetStatisticCurrentValue(StatisticType::Military)
-           << ",\"vanquished\":" << player.GetStatisticCurrentValue(StatisticType::Vanquished) << ",\"soldiers\":["
+        const auto& people = player.getInventory().people;
+        ss << "{\"land\":" << player.getStatisticCurrentValue(StatisticType::Country)
+           << ",\"buildings\":" << player.getStatisticCurrentValue(StatisticType::Buildings)
+           << ",\"military_buildings\":" << player.getBuildingRegister().getMilitaryBuildings().size()
+           << ",\"military\":" << player.getStatisticCurrentValue(StatisticType::Military)
+           << ",\"vanquished\":" << player.getStatisticCurrentValue(StatisticType::Vanquished) << ",\"soldiers\":["
            << people[Job::Private] << "," << people[Job::PrivateFirstClass] << "," << people[Job::Sergeant] << ","
            << people[Job::Officer] << "," << people[Job::General]
            << "],\"produced\":" << std::accumulate(produced.begin(), produced.end(), 0u)
@@ -383,31 +362,31 @@ void ReplayBattle::TakeSnapshot()
            << ",\"coins\":" << produced[MERCHANDISE_COINS] << ",\"goods\":[";
         for(unsigned i = 0; i < produced.size(); ++i)
             ss << (i ? "," : "") << produced[i];
-        ss << "],\"sites\":" << player.GetBuildingRegister().GetBuildingSites().size() << ",\"captured\":[";
+        ss << "],\"sites\":" << player.getBuildingRegister().getBuildingSites().size() << ",\"captured\":[";
         for(unsigned i = 0; i < captured_[playerId].size(); ++i)
             ss << (i ? "," : "") << captured_[playerId][i];
         ss << "],";
-        WriteWeaponChain(ss, player);
+        writeWeaponChain(ss, player);
         ss << ",";
-        WriteTraffic(ss, game_->world_, playerId);
+        writeTraffic(ss, game_->world_, playerId);
         ss << "}";
     }
     ss << "]}";
     snapshots_.push_back(ss.str());
 }
 
-void ReplayBattle::WriteResult(const bfs::path& path) const
+void ReplayBattle::writeResult(const bfs::path& path) const
 {
     boost::nowide::ofstream file(path);
     file << "{\"seat\":" << optionalToJson(options_.seat) << ",\"seed\":" << options_.seed
-         << ",\"repair\":" << (options_.repair ? "true" : "false") << ",\"replay_gf\":" << replay_.GetLastGF()
-         << ",\"end_gf\":" << game_->em_->GetCurrentGF() << ",\"async_gf\":" << optionalToJson(asyncGF_)
+         << ",\"repair\":" << (options_.repair ? "true" : "false") << ",\"replay_gf\":" << replay_.getLastGF()
+         << ",\"end_gf\":" << game_->em_->getCurrentGF() << ",\"async_gf\":" << optionalToJson(asyncGF_)
          << ",\"objective\":" << static_cast<unsigned>(game_->ggs_.objective)
          << ",\"start_wares\":" << static_cast<unsigned>(game_->ggs_.startWares) << ",\"map\":\""
-         << escapeJson(replay_.GetMapName()) << "\",\"players\":[";
+         << escapeJson(replay_.getMapName()) << "\",\"players\":[";
     for(unsigned i = 0; i < ghosts_.size(); ++i)
     {
-        const GamePlayer& player = game_->world_.GetPlayer(i);
+        const GamePlayer& player = game_->world_.getPlayer(i);
         file << (i ? "," : "");
         if(!player.isUsed())
         {
@@ -420,7 +399,7 @@ void ReplayBattle::WriteResult(const bfs::path& path) const
              << ",\"defeated_gf\":" << optionalToJson(defeatedGF_[i]);
         if(ghosts_[i])
         {
-            const GhostPlayer::Stats& stats = ghosts_[i]->GetStats();
+            const GhostPlayer::Stats& stats = ghosts_[i]->getStats();
             file << ",\"ghost\":{\"sites\":" << stats.sites << ",\"sites_retried\":" << stats.sitesRetried
                  << ",\"sites_moved\":" << stats.sitesMoved << ",\"sites_failed\":" << stats.sitesFailed
                  << ",\"roads\":" << stats.roads << ",\"roads_retried\":" << stats.roadsRetried
@@ -437,9 +416,9 @@ void ReplayBattle::WriteResult(const bfs::path& path) const
     file << "]";
     if(EconomyModeHandler* economyMode = game_->world_.getEconHandler())
     {
-        economyMode->UpdateAmounts();
-        const std::vector<GoodType>& goods = economyMode->GetGoodTypesToCollect();
-        file << ",\"economy\":{\"end_gf\":" << economyMode->GetEndFrame() << ",\"goods\":[";
+        economyMode->updateAmounts();
+        const std::vector<GoodType>& goods = economyMode->getGoodTypesToCollect();
+        file << ",\"economy\":{\"end_gf\":" << economyMode->getEndFrame() << ",\"goods\":[";
         for(size_t i = 0; i < goods.size(); ++i)
             file << (i ? "," : "") << "\"" << WARE_NAMES[goods[i]] << "\"";
         file << "],\"amounts\":[";
@@ -447,7 +426,7 @@ void ReplayBattle::WriteResult(const bfs::path& path) const
         {
             file << (playerId ? ",[" : "[");
             for(size_t i = 0; i < goods.size(); ++i)
-                file << (i ? "," : "") << economyMode->GetAmount(i, playerId);
+                file << (i ? "," : "") << economyMode->getAmount(i, playerId);
             file << "]";
         }
         file << "]}";

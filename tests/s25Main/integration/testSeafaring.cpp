@@ -33,21 +33,33 @@
 #include "gameData/WorldDescription.h"
 #include "rttr/test/testHelpers.hpp"
 #include <boost/test/unit_test.hpp>
+#include <iterator>
 
 // LCOV_EXCL_START
-#define RTTR_ENUM_OUTPUT(EnumName)                                                 \
-    static std::ostream& operator<<(std::ostream& out, const EnumName e)           \
-    {                                                                              \
-        return out << #EnumName "::" << static_cast<unsigned>(rttr::enum_cast(e)); \
+#define RTTR_ENUM_OUTPUT(EnumName)                                                \
+    static std::ostream& operator<<(std::ostream& out, const EnumName e)          \
+    {                                                                             \
+        return out << #EnumName "::" << static_cast<unsigned>(rttr::enumCast(e)); \
     }
 
 RTTR_ENUM_OUTPUT(nobShipYard::Mode)
 // LCOV_EXCL_STOP
 
 namespace {
-std::vector<Direction> FindRoadPath(const MapPoint fromPt, const MapPoint toPt, const GameWorldBase& world)
+
+using SmallSeaWorld = WorldFixture<CreateSeaWorld, 2, SmallSeaWorldDefault<2>::width, SmallSeaWorldDefault<2>::height>;
+
+std::vector<Direction> findRoadPath(const MapPoint fromPt, const MapPoint toPt, const GameWorldBase& world)
 {
-    return FindPathForRoad(world, fromPt, toPt, false);
+    return findPathForRoad(world, fromPt, toPt, false);
+}
+/// Helper to extract only the destinations(harbors) from the connections list
+std::set<const noRoadNode*> toHarbors(const std::vector<nobHarborBuilding::ShipConnection>& connections)
+{
+    std::set<const noRoadNode*> res;
+    std::transform(connections.begin(), connections.end(), std::inserter(res, res.begin()),
+                   [](const auto& con) { return con.dest; });
+    return res;
 }
 } // namespace
 
@@ -55,32 +67,82 @@ BOOST_AUTO_TEST_SUITE(SeafaringTestSuite)
 
 BOOST_FIXTURE_TEST_CASE(HarborPlacing, SeaWorldWithGCExecution<>)
 {
-    const GamePlayer& player = world.GetPlayer(curPlayer);
-    const BuildingRegister& buildings = player.GetBuildingRegister();
-    const MapPoint hqPos = player.GetHQPos();
+    const GamePlayer& player = world.getPlayer(curPlayer);
+    const BuildingRegister& buildings = player.getBuildingRegister();
+    const MapPoint hqPos = player.getHQPos();
     const SeaId seaId(1);
     const HarborId hbId(1);
-    const MapPoint hbPos = world.GetHarborPoint(hbId);
-    BOOST_TEST_REQUIRE(world.CalcDistance(hqPos, hbPos) < HQ_RADIUS);
+    const MapPoint hbPos = world.getHarborPoint(hbId);
+    BOOST_TEST_REQUIRE(world.calcDistance(hqPos, hbPos) < HQ_RADIUS);
 
     auto* harbor = dynamic_cast<nobHarborBuilding*>(
-      BuildingFactory::CreateBuilding(world, BuildingType::HarborBuilding, hbPos, curPlayer, Nation::Romans));
+      BuildingFactory::createBuilding(world, BuildingType::HarborBuilding, hbPos, curPlayer, Nation::Romans));
     BOOST_TEST_REQUIRE(harbor);
-    BOOST_TEST_REQUIRE(buildings.GetHarbors().size() == 1u); //-V807
-    BOOST_TEST_REQUIRE(buildings.GetHarbors().front() == harbor);
+    BOOST_TEST_REQUIRE(world.isHarborAtSea(hbId, seaId));
+    BOOST_TEST_REQUIRE(buildings.getHarbors().size() == 1u); //-V807
+    BOOST_TEST_REQUIRE(buildings.getHarbors().front() == harbor);
     // A harbor is also a storehouse
-    BOOST_TEST_REQUIRE(buildings.GetStorehouses().size() == 2u);
-    BOOST_TEST_REQUIRE(buildings.GetHarbors().back() == harbor);
-    std::vector<nobHarborBuilding*> harbors;
-    BOOST_TEST_REQUIRE(world.GetNode(MapPoint(0, 0)).seaId == seaId);
-    BOOST_TEST_REQUIRE(world.GetSeaId(hbId, Direction::NorthEast) == seaId);
-    player.AddHarborsAtSea(harbors, seaId);
-    BOOST_TEST_REQUIRE(harbors.size() == 1u);
-    BOOST_TEST_REQUIRE(harbors.front() == harbor);
+    BOOST_TEST_REQUIRE(buildings.getStorehouses().size() == 2u);
+    BOOST_TEST_REQUIRE(buildings.getHarbors().back() == harbor);
+    BOOST_TEST_REQUIRE(world.getNode(MapPoint(0, 0)).seaId == seaId);
+    BOOST_TEST_REQUIRE(world.getSeaId(hbId, Direction::NorthEast) == seaId);
 
-    const std::vector<Direction> road = FindRoadPath(world.GetNeighbour(hqPos, Direction::SouthEast),
-                                                     world.GetNeighbour(hbPos, Direction::SouthEast), world);
+    const std::vector<Direction> road = findRoadPath(world.getNeighbour(hqPos, Direction::SouthEast),
+                                                     world.getNeighbour(hbPos, Direction::SouthEast), world);
     BOOST_TEST_REQUIRE(!road.empty());
+}
+
+BOOST_FIXTURE_TEST_CASE(ShipConnections, SmallSeaWorld)
+{
+    unsigned curPlayer = 0;
+    const auto createHarbor = [this, &curPlayer](HarborId hbId) -> nobHarborBuilding& {
+        MapPoint hbPos = world.getHarborPoint(hbId);
+        auto* harbor = static_cast<nobHarborBuilding*>(
+          BuildingFactory::createBuilding(world, BuildingType::HarborBuilding, hbPos, curPlayer, Nation::Romans));
+        BOOST_TEST_REQUIRE(harbor);
+        return *harbor;
+    };
+    /* Layout of harbors (1 inner + 1 outer sea)
+     *       1
+     *       2
+     * 3  4      5  6
+     *       7
+     *       8
+     */
+    // I.e.:
+    constexpr SeaId sea1(1);
+    constexpr SeaId sea2(2);
+    BOOST_TEST(world.isHarborAtSea(HarborId(1), sea1));
+    BOOST_TEST(world.isHarborAtSea(HarborId(3), sea1));
+    BOOST_TEST(world.isHarborAtSea(HarborId(6), sea1));
+    BOOST_TEST(world.isHarborAtSea(HarborId(8), sea1));
+
+    BOOST_TEST(world.isHarborAtSea(HarborId(2), sea2));
+    BOOST_TEST(world.isHarborAtSea(HarborId(4), sea2));
+    BOOST_TEST(world.isHarborAtSea(HarborId(5), sea2));
+    BOOST_TEST(world.isHarborAtSea(HarborId(7), sea2));
+
+    const auto& hb1 = createHarbor(HarborId(1));
+    // No other harbor
+    BOOST_TEST(hb1.getShipConnections().empty());
+    const auto& hb2 = createHarbor(HarborId(2));
+    // Different seas
+    BOOST_TEST(hb1.getShipConnections().empty());
+    BOOST_TEST(hb2.getShipConnections().empty());
+    using harbors_t = std::set<const noRoadNode*>;
+    // 3 and 1 share sea
+    const auto& hb3 = createHarbor(HarborId(3));
+    BOOST_TEST(toHarbors(hb1.getShipConnections()) == harbors_t{&hb3});
+    BOOST_TEST(hb2.getShipConnections().empty());
+    BOOST_TEST(toHarbors(hb3.getShipConnections()) == harbors_t{&hb1});
+    // 2,4,5 share sea
+    const auto& hb4 = createHarbor(HarborId(4));
+    const auto& hb5 = createHarbor(HarborId(5));
+    BOOST_TEST(toHarbors(hb1.getShipConnections()) == harbors_t{&hb3});
+    BOOST_TEST(toHarbors(hb2.getShipConnections()) == (harbors_t{&hb4, &hb5}));
+    BOOST_TEST(toHarbors(hb3.getShipConnections()) == harbors_t{&hb1});
+    BOOST_TEST(toHarbors(hb4.getShipConnections()) == (harbors_t{&hb2, &hb5}));
+    BOOST_TEST(toHarbors(hb5.getShipConnections()) == (harbors_t{&hb2, &hb4}));
 }
 
 BOOST_FIXTURE_TEST_CASE(ShipBuilding, SeaWorldWithGCExecution<>)
@@ -88,58 +150,58 @@ BOOST_FIXTURE_TEST_CASE(ShipBuilding, SeaWorldWithGCExecution<>)
     addStartResources();
     initGameRNG();
 
-    const GamePlayer& player = world.GetPlayer(curPlayer);
-    const MapPoint hqPos = player.GetHQPos();
-    const MapPoint hqFlagPos = world.GetNeighbour(hqPos, Direction::SouthEast);
+    const GamePlayer& player = world.getPlayer(curPlayer);
+    const MapPoint hqPos = player.getHQPos();
+    const MapPoint hqFlagPos = world.getNeighbour(hqPos, Direction::SouthEast);
     const HarborId hbId(1);
-    const MapPoint hbPos = world.GetHarborPoint(hbId);
+    const MapPoint hbPos = world.getHarborPoint(hbId);
     const MapPoint shipyardPos(hqPos.x + 3, hqPos.y - 5);
 
     auto* harbor = dynamic_cast<nobHarborBuilding*>(
-      BuildingFactory::CreateBuilding(world, BuildingType::HarborBuilding, hbPos, curPlayer, Nation::Romans));
+      BuildingFactory::createBuilding(world, BuildingType::HarborBuilding, hbPos, curPlayer, Nation::Romans));
     BOOST_TEST_REQUIRE(harbor);
-    std::vector<Direction> road = FindRoadPath(hqFlagPos, world.GetNeighbour(hbPos, Direction::SouthEast), world);
+    std::vector<Direction> road = findRoadPath(hqFlagPos, world.getNeighbour(hbPos, Direction::SouthEast), world);
     BOOST_TEST_REQUIRE(!road.empty());
     this->BuildRoad(hqFlagPos, false, road);
     MapPoint curPt = hqFlagPos;
     for(auto i : road)
     {
-        curPt = world.GetNeighbour(curPt, i);
+        curPt = world.getNeighbour(curPt, i);
         this->SetFlag(curPt);
     }
-    BOOST_TEST_REQUIRE(world.GetBQ(shipyardPos, curPlayer) == BuildingQuality::Castle);
+    BOOST_TEST_REQUIRE(world.getBQ(shipyardPos, curPlayer) == BuildingQuality::Castle);
     auto* shipYard = dynamic_cast<nobShipYard*>(
-      BuildingFactory::CreateBuilding(world, BuildingType::Shipyard, shipyardPos, curPlayer, Nation::Romans));
+      BuildingFactory::createBuilding(world, BuildingType::Shipyard, shipyardPos, curPlayer, Nation::Romans));
     BOOST_TEST_REQUIRE(shipYard);
-    road = FindRoadPath(hqFlagPos, world.GetNeighbour(shipyardPos, Direction::SouthEast), world);
+    road = findRoadPath(hqFlagPos, world.getNeighbour(shipyardPos, Direction::SouthEast), world);
     BOOST_TEST_REQUIRE(!road.empty());
     this->BuildRoad(hqFlagPos, false, road);
-    BOOST_TEST_REQUIRE(shipYard->GetMode() == nobShipYard::Mode::Boats); //-V522
+    BOOST_TEST_REQUIRE(shipYard->getMode() == nobShipYard::Mode::Boats); //-V522
     this->SetShipYardMode(shipyardPos, false);
-    BOOST_TEST_REQUIRE(shipYard->GetMode() == nobShipYard::Mode::Boats);
+    BOOST_TEST_REQUIRE(shipYard->getMode() == nobShipYard::Mode::Boats);
     this->SetShipYardMode(shipyardPos, true);
-    BOOST_TEST_REQUIRE(shipYard->GetMode() == nobShipYard::Mode::Ships);
+    BOOST_TEST_REQUIRE(shipYard->getMode() == nobShipYard::Mode::Ships);
     this->SetShipYardMode(shipyardPos, true);
-    BOOST_TEST_REQUIRE(shipYard->GetMode() == nobShipYard::Mode::Ships);
+    BOOST_TEST_REQUIRE(shipYard->getMode() == nobShipYard::Mode::Ships);
     this->SetShipYardMode(shipyardPos, false);
-    BOOST_TEST_REQUIRE(shipYard->GetMode() == nobShipYard::Mode::Boats);
+    BOOST_TEST_REQUIRE(shipYard->getMode() == nobShipYard::Mode::Boats);
     this->SetShipYardMode(shipyardPos, true);
-    BOOST_TEST_REQUIRE(shipYard->GetMode() == nobShipYard::Mode::Ships);
+    BOOST_TEST_REQUIRE(shipYard->getMode() == nobShipYard::Mode::Ships);
 
-    world.GetPostMgr().AddPostBox(curPlayer);
-    PostBox& postBox = *world.GetPostMgr().GetPostBox(curPlayer);
-    postBox.Clear();
+    world.getPostMgr().addPostBox(curPlayer);
+    PostBox& postBox = *world.getPostMgr().getPostBox(curPlayer);
+    postBox.clear();
     // Ship building takes 10 steps with ~500 GFs each. +600 GF to let wares and people reach the site
-    RTTR_EXEC_TILL(5600, postBox.GetNumMsgs() > 0);
+    RTTR_EXEC_TILL(5600, postBox.getNumMsgs() > 0);
     // There should be a msg telling the player about the new ship
-    BOOST_TEST_REQUIRE(postBox.GetNumMsgs() == 1u);
-    const auto* msg = dynamic_cast<const ShipPostMsg*>(postBox.GetMsg(0));
+    BOOST_TEST_REQUIRE(postBox.getNumMsgs() == 1u);
+    const auto* msg = dynamic_cast<const ShipPostMsg*>(postBox.getMsg(0));
     BOOST_TEST_REQUIRE(msg);
-    BOOST_TEST_REQUIRE(player.GetNumShips() == 1u);
-    BOOST_TEST_REQUIRE(player.GetShips().size() == 1u);
-    noShip* ship = player.GetShipByID(0);
+    BOOST_TEST_REQUIRE(player.getNumShips() == 1u);
+    BOOST_TEST_REQUIRE(player.getShips().size() == 1u);
+    noShip* ship = player.getShipByID(0);
     BOOST_TEST_REQUIRE(ship);
-    BOOST_TEST_REQUIRE(player.GetShipID(*ship) == 0u);
+    BOOST_TEST_REQUIRE(player.getShipID(*ship) == 0u);
 }
 
 template<unsigned T_numPlayers = 3, unsigned T_hbId = 1, unsigned T_width = SeaWorldDefault::width,
@@ -153,44 +215,44 @@ struct ShipReadyFixture : public SeaWorldWithGCExecution<T_numPlayers, T_width, 
     PostBox* postBox;
     ShipReadyFixture()
     {
-        GamePlayer& player = world.GetPlayer(curPlayer);
-        const MapPoint hqPos = player.GetHQPos();
-        const MapPoint hqFlagPos = world.GetNeighbour(hqPos, Direction::SouthEast);
-        const MapPoint hbPos = world.GetHarborPoint(HarborId(T_hbId));
-        world.GetPostMgr().AddPostBox(curPlayer);
-        postBox = world.GetPostMgr().GetPostBox(curPlayer);
+        GamePlayer& player = world.getPlayer(curPlayer);
+        const MapPoint hqPos = player.getHQPos();
+        const MapPoint hqFlagPos = world.getNeighbour(hqPos, Direction::SouthEast);
+        const MapPoint hbPos = world.getHarborPoint(HarborId(T_hbId));
+        world.getPostMgr().addPostBox(curPlayer);
+        postBox = world.getPostMgr().getPostBox(curPlayer);
 
         auto* harbor = dynamic_cast<nobHarborBuilding*>(
-          BuildingFactory::CreateBuilding(world, BuildingType::HarborBuilding, hbPos, curPlayer, Nation::Romans));
+          BuildingFactory::createBuilding(world, BuildingType::HarborBuilding, hbPos, curPlayer, Nation::Romans));
         BOOST_TEST_REQUIRE(harbor);
-        world.RecalcBQAroundPointBig(hbPos);
-        std::vector<Direction> road = FindRoadPath(hqFlagPos, world.GetNeighbour(hbPos, Direction::SouthEast), world);
+        world.recalcBQAroundPointBig(hbPos);
+        std::vector<Direction> road = findRoadPath(hqFlagPos, world.getNeighbour(hbPos, Direction::SouthEast), world);
         BOOST_TEST_REQUIRE(!road.empty());
         this->BuildRoad(hqFlagPos, false, road);
         MapPoint curPt = hqFlagPos;
         for(auto& i : road)
         {
-            curPt = world.GetNeighbour(curPt, i);
+            curPt = world.getNeighbour(curPt, i);
             this->SetFlag(curPt);
         }
 
         MapPoint shipPos(hbPos.x, hbPos.y - 3);
-        if(!world.IsSeaPoint(shipPos))
+        if(!world.isSeaPoint(shipPos))
             shipPos.y += 6;
-        BOOST_TEST_REQUIRE(world.IsSeaPoint(shipPos));
-        auto& ship = world.AddFigure(shipPos, std::make_unique<noShip>(shipPos, curPlayer));
-        player.RegisterShip(ship);
+        BOOST_TEST_REQUIRE(world.isSeaPoint(shipPos));
+        auto& ship = world.addFigure(shipPos, std::make_unique<noShip>(shipPos, curPlayer));
+        player.registerShip(ship);
 
-        BOOST_TEST_REQUIRE(player.GetNumShips() == 1u);
-        postBox->Clear();
+        BOOST_TEST_REQUIRE(player.getNumShips() == 1u);
+        postBox->clear();
         initGameRNG();
     }
 
-    ShipDirection GetShipDir(const noShip& ship, HarborId targetHbId) const
+    ShipDirection getShipDir(const noShip& ship, HarborId targetHbId) const
     {
         for(const auto dir : helpers::enumRange<ShipDirection>())
         {
-            if(world.GetNextFreeHarborPoint(ship.GetPos(), ship.GetCurrentHarbor(), dir, ship.GetPlayerId())
+            if(world.getNextFreeHarborPoint(ship.getPos(), ship.getCurrentHarbor(), dir, ship.getPlayerId())
                == targetHbId)
                 return dir;
         }
@@ -203,298 +265,298 @@ BOOST_FIXTURE_TEST_CASE(ExplorationExpedition, ShipReadyFixture<>)
 {
     curPlayer = 0;
     addStartResources();
-    const GamePlayer& player = world.GetPlayer(curPlayer);
-    const noShip& ship = ensureNonNull(player.GetShipByID(0));
-    const nobHarborBuilding& harbor = *player.GetBuildingRegister().GetHarbors().front();
-    const MapPoint hbPos = harbor.GetPos();
-    const HarborId hbId = world.GetHarborPointID(hbPos);
-    BOOST_TEST_REQUIRE(ship.IsIdling());
-    BOOST_TEST_REQUIRE(!harbor.IsExplorationExpeditionActive());
+    const GamePlayer& player = world.getPlayer(curPlayer);
+    const noShip& ship = ensureNonNull(player.getShipByID(0));
+    const nobHarborBuilding& harbor = *player.getBuildingRegister().getHarbors().front();
+    const MapPoint hbPos = harbor.getPos();
+    const HarborId hbId = world.getHarborPointID(hbPos);
+    BOOST_TEST_REQUIRE(ship.isIdling());
+    BOOST_TEST_REQUIRE(!harbor.isExplorationExpeditionActive());
     this->StartStopExplorationExpedition(hbPos, true);
-    BOOST_TEST_REQUIRE(harbor.IsExplorationExpeditionActive());
+    BOOST_TEST_REQUIRE(harbor.isExplorationExpeditionActive());
     // Expedition not ready, ship still idling
-    BOOST_TEST_REQUIRE(ship.IsIdling());
+    BOOST_TEST_REQUIRE(ship.isIdling());
 
     // Wait till scouts arrive
-    RTTR_EXEC_TILL(380, !ship.IsIdling());
-    BOOST_TEST_REQUIRE(ship.IsGoingToHarbor(harbor));
-    BOOST_TEST_REQUIRE(ship.GetTargetHarbor() == hbId);
-    BOOST_TEST_REQUIRE(player.GetShipsToHarbor(harbor) == 1u);
+    RTTR_EXEC_TILL(380, !ship.isIdling());
+    BOOST_TEST_REQUIRE(ship.isGoingToHarbor(harbor));
+    BOOST_TEST_REQUIRE(ship.getTargetHarbor() == hbId);
+    BOOST_TEST_REQUIRE(player.getShipsToHarbor(harbor) == 1u);
 
     // No available scouts
-    BOOST_TEST_REQUIRE(harbor.GetNumRealFigures(Job::Scout) == 0u);
+    BOOST_TEST_REQUIRE(harbor.getNumRealFigures(Job::Scout) == 0u);
     // Stop it
     this->StartStopExplorationExpedition(hbPos, true);
-    BOOST_TEST_REQUIRE(harbor.IsExplorationExpeditionActive());
+    BOOST_TEST_REQUIRE(harbor.isExplorationExpeditionActive());
     this->StartStopExplorationExpedition(hbPos, false);
-    BOOST_TEST_REQUIRE(!harbor.IsExplorationExpeditionActive());
+    BOOST_TEST_REQUIRE(!harbor.isExplorationExpeditionActive());
     this->StartStopExplorationExpedition(hbPos, false);
-    BOOST_TEST_REQUIRE(!harbor.IsExplorationExpeditionActive());
+    BOOST_TEST_REQUIRE(!harbor.isExplorationExpeditionActive());
     // Scouts available again
-    BOOST_TEST_REQUIRE(harbor.GetNumRealFigures(Job::Scout) == 3u);
+    BOOST_TEST_REQUIRE(harbor.getNumRealFigures(Job::Scout) == 3u);
 
     // Let ship arrive
-    RTTR_EXEC_TILL(180, ship.IsIdling());
-    BOOST_TEST_REQUIRE(!ship.IsGoingToHarbor(harbor));
-    BOOST_TEST_REQUIRE(player.GetShipsToHarbor(harbor) == 0u);
-    BOOST_TEST_REQUIRE(!ship.GetTargetHarbor());
-    BOOST_TEST_REQUIRE(!ship.GetHomeHarbor());
+    RTTR_EXEC_TILL(180, ship.isIdling());
+    BOOST_TEST_REQUIRE(!ship.isGoingToHarbor(harbor));
+    BOOST_TEST_REQUIRE(player.getShipsToHarbor(harbor) == 0u);
+    BOOST_TEST_REQUIRE(!ship.getTargetHarbor());
+    BOOST_TEST_REQUIRE(!ship.getHomeHarbor());
 
     // We want the ship to only scout unexplored harbors, so set all but one to visible
-    world.GetNodeWriteable(world.GetHarborPoint(HarborId(6))).fow[curPlayer].visibility = Visibility::Visible; //-V807
+    world.getNodeWriteable(world.getHarborPoint(HarborId(6))).fow[curPlayer].visibility = Visibility::Visible; //-V807
     // Team visibility, so set one to own team
-    world.GetPlayer(curPlayer).team = Team::Team1;
-    world.GetPlayer(1).team = Team::Team1;
-    world.GetPlayer(curPlayer).MakeStartPacts();
-    world.GetPlayer(1).MakeStartPacts();
-    world.GetNodeWriteable(world.GetHarborPoint(HarborId(3))).fow[1].visibility = Visibility::Visible;
+    world.getPlayer(curPlayer).team = Team::Team1;
+    world.getPlayer(1).team = Team::Team1;
+    world.getPlayer(curPlayer).makeStartPacts();
+    world.getPlayer(1).makeStartPacts();
+    world.getNodeWriteable(world.getHarborPoint(HarborId(3))).fow[1].visibility = Visibility::Visible;
     HarborId targetHbId(8);
 
     // Start again (everything is here)
     this->StartStopExplorationExpedition(hbPos, true);
     // ...so we can start right now
-    BOOST_TEST_REQUIRE(ship.IsOnExplorationExpedition());
+    BOOST_TEST_REQUIRE(ship.isOnExplorationExpedition());
     // Load and start
     RTTR_SKIP_GFS(202);
-    BOOST_TEST_REQUIRE(ship.GetHomeHarbor() == hbId);
-    BOOST_TEST_REQUIRE(ship.GetTargetHarbor() == targetHbId);
+    BOOST_TEST_REQUIRE(ship.getHomeHarbor() == hbId);
+    BOOST_TEST_REQUIRE(ship.getTargetHarbor() == targetHbId);
 
-    unsigned distance = world.CalcDistance(hbPos, world.GetHarborPoint(targetHbId));
+    unsigned distance = world.calcDistance(hbPos, world.getHarborPoint(targetHbId));
     // Let the ship scout the harbor
-    RTTR_EXEC_TILL(distance * 2 * 20, !ship.IsMoving());
-    BOOST_TEST_REQUIRE(ship.IsOnExplorationExpedition());
-    BOOST_TEST_REQUIRE(world.CalcDistance(world.GetHarborPoint(targetHbId), ship.GetPos()) <= 2u);
+    RTTR_EXEC_TILL(distance * 2 * 20, !ship.isMoving());
+    BOOST_TEST_REQUIRE(ship.isOnExplorationExpedition());
+    BOOST_TEST_REQUIRE(world.calcDistance(world.getHarborPoint(targetHbId), ship.getPos()) <= 2u);
     // Now the ship waits and will select the next harbor. We allow another one:
     HarborId nextHbId(6);
-    world.GetNodeWriteable(world.GetHarborPoint(nextHbId)).fow[curPlayer].visibility = Visibility::FogOfWar;
-    RTTR_EXEC_TILL(350, ship.IsMoving());
-    BOOST_TEST_REQUIRE(ship.GetHomeHarbor() == hbId);
-    BOOST_TEST_REQUIRE(ship.GetTargetHarbor() == nextHbId);
-    distance = world.CalcDistance(ship.GetPos(), world.GetHarborPoint(nextHbId));
+    world.getNodeWriteable(world.getHarborPoint(nextHbId)).fow[curPlayer].visibility = Visibility::FogOfWar;
+    RTTR_EXEC_TILL(350, ship.isMoving());
+    BOOST_TEST_REQUIRE(ship.getHomeHarbor() == hbId);
+    BOOST_TEST_REQUIRE(ship.getTargetHarbor() == nextHbId);
+    distance = world.calcDistance(ship.getPos(), world.getHarborPoint(nextHbId));
     // Let the ship scout the harbor
-    RTTR_EXEC_TILL(distance * 2 * 20, !ship.IsMoving());
-    BOOST_TEST_REQUIRE(ship.IsOnExplorationExpedition());
-    BOOST_TEST_REQUIRE(world.CalcDistance(world.GetHarborPoint(nextHbId), ship.GetPos()) <= 2u);
+    RTTR_EXEC_TILL(distance * 2 * 20, !ship.isMoving());
+    BOOST_TEST_REQUIRE(ship.isOnExplorationExpedition());
+    BOOST_TEST_REQUIRE(world.calcDistance(world.getHarborPoint(nextHbId), ship.getPos()) <= 2u);
 
     // Now disallow the first harbor so ship returns home
-    world.GetNodeWriteable(world.GetHarborPoint(targetHbId)).fow[curPlayer].visibility = Visibility::Visible;
+    world.getNodeWriteable(world.getHarborPoint(targetHbId)).fow[curPlayer].visibility = Visibility::Visible;
 
-    RTTR_EXEC_TILL(350, ship.IsMoving());
-    BOOST_TEST_REQUIRE(ship.GetHomeHarbor() == hbId);
-    BOOST_TEST_REQUIRE(ship.GetTargetHarbor() == hbId);
+    RTTR_EXEC_TILL(350, ship.isMoving());
+    BOOST_TEST_REQUIRE(ship.getHomeHarbor() == hbId);
+    BOOST_TEST_REQUIRE(ship.getTargetHarbor() == hbId);
 
-    distance = world.CalcDistance(ship.GetPos(), world.GetHarborPoint(hbId));
+    distance = world.calcDistance(ship.getPos(), world.getHarborPoint(hbId));
     // And at some time it should return home
-    RTTR_EXEC_TILL(distance * 2 * 20 + 200, ship.IsIdling());
+    RTTR_EXEC_TILL(distance * 2 * 20 + 200, ship.isIdling());
     const SeaId seaId(1);
-    BOOST_TEST_REQUIRE(ship.GetSeaID() == seaId);
-    BOOST_TEST_REQUIRE(ship.GetPos() == world.GetCoastalPoint(hbId, seaId));
+    BOOST_TEST_REQUIRE(ship.getSeaID() == seaId);
+    BOOST_TEST_REQUIRE(ship.getPos() == world.getCoastalPoint(hbId, seaId));
 
     // Now try to start an expedition but all harbors are explored -> Load, Unload, Idle
-    world.GetNodeWriteable(world.GetHarborPoint(nextHbId)).fow[curPlayer].visibility = Visibility::Visible;
+    world.getNodeWriteable(world.getHarborPoint(nextHbId)).fow[curPlayer].visibility = Visibility::Visible;
     this->StartStopExplorationExpedition(hbPos, true);
-    BOOST_TEST_REQUIRE(ship.IsOnExplorationExpedition());
-    RTTR_EXEC_TILL(2 * 200 + 5, ship.IsIdling());
+    BOOST_TEST_REQUIRE(ship.isOnExplorationExpedition());
+    RTTR_EXEC_TILL(2 * 200 + 5, ship.isIdling());
 }
 
 BOOST_FIXTURE_TEST_CASE(DestroyHomeOnExplExp, ShipReadyFixture<2>)
 {
     addStartResources();
     curPlayer = 0;
-    const GamePlayer& player = world.GetPlayer(curPlayer);
-    const noShip& ship = ensureNonNull(player.GetShipByID(0));
-    const nobHarborBuilding& harbor = *player.GetBuildingRegister().GetHarbors().front();
-    const MapPoint hbPos = harbor.GetPos();
-    const HarborId hbId = world.GetHarborPointID(hbPos);
-    unsigned numScouts = player.GetInventory()[Job::Scout]; //-V807
-    BOOST_TEST_REQUIRE(ship.IsIdling());
+    const GamePlayer& player = world.getPlayer(curPlayer);
+    const noShip& ship = ensureNonNull(player.getShipByID(0));
+    const nobHarborBuilding& harbor = *player.getBuildingRegister().getHarbors().front();
+    const MapPoint hbPos = harbor.getPos();
+    const HarborId hbId = world.getHarborPointID(hbPos);
+    unsigned numScouts = player.getInventory()[Job::Scout]; //-V807
+    BOOST_TEST_REQUIRE(ship.isIdling());
 
     // We want the ship to only scout unexplored harbors, so set all but one to visible
-    world.GetPlayer(curPlayer).team = Team::Team1;
-    world.GetPlayer(1).team = Team::Team1;
-    world.GetPlayer(curPlayer).MakeStartPacts();
-    world.GetPlayer(1).MakeStartPacts();
+    world.getPlayer(curPlayer).team = Team::Team1;
+    world.getPlayer(1).team = Team::Team1;
+    world.getPlayer(curPlayer).makeStartPacts();
+    world.getPlayer(1).makeStartPacts();
 
-    world.GetNodeWriteable(world.GetHarborPoint(HarborId(6))).fow[1].visibility = Visibility::Visible;
-    world.GetNodeWriteable(world.GetHarborPoint(HarborId(3))).fow[1].visibility = Visibility::Visible;
+    world.getNodeWriteable(world.getHarborPoint(HarborId(6))).fow[1].visibility = Visibility::Visible;
+    world.getNodeWriteable(world.getHarborPoint(HarborId(3))).fow[1].visibility = Visibility::Visible;
     HarborId targetHbId(8);
     this->StartStopExplorationExpedition(hbPos, true);
 
     // Start it
-    RTTR_EXEC_TILL(600, ship.IsOnExplorationExpedition() && ship.IsMoving());
+    RTTR_EXEC_TILL(600, ship.isOnExplorationExpedition() && ship.isMoving());
     // Incorporate recruitment
-    BOOST_TEST_REQUIRE(player.GetInventory()[Job::Scout] >= numScouts);
-    numScouts = player.GetInventory()[Job::Scout];
+    BOOST_TEST_REQUIRE(player.getInventory()[Job::Scout] >= numScouts);
+    numScouts = player.getInventory()[Job::Scout];
 
-    BOOST_TEST_REQUIRE(ship.GetHomeHarbor() == hbId);
-    BOOST_TEST_REQUIRE(ship.GetTargetHarbor() == targetHbId);
+    BOOST_TEST_REQUIRE(ship.getHomeHarbor() == hbId);
+    BOOST_TEST_REQUIRE(ship.getTargetHarbor() == targetHbId);
 
     // Run till ship is coming back
-    RTTR_EXEC_TILL(1000, ship.GetTargetHarbor() == hbId);
+    RTTR_EXEC_TILL(1000, ship.getTargetHarbor() == hbId);
     // Avoid that it goes back to that point
-    world.GetNodeWriteable(world.GetHarborPoint(targetHbId)).fow[1].visibility = Visibility::Visible;
+    world.getNodeWriteable(world.getHarborPoint(targetHbId)).fow[1].visibility = Visibility::Visible;
 
     // Destroy home harbor
-    world.DestroyNO(hbPos);
-    RTTR_EXEC_TILL(2000, ship.IsLost());
-    BOOST_TEST_REQUIRE(!ship.IsMoving());
+    world.destroyNO(hbPos);
+    RTTR_EXEC_TILL(2000, ship.isLost());
+    BOOST_TEST_REQUIRE(!ship.isMoving());
 
-    MapPoint newHbPos = world.GetHarborPoint(HarborId(6));
+    MapPoint newHbPos = world.getHarborPoint(HarborId(6));
     auto* newHarbor = dynamic_cast<nobHarborBuilding*>(
-      BuildingFactory::CreateBuilding(world, BuildingType::HarborBuilding, newHbPos, curPlayer, Nation::Romans));
+      BuildingFactory::createBuilding(world, BuildingType::HarborBuilding, newHbPos, curPlayer, Nation::Romans));
 
-    BOOST_TEST_REQUIRE(!ship.IsLost());
-    BOOST_TEST_REQUIRE(ship.IsMoving());
-    RTTR_EXEC_TILL(1200, ship.IsIdling());
-    BOOST_TEST(player.GetInventory()[Job::Scout] == numScouts);
-    BOOST_TEST(newHarbor->GetNumRealFigures(Job::Scout) == newHarbor->GetNumVisualFigures(Job::Scout)); //-V522
-    BOOST_TEST(newHarbor->GetNumRealFigures(Job::Scout)
-                 + world.GetSpecObj<nobBaseWarehouse>(player.GetHQPos())->GetNumRealFigures(Job::Scout)
+    BOOST_TEST_REQUIRE(!ship.isLost());
+    BOOST_TEST_REQUIRE(ship.isMoving());
+    RTTR_EXEC_TILL(1200, ship.isIdling());
+    BOOST_TEST(player.getInventory()[Job::Scout] == numScouts);
+    BOOST_TEST(newHarbor->getNumRealFigures(Job::Scout) == newHarbor->getNumVisualFigures(Job::Scout)); //-V522
+    BOOST_TEST(newHarbor->getNumRealFigures(Job::Scout)
+                 + world.getSpecObj<nobBaseWarehouse>(player.getHQPos())->getNumRealFigures(Job::Scout)
                == numScouts);
 }
 
 BOOST_FIXTURE_TEST_CASE(Expedition, ShipReadyFixture<>)
 {
     addStartResources();
-    const GamePlayer& player = world.GetPlayer(curPlayer);
-    const noShip& ship = ensureNonNull(player.GetShipByID(0));
-    const nobHarborBuilding& harbor = *player.GetBuildingRegister().GetHarbors().front();
-    const MapPoint hbPos = harbor.GetPos();
-    BOOST_TEST_REQUIRE(ship.IsIdling());
-    BOOST_TEST_REQUIRE(!harbor.IsExpeditionActive());
+    const GamePlayer& player = world.getPlayer(curPlayer);
+    const noShip& ship = ensureNonNull(player.getShipByID(0));
+    const nobHarborBuilding& harbor = *player.getBuildingRegister().getHarbors().front();
+    const MapPoint hbPos = harbor.getPos();
+    BOOST_TEST_REQUIRE(ship.isIdling());
+    BOOST_TEST_REQUIRE(!harbor.isExpeditionActive());
     this->StartStopExpedition(hbPos, true);
-    BOOST_TEST_REQUIRE(harbor.IsExpeditionActive());
+    BOOST_TEST_REQUIRE(harbor.isExpeditionActive());
     // Expedition not ready, ship still idling
-    BOOST_TEST_REQUIRE(ship.IsIdling());
+    BOOST_TEST_REQUIRE(ship.isIdling());
 
     // Wait till wares arrive
-    RTTR_EXEC_TILL(3400, !ship.IsIdling());
+    RTTR_EXEC_TILL(3400, !ship.isIdling());
     // Expedition ready, ship ordered
-    BOOST_TEST_REQUIRE(ship.IsGoingToHarbor(harbor));
-    BOOST_TEST_REQUIRE(player.GetShipsToHarbor(harbor) == 1u);
+    BOOST_TEST_REQUIRE(ship.isGoingToHarbor(harbor));
+    BOOST_TEST_REQUIRE(player.getShipsToHarbor(harbor) == 1u);
 
     // No available boards
-    BOOST_TEST_REQUIRE(harbor.GetNumRealWares(GoodType::Boards) == 0u);
+    BOOST_TEST_REQUIRE(harbor.getNumRealWares(GoodType::Boards) == 0u);
     // Stop it
     this->StartStopExpedition(hbPos, true);
-    BOOST_TEST_REQUIRE(harbor.IsExpeditionActive());
+    BOOST_TEST_REQUIRE(harbor.isExpeditionActive());
     this->StartStopExpedition(hbPos, false);
-    BOOST_TEST_REQUIRE(!harbor.IsExpeditionActive());
+    BOOST_TEST_REQUIRE(!harbor.isExpeditionActive());
     this->StartStopExpedition(hbPos, false);
-    BOOST_TEST_REQUIRE(!harbor.IsExpeditionActive());
+    BOOST_TEST_REQUIRE(!harbor.isExpeditionActive());
     // Boards available again
-    BOOST_TEST_REQUIRE(harbor.GetNumRealWares(GoodType::Boards) > 0u);
+    BOOST_TEST_REQUIRE(harbor.getNumRealWares(GoodType::Boards) > 0u);
 
     // Let ship arrive
-    RTTR_EXEC_TILL(180, ship.IsIdling());
-    BOOST_TEST_REQUIRE(!ship.IsGoingToHarbor(harbor));
-    BOOST_TEST_REQUIRE(player.GetShipsToHarbor(harbor) == 0u);
+    RTTR_EXEC_TILL(180, ship.isIdling());
+    BOOST_TEST_REQUIRE(!ship.isGoingToHarbor(harbor));
+    BOOST_TEST_REQUIRE(player.getShipsToHarbor(harbor) == 0u);
 
     // Start again (everything is here)
     this->StartStopExpedition(hbPos, true);
     // ...so we can start right now
-    BOOST_TEST_REQUIRE(ship.IsOnExpedition());
+    BOOST_TEST_REQUIRE(ship.isOnExpedition());
 
     // Wait for ship to be "loaded"
-    RTTR_EXEC_TILL(200, ship.IsWaitingForExpeditionInstructions());
+    RTTR_EXEC_TILL(200, ship.isWaitingForExpeditionInstructions());
     // Ship should be waiting for expedition instructions (where to go) and player should have received a message
-    BOOST_TEST_REQUIRE(ship.GetCurrentHarbor() == harbor.GetHarborPosID());
-    BOOST_TEST_REQUIRE(postBox->GetNumMsgs() == 1u);
-    const auto* msg = dynamic_cast<const ShipPostMsg*>(postBox->GetMsg(0));
+    BOOST_TEST_REQUIRE(ship.getCurrentHarbor() == harbor.getHarborPosID());
+    BOOST_TEST_REQUIRE(postBox->getNumMsgs() == 1u);
+    const auto* msg = dynamic_cast<const ShipPostMsg*>(postBox->getMsg(0));
     BOOST_TEST_REQUIRE(msg);
-    BOOST_TEST_REQUIRE(msg->GetPos() == ship.GetPos()); //-V522
+    BOOST_TEST_REQUIRE(msg->getPos() == ship.getPos()); //-V522
 
     // Harbor pos taken by other player
-    this->TravelToNextSpot(ShipDirection::SouthEast, player.GetShipID(ship));
-    BOOST_TEST_REQUIRE(ship.IsWaitingForExpeditionInstructions());
+    this->travelToNextSpot(ShipDirection::SouthEast, player.getShipID(ship));
+    BOOST_TEST_REQUIRE(ship.isWaitingForExpeditionInstructions());
 
     // Last free one (far south -> North is closer)
-    this->TravelToNextSpot(ShipDirection::North, player.GetShipID(ship));
-    BOOST_TEST_REQUIRE(!ship.IsWaitingForExpeditionInstructions());
-    BOOST_TEST_REQUIRE(ship.IsMoving());
+    this->travelToNextSpot(ShipDirection::North, player.getShipID(ship));
+    BOOST_TEST_REQUIRE(!ship.isWaitingForExpeditionInstructions());
+    BOOST_TEST_REQUIRE(ship.isMoving());
 
     unsigned gfsToDest;
-    RTTR_EXEC_TILL_CT_GF(1000, ship.IsWaitingForExpeditionInstructions(), gfsToDest);
+    RTTR_EXEC_TILL_CT_GF(1000, ship.isWaitingForExpeditionInstructions(), gfsToDest);
     HarborId hbId(8);
-    BOOST_TEST_REQUIRE(ship.GetCurrentHarbor() == hbId);
-    BOOST_TEST_REQUIRE(world.CalcDistance(ship.GetPos(), world.GetHarborPoint(hbId)) == 1u);
+    BOOST_TEST_REQUIRE(ship.getCurrentHarbor() == hbId);
+    BOOST_TEST_REQUIRE(world.calcDistance(ship.getPos(), world.getHarborPoint(hbId)) == 1u);
 
     // Cancel expedition -> Ship is going back to harbor
-    this->CancelExpedition(player.GetShipID(ship));
-    BOOST_TEST_REQUIRE(ship.IsMoving());
+    this->CancelExpedition(player.getShipID(ship));
+    BOOST_TEST_REQUIRE(ship.isMoving());
     // Let ship arrive and unload
-    RTTR_EXEC_TILL(gfsToDest + 300, ship.IsIdling());
+    RTTR_EXEC_TILL(gfsToDest + 300, ship.isIdling());
 
     // Start again (everything is here)
     this->StartStopExpedition(hbPos, true);
-    BOOST_TEST_REQUIRE(ship.IsOnExpedition());
+    BOOST_TEST_REQUIRE(ship.isOnExpedition());
 
     // Wait for ship to be "loaded"
-    RTTR_EXEC_TILL(200, ship.IsWaitingForExpeditionInstructions());
-    BOOST_TEST_REQUIRE(ship.GetCurrentHarbor() == harbor.GetHarborPosID());
+    RTTR_EXEC_TILL(200, ship.isWaitingForExpeditionInstructions());
+    BOOST_TEST_REQUIRE(ship.getCurrentHarbor() == harbor.getHarborPosID());
 
     // Try to found colony -> Fail
-    this->FoundColony(player.GetShipID(ship));
-    BOOST_TEST_REQUIRE(ship.IsWaitingForExpeditionInstructions());
+    this->foundColony(player.getShipID(ship));
+    BOOST_TEST_REQUIRE(ship.isWaitingForExpeditionInstructions());
     // Go back to free spot
-    this->TravelToNextSpot(ShipDirection::North, player.GetShipID(ship));
-    BOOST_TEST_REQUIRE(!ship.IsWaitingForExpeditionInstructions());
+    this->travelToNextSpot(ShipDirection::North, player.getShipID(ship));
+    BOOST_TEST_REQUIRE(!ship.isWaitingForExpeditionInstructions());
     for(unsigned gf = 0; gf < 2; gf++)
     {
         // Send commands that should be ignored as ship is not expecting them
-        this->FoundColony(player.GetShipID(ship));
-        BOOST_TEST_REQUIRE(ship.IsMoving());
-        this->TravelToNextSpot(ShipDirection::South, player.GetShipID(ship));
-        this->CancelExpedition(player.GetShipID(ship));
-        BOOST_TEST_REQUIRE(ship.IsMoving());
-        this->em.ExecuteNextGF();
+        this->foundColony(player.getShipID(ship));
+        BOOST_TEST_REQUIRE(ship.isMoving());
+        this->travelToNextSpot(ShipDirection::South, player.getShipID(ship));
+        this->CancelExpedition(player.getShipID(ship));
+        BOOST_TEST_REQUIRE(ship.isMoving());
+        this->em.executeNextGF();
     }
     // Go to destination
-    postBox->Clear();
+    postBox->clear();
     RTTR_SKIP_GFS(gfsToDest);
-    BOOST_TEST_REQUIRE(ship.IsWaitingForExpeditionInstructions());
+    BOOST_TEST_REQUIRE(ship.isWaitingForExpeditionInstructions());
     // This should again trigger a message
-    msg = dynamic_cast<const ShipPostMsg*>(postBox->GetMsg(0));
+    msg = dynamic_cast<const ShipPostMsg*>(postBox->getMsg(0));
     BOOST_TEST_REQUIRE(msg);
-    BOOST_TEST_REQUIRE(msg->GetPos() == ship.GetPos());
+    BOOST_TEST_REQUIRE(msg->getPos() == ship.getPos());
     // And now we can found a new colony
-    this->FoundColony(player.GetShipID(ship));
+    this->foundColony(player.getShipID(ship));
     // Ship is free again
-    BOOST_TEST_REQUIRE(ship.IsIdling());
-    const noBuildingSite* newHarbor = world.GetSpecObj<noBuildingSite>(world.GetHarborPoint(hbId));
+    BOOST_TEST_REQUIRE(ship.isIdling());
+    const noBuildingSite* newHarbor = world.getSpecObj<noBuildingSite>(world.getHarborPoint(hbId));
     BOOST_TEST_REQUIRE(newHarbor);
-    BOOST_TEST_REQUIRE(world.IsHarborBuildingSiteFromSea(newHarbor));
+    BOOST_TEST_REQUIRE(world.isHarborBuildingSiteFromSea(newHarbor));
     // And it should be completed after some time
-    RTTR_EXEC_TILL(5000, player.GetBuildingRegister().GetHarbors().size() > 1); //-V807
-    BOOST_TEST_REQUIRE(player.GetBuildingRegister().GetHarbors().size() == 2u);
+    RTTR_EXEC_TILL(5000, player.getBuildingRegister().getHarbors().size() > 1); //-V807
+    BOOST_TEST_REQUIRE(player.getBuildingRegister().getHarbors().size() == 2u);
 }
 
 using ShipReadyFixtureBig = ShipReadyFixture<1, 2, 64, 800>;
 
 BOOST_FIXTURE_TEST_CASE(LongDistanceTravel, ShipReadyFixtureBig)
 {
-    const GamePlayer& player = world.GetPlayer(curPlayer);
-    const noShip& ship = ensureNonNull(player.GetShipByID(0));
-    nobHarborBuilding& harbor = *player.GetBuildingRegister().GetHarbors().front();
-    const MapPoint hbPos = harbor.GetPos();
+    const GamePlayer& player = world.getPlayer(curPlayer);
+    const noShip& ship = ensureNonNull(player.getShipByID(0));
+    nobHarborBuilding& harbor = *player.getBuildingRegister().getHarbors().front();
+    const MapPoint hbPos = harbor.getPos();
     // Go to opposite one
     const HarborId targetHbId(7);
     // Make sure that the other harbor is far away
-    BOOST_TEST_REQUIRE(world.CalcHarborDistance(HarborId(2), targetHbId) > 600u);
+    BOOST_TEST_REQUIRE(world.getMinHarborDistance(harbor.getHarborPosID(), targetHbId) > 600u);
     // Add some scouts
-    harbor.AddToInventory(PeopleCounts::make(Job::Scout, 20), true);
+    harbor.addToInventory(PeopleCounts::make(Job::Scout, 20), true);
     // We want the ship to only scout unexplored harbors, so set all but one to visible
-    for(const auto i : helpers::idRange<HarborId>(world.GetNumHarborPoints()))
-        world.GetNodeWriteable(world.GetHarborPoint(i)).fow[curPlayer].visibility = Visibility::Visible;
-    world.GetNodeWriteable(world.GetHarborPoint(targetHbId)).fow[curPlayer].visibility = Visibility::Invisible;
+    for(const auto i : helpers::idRange<HarborId>(world.getNumHarborPoints()))
+        world.getNodeWriteable(world.getHarborPoint(i)).fow[curPlayer].visibility = Visibility::Visible;
+    world.getNodeWriteable(world.getHarborPoint(targetHbId)).fow[curPlayer].visibility = Visibility::Invisible;
     // Start an exploration expedition
     this->StartStopExplorationExpedition(hbPos, true);
-    BOOST_TEST_REQUIRE(harbor.IsExplorationExpeditionActive());
+    BOOST_TEST_REQUIRE(harbor.isExplorationExpeditionActive());
     // Wait till ship has arrived and starts loading
-    RTTR_EXEC_TILL(100, ship.IsOnExplorationExpedition());
+    RTTR_EXEC_TILL(100, ship.isOnExplorationExpedition());
     // Wait till ship has loaded scouts
-    RTTR_EXEC_TILL(200, ship.IsMoving());
-    BOOST_TEST_REQUIRE(ship.GetTargetHarbor() == targetHbId);
+    RTTR_EXEC_TILL(200, ship.isMoving());
+    BOOST_TEST_REQUIRE(ship.getTargetHarbor() == targetHbId);
 }
 
 namespace {
@@ -508,135 +570,135 @@ public:
     using Parent = WorldFixture<CreateWaterWorld, T_numPlayers, T_width, T_height>;
     using Parent::world;
 
-    GameWorld& GetWorld() override { return world; }
+    GameWorld& getWorld() override { return world; }
 
     nobHarborBuilding& createHarbor(HarborId hbPosId)
     {
-        MapPoint hbPos = world.GetHarborPoint(hbPosId);
+        MapPoint hbPos = world.getHarborPoint(hbPosId);
         auto* harbor = static_cast<nobHarborBuilding*>(
-          BuildingFactory::CreateBuilding(world, BuildingType::HarborBuilding, hbPos, curPlayer, Nation::Romans));
+          BuildingFactory::createBuilding(world, BuildingType::HarborBuilding, hbPos, curPlayer, Nation::Romans));
         BOOST_TEST_REQUIRE(harbor);
         GoodsAndPeopleCounts goods;
         goods[GoodType::Wood] = 10;
         goods[Job::Woodcutter] = 10;
-        harbor->AddToInventory(goods, true);
+        harbor->addToInventory(goods, true);
         return *harbor;
     }
 
     ShipAndHarborsReadyFixture()
     {
-        GamePlayer& player = world.GetPlayer(curPlayer);
+        GamePlayer& player = world.getPlayer(curPlayer);
         createHarbor(HarborId(1));
         createHarbor(HarborId(2));
 
-        MapPoint hbPos = world.GetHarborPoint(HarborId(1));
-        MapPoint shipPos = world.MakeMapPoint(hbPos - Position(2, 0));
-        BOOST_TEST_REQUIRE(world.IsSeaPoint(shipPos));
-        auto& ship = world.AddFigure(shipPos, std::make_unique<noShip>(shipPos, curPlayer));
-        player.RegisterShip(ship);
+        MapPoint hbPos = world.getHarborPoint(HarborId(1));
+        MapPoint shipPos = world.makeMapPoint(hbPos - Position(2, 0));
+        BOOST_TEST_REQUIRE(world.isSeaPoint(shipPos));
+        auto& ship = world.addFigure(shipPos, std::make_unique<noShip>(shipPos, curPlayer));
+        player.registerShip(ship);
 
-        BOOST_TEST_REQUIRE(player.GetNumShips() == 1u);
+        BOOST_TEST_REQUIRE(player.getNumShips() == 1u);
     }
 };
 
 void destroyBldAndFire(GameWorldBase& world, const MapPoint& pos)
 {
-    world.DestroyNO(pos);
+    world.destroyNO(pos);
     // Remove fire
-    world.DestroyNO(pos);
+    world.destroyNO(pos);
     // Remove burned wh if existing
-    for(noBase& fig : world.GetFigures(pos))
+    for(noBase& fig : world.getFigures(pos))
     {
-        if(fig.GetGOT() == GO_Type::Burnedwarehouse)
+        if(fig.getGOT() == GO_Type::Burnedwarehouse)
         {
             // Remove go-out event (not automatically done as the burned wh is never removed)
-            const GameEvent* ev = static_cast<TestEventManager&>(world.GetEvMgr()).GetObjEvents(fig).front();
-            world.GetEvMgr().RemoveEvent(ev);
-            world.RemoveFigure(pos, fig)->Destroy();
+            const GameEvent* ev = static_cast<TestEventManager&>(world.getEvMgr()).getObjEvents(fig).front();
+            world.getEvMgr().removeEvent(ev);
+            world.removeFigure(pos, fig)->destroy();
             break;
         }
     }
 }
 } // namespace
 
-BOOST_FIXTURE_TEST_CASE(HarborDestroyed, ShipAndHarborsReadyFixture<1>)
+BOOST_FIXTURE_TEST_CASE(harborDestroyed, ShipAndHarborsReadyFixture<1>)
 {
-    const GamePlayer& player = world.GetPlayer(curPlayer);
-    const noShip& ship = *player.GetShipByID(0);
+    const GamePlayer& player = world.getPlayer(curPlayer);
+    const noShip& ship = *player.getShipByID(0);
     constexpr HarborId hb1Id(1);
     constexpr HarborId hb2Id(2);
     constexpr HarborId hb3Id(3);
-    const MapPoint hb1Pos = world.GetHarborPoint(hb1Id);
-    const MapPoint hb2Pos = world.GetHarborPoint(hb2Id);
-    const MapPoint hb3Pos = world.GetHarborPoint(hb3Id);
+    const MapPoint hb1Pos = world.getHarborPoint(hb1Id);
+    const MapPoint hb2Pos = world.getHarborPoint(hb2Id);
+    const MapPoint hb3Pos = world.getHarborPoint(hb3Id);
 
     // Order goods
     SetInventorySetting(hb2Pos, GoodType::Wood, EInventorySetting::Collect);
     SetInventorySetting(hb2Pos, Job::Woodcutter, EInventorySetting::Collect);
 
     // Destroy home before load -> Abort after ship reaches harbor
-    RTTR_EXEC_TILL(90, ship.IsMoving());
+    RTTR_EXEC_TILL(90, ship.isMoving());
     destroyBldAndFire(world, hb1Pos);
-    RTTR_EXEC_TILL(10, !ship.IsMoving());
-    BOOST_TEST_REQUIRE(ship.IsIdling());
+    RTTR_EXEC_TILL(10, !ship.isMoving());
+    BOOST_TEST_REQUIRE(ship.isIdling());
 
     // Destroy home during load -> Continue
     createHarbor(hb1Id);
     // Just wait for re-order event and instantly go to loading as ship does not need to move
-    RTTR_EXEC_TILL(90, ship.IsLoading());
+    RTTR_EXEC_TILL(90, ship.isLoading());
     destroyBldAndFire(world, hb1Pos);
-    BOOST_TEST_REQUIRE(ship.IsLoading());
-    BOOST_TEST_REQUIRE(!ship.GetHomeHarbor());
-    RTTR_EXEC_TILL(300, ship.IsUnloading());
+    BOOST_TEST_REQUIRE(ship.isLoading());
+    BOOST_TEST_REQUIRE(!ship.getHomeHarbor());
+    RTTR_EXEC_TILL(300, ship.isUnloading());
     constexpr SeaId seaId(1);
-    BOOST_TEST_REQUIRE(ship.GetPos() == world.GetCoastalPoint(hb2Id, seaId));
-    RTTR_EXEC_TILL(200, ship.IsIdling());
+    BOOST_TEST_REQUIRE(ship.getPos() == world.getCoastalPoint(hb2Id, seaId));
+    RTTR_EXEC_TILL(200, ship.isIdling());
 
     // Destroy destination before load -> Abort after ship reaches harbor
     createHarbor(hb1Id);
-    RTTR_EXEC_TILL(90, ship.IsMoving());
+    RTTR_EXEC_TILL(90, ship.isMoving());
     destroyBldAndFire(world, hb2Pos);
-    RTTR_EXEC_TILL(200, !ship.IsMoving());
-    BOOST_TEST_REQUIRE(ship.IsIdling());
+    RTTR_EXEC_TILL(200, !ship.isMoving());
+    BOOST_TEST_REQUIRE(ship.isIdling());
 
     // Destroy destination during load -> Unload again
     createHarbor(hb2Id);
     // Order goods
     SetInventorySetting(hb2Pos, GoodType::Wood, EInventorySetting::Collect);
     SetInventorySetting(hb2Pos, Job::Woodcutter, EInventorySetting::Collect);
-    RTTR_EXEC_TILL(300, ship.IsLoading());
+    RTTR_EXEC_TILL(300, ship.isLoading());
     destroyBldAndFire(world, hb2Pos);
-    BOOST_TEST_REQUIRE(ship.IsUnloading());
-    RTTR_EXEC_TILL(200, ship.IsIdling());
+    BOOST_TEST_REQUIRE(ship.isUnloading());
+    RTTR_EXEC_TILL(200, ship.isIdling());
 
     // Destroy destination during driving -> Go back and unload
     createHarbor(hb2Id);
     // Order goods
     SetInventorySetting(hb2Pos, GoodType::Wood, EInventorySetting::Collect);
     SetInventorySetting(hb2Pos, Job::Woodcutter, EInventorySetting::Collect);
-    RTTR_EXEC_TILL(300, ship.IsLoading());
-    RTTR_EXEC_TILL(200, ship.IsMoving());
-    BOOST_TEST_REQUIRE(ship.GetHomeHarbor() == hb1Id);
-    BOOST_TEST_REQUIRE(ship.GetTargetHarbor() == hb2Id);
+    RTTR_EXEC_TILL(300, ship.isLoading());
+    RTTR_EXEC_TILL(200, ship.isMoving());
+    BOOST_TEST_REQUIRE(ship.getHomeHarbor() == hb1Id);
+    BOOST_TEST_REQUIRE(ship.getTargetHarbor() == hb2Id);
     destroyBldAndFire(world, hb2Pos);
-    RTTR_EXEC_TILL(10, ship.GetTargetHarbor() == hb1Id);
-    RTTR_EXEC_TILL(20, ship.IsUnloading());
-    BOOST_TEST_REQUIRE(ship.GetPos() == world.GetCoastalPoint(hb1Id, seaId));
-    RTTR_EXEC_TILL(200, ship.IsIdling());
+    RTTR_EXEC_TILL(10, ship.getTargetHarbor() == hb1Id);
+    RTTR_EXEC_TILL(20, ship.isUnloading());
+    BOOST_TEST_REQUIRE(ship.getPos() == world.getCoastalPoint(hb1Id, seaId));
+    RTTR_EXEC_TILL(200, ship.isIdling());
 
     // Destroy destination during unloading -> Go back and unload
     createHarbor(hb2Id);
     // Order goods
     SetInventorySetting(hb2Pos, GoodType::Wood, EInventorySetting::Collect);
     SetInventorySetting(hb2Pos, Job::Woodcutter, EInventorySetting::Collect);
-    RTTR_EXEC_TILL(700, ship.IsUnloading());
-    BOOST_TEST_REQUIRE(ship.GetHomeHarbor() == hb1Id);
-    BOOST_TEST_REQUIRE(ship.GetTargetHarbor() == hb2Id);
+    RTTR_EXEC_TILL(700, ship.isUnloading());
+    BOOST_TEST_REQUIRE(ship.getHomeHarbor() == hb1Id);
+    BOOST_TEST_REQUIRE(ship.getTargetHarbor() == hb2Id);
     destroyBldAndFire(world, hb2Pos);
-    RTTR_EXEC_TILL(10, ship.GetTargetHarbor() == hb1Id);
-    RTTR_EXEC_TILL(200, ship.IsUnloading());
-    BOOST_TEST_REQUIRE(ship.GetPos() == world.GetCoastalPoint(hb1Id, seaId));
-    RTTR_EXEC_TILL(200, ship.IsIdling());
+    RTTR_EXEC_TILL(10, ship.getTargetHarbor() == hb1Id);
+    RTTR_EXEC_TILL(200, ship.isUnloading());
+    BOOST_TEST_REQUIRE(ship.getPos() == world.getCoastalPoint(hb1Id, seaId));
+    RTTR_EXEC_TILL(200, ship.isIdling());
 
     // Destroy both during unloading -> Go to 3rd and unload
     createHarbor(hb2Id);
@@ -644,21 +706,119 @@ BOOST_FIXTURE_TEST_CASE(HarborDestroyed, ShipAndHarborsReadyFixture<1>)
     // Order goods
     SetInventorySetting(hb2Pos, GoodType::Wood, EInventorySetting::Collect);
     SetInventorySetting(hb2Pos, Job::Woodcutter, EInventorySetting::Collect);
-    RTTR_EXEC_TILL(700, ship.IsUnloading());
-    BOOST_TEST_REQUIRE(ship.GetHomeHarbor() == hb1Id);
-    BOOST_TEST_REQUIRE(ship.GetTargetHarbor() == hb2Id);
+    RTTR_EXEC_TILL(700, ship.isUnloading());
+    BOOST_TEST_REQUIRE(ship.getHomeHarbor() == hb1Id);
+    BOOST_TEST_REQUIRE(ship.getTargetHarbor() == hb2Id);
     destroyBldAndFire(world, hb1Pos);
     destroyBldAndFire(world, hb2Pos);
-    RTTR_EXEC_TILL(10, ship.GetTargetHarbor() == HarborId(3));
+    RTTR_EXEC_TILL(10, ship.getTargetHarbor() == HarborId(3));
     // Destroy last ->
     destroyBldAndFire(world, hb3Pos);
-    RTTR_EXEC_TILL(10, ship.IsLost());
-    BOOST_TEST_REQUIRE(!ship.GetHomeHarbor());
-    BOOST_TEST_REQUIRE(!ship.GetTargetHarbor());
+    RTTR_EXEC_TILL(10, ship.isLost());
+    BOOST_TEST_REQUIRE(!ship.getHomeHarbor());
+    BOOST_TEST_REQUIRE(!ship.getTargetHarbor());
     createHarbor(hb1Id);
-    BOOST_TEST_REQUIRE(ship.IsMoving());
-    BOOST_TEST_REQUIRE(ship.GetHomeHarbor() == hb1Id);
-    BOOST_TEST_REQUIRE(ship.GetTargetHarbor() == hb1Id);
+    BOOST_TEST_REQUIRE(ship.isMoving());
+    BOOST_TEST_REQUIRE(ship.getHomeHarbor() == hb1Id);
+    BOOST_TEST_REQUIRE(ship.getTargetHarbor() == hb1Id);
+}
+
+// Dimensions must be large enough so path tolerances get too small
+using ShipReadyFixtureLarger = ShipReadyFixture<1, 2, 90, 260>;
+BOOST_FIXTURE_TEST_CASE(IncreasedPathLengthWhenHarborDestroyed, ShipReadyFixtureLarger)
+{
+    // Edge case: Path to harbor longer than any direct connection
+    /*
+     *     2
+     *     W
+     *    WLW
+     *    WLW
+     *   WWLWW
+     * 4WLLLLLW5
+     *   WWLWW
+     *   WWLWW
+     *     7
+     */
+    // Shortest path 4->5 is over south, ship might be between 2 & 4 => still finds path to 5
+    constexpr HarborId hbIdTop(2);
+    constexpr HarborId hbIdLeft(4);
+    constexpr HarborId hbIdRight(5);
+    constexpr HarborId hbIdBottom(7);
+    const MapPoint hbTopPos = world.getHarborPoint(hbIdTop);
+    const MapPoint hbLeftPos = world.getHarborPoint(hbIdLeft);
+    const MapPoint hbRightPos = world.getHarborPoint(hbIdRight);
+    const MapPoint hbBottomPos = world.getHarborPoint(hbIdBottom);
+    // Sanity check expected geometry, ensured by fixture
+    BOOST_TEST_REQUIRE(hbLeftPos.x < hbRightPos.x);
+    BOOST_TEST_REQUIRE(hbLeftPos.y == hbRightPos.y);
+    BOOST_TEST_REQUIRE(hbTopPos.y < hbLeftPos.y);
+    BOOST_TEST_REQUIRE(hbLeftPos.y < hbBottomPos.y);
+    const unsigned yDiff = hbLeftPos.y - hbTopPos.y;
+    BOOST_TEST_REQUIRE(yDiff >= 4u * 3u); // So divisions below yield noticeable difference
+    const auto t = getLandTerrain(world.getDescription(), ETerrain::Buildable);
+    for(const auto y : helpers::range(hbLeftPos.y - yDiff * 3u / 4u, hbLeftPos.y + yDiff / 2u))
+    {
+        auto& node = world.getNodeWriteable(MapPoint(hbTopPos.x, y));
+        node.t1 = node.t2 = t;
+    }
+    constexpr auto horStripHeight = 2u;
+    // Horizontal land strip to avoid short cuts
+    for(const auto y : helpers::range(hbLeftPos.y - horStripHeight, hbLeftPos.y + horStripHeight))
+    {
+        for(const auto x : helpers::range(hbLeftPos.x + 4, hbRightPos.x - 4))
+        {
+            auto& node = world.getNodeWriteable(MapPoint(x, y));
+            node.t1 = node.t2 = t;
+        }
+    }
+    MapLoader::initSeasAndHarbors(world);
+    // Harbors unchanged
+    BOOST_TEST_REQUIRE(world.getHarborPointID(hbTopPos) == hbIdTop);
+    BOOST_TEST_REQUIRE(world.getHarborPointID(hbLeftPos) == hbIdLeft);
+    BOOST_TEST_REQUIRE(world.getHarborPointID(hbRightPos) == hbIdRight);
+    BOOST_TEST_REQUIRE(world.getHarborPointID(hbBottomPos) == hbIdBottom);
+
+    const GamePlayer& player = world.getPlayer(curPlayer);
+    const noShip& ship = ensureNonNull(player.getShipByID(0));
+    const SeaId seaId = ship.getSeaID();
+
+    // Start shipment to left harbor
+    nobHarborBuilding& topHarbor = *player.getBuildingRegister().getHarbors().front();
+    BuildingFactory::createBuilding(world, BuildingType::HarborBuilding, hbLeftPos, curPlayer, Nation::Romans);
+
+    topHarbor.addToInventory(GoodCounts::make(GoodType::Wood, 10), true);
+    SetInventorySetting(hbLeftPos, GoodType::Wood, EInventorySetting::Collect);
+
+    RTTR_EXEC_TILL(90, ship.isLoading());
+    BOOST_TEST_REQUIRE(ship.getPos() == world.getCoastalPoint(hbIdTop, seaId));
+    RTTR_EXEC_TILL(400, ship.isMoving());
+    BOOST_TEST_REQUIRE(ship.getTargetHarbor() == hbIdLeft);
+    const auto leftCoastPt = world.getCoastalPoint(hbIdLeft, seaId);
+
+    // Wait till ship is close to left harbor
+    constexpr auto extraDist = 16u; // Choosen to be larger than a magic number used as tolerance
+    RTTR_EXEC_TILL(2000, world.calcDistance(ship.getPos(), leftCoastPt) < extraDist * 2);
+
+    // Destroy home so it cannot go back, then target harbor
+    destroyBldAndFire(world, hbTopPos);
+    destroyBldAndFire(world, hbLeftPos);
+    RTTR_EXEC_TILL(10, ship.isLost());
+    BOOST_TEST_REQUIRE(!ship.getHomeHarbor());
+    BOOST_TEST_REQUIRE(!ship.getTargetHarbor());
+
+    // Building harbor at right makes ship go there even though distance is (too) long
+    unsigned len;
+    BOOST_TEST_REQUIRE(
+      world.findShipPath(ship.getPos(), world.getCoastalPoint(hbIdRight, seaId), unsigned(-1), nullptr, &len));
+    const auto hbDistance = world.getMinHarborDistance(hbIdLeft, hbIdRight);
+    // Reproducer requires the path to be longer than the direct distance and other connections
+    BOOST_TEST_REQUIRE(len > hbDistance + extraDist);
+    BOOST_TEST_REQUIRE(hbDistance > world.getMinHarborDistance(hbIdRight, hbIdTop));
+    BOOST_TEST_REQUIRE(hbDistance > world.getMinHarborDistance(hbIdRight, hbIdBottom));
+    BuildingFactory::createBuilding(world, BuildingType::HarborBuilding, hbRightPos, curPlayer, Nation::Romans);
+    BOOST_TEST_REQUIRE(ship.isMoving());
+    BOOST_TEST_REQUIRE(ship.getHomeHarbor() == hbIdRight);
+    BOOST_TEST_REQUIRE(ship.getTargetHarbor() == hbIdRight);
 }
 
 struct MockWare : Ware
@@ -679,83 +839,83 @@ BOOST_FIXTURE_TEST_CASE(AddWareWithUnreachableGoalToHarbor, ShipAndHarborsReadyF
     // 2. Goal becomes unreachable (e.g. road removed)
     // 3. Ware reaches harbor and needs to be carried into a storehouse
     // 4. Harbor itself does not accept the ware so another storehouse must be found
-    GamePlayer& player = world.GetPlayer(curPlayer);
-    const auto& harbors = player.GetBuildingRegister().GetHarbors();
+    GamePlayer& player = world.getPlayer(curPlayer);
+    const auto& harbors = player.getBuildingRegister().getHarbors();
     BOOST_TEST_REQUIRE(harbors.size() >= 2u);
     nobHarborBuilding& harbor1 = *harbors.front();
     nobHarborBuilding& harbor2 = **(++harbors.begin());
-    auto* wh = static_cast<nobBaseWarehouse*>(BuildingFactory::CreateBuilding(
-      world, BuildingType::Storehouse, harbor2.GetPos() + MapPoint(2, 0), curPlayer, Nation::Romans));
+    auto* wh = static_cast<nobBaseWarehouse*>(BuildingFactory::createBuilding(
+      world, BuildingType::Storehouse, harbor2.getPos() + MapPoint(2, 0), curPlayer, Nation::Romans));
     BOOST_TEST_REQUIRE(wh);
-    BuildRoadForBlds(harbor2.GetPos(), wh->GetPos());
+    buildRoadForBlds(harbor2.getPos(), wh->getPos());
     constexpr auto goodType = GoodType::Wood;
 
     // Sanity check: Move from harbor1 to wh (over harbor2)
     auto ware = std::make_unique<MockWare>(goodType, wh, &harbor1);
     auto* warePtr = ware.get();
-    ware->Carry(&harbor1);
-    auto numVisWaresBefore = harbor1.GetNumVisualWares(goodType);
-    auto numRealWaresBefore = harbor1.GetNumRealWares(goodType);
-    harbor1.AddWare(std::move(ware));
-    BOOST_TEST(harbor1.GetNumVisualWares(goodType) == numVisWaresBefore + 1u);
+    ware->carry(harbor1);
+    auto numVisWaresBefore = harbor1.getNumVisualWares(goodType);
+    auto numRealWaresBefore = harbor1.getNumRealWares(goodType);
+    harbor1.addWare(std::move(ware));
+    BOOST_TEST(harbor1.getNumVisualWares(goodType) == numVisWaresBefore + 1u);
     // Wares that will be moved out are only in visual count
-    BOOST_TEST(harbor1.GetNumRealWares(goodType) == numRealWaresBefore);
+    BOOST_TEST(harbor1.getNumRealWares(goodType) == numRealWaresBefore);
     BOOST_TEST_REQUIRE(!MockWare::destroyed);
-    BOOST_TEST(warePtr->GetGoal() == wh);
-    BOOST_TEST(warePtr->GetNextDir() == RoadPathDirection::Ship);
+    BOOST_TEST(warePtr->getGoal() == wh);
+    BOOST_TEST(warePtr->getNextDir() == RoadPathDirection::Ship);
 
     // Add ware with unreachable goal -> Added to harbor
     // First fully disconnect 2nd harbor -> Only reachable via ship
     for(const auto d : helpers::enumRange<Direction>())
     {
         if(d != Direction::NorthWest)
-            DestroyRoad(harbor2.GetFlagPos(), d);
+            DestroyRoad(harbor2.getFlagPos(), d);
     }
     ware = std::make_unique<MockWare>(goodType, wh, &harbor1);
-    ware->Carry(&harbor1);
-    numVisWaresBefore = harbor1.GetNumVisualWares(goodType);
-    numRealWaresBefore = harbor1.GetNumRealWares(goodType);
-    harbor1.AddWare(std::move(ware));
-    BOOST_TEST(harbor1.GetNumVisualWares(goodType) == numVisWaresBefore + 1u);
-    BOOST_TEST(harbor1.GetNumRealWares(goodType) == numRealWaresBefore + 1u);
+    ware->carry(harbor1);
+    numVisWaresBefore = harbor1.getNumVisualWares(goodType);
+    numRealWaresBefore = harbor1.getNumRealWares(goodType);
+    harbor1.addWare(std::move(ware));
+    BOOST_TEST(harbor1.getNumVisualWares(goodType) == numVisWaresBefore + 1u);
+    BOOST_TEST(harbor1.getNumRealWares(goodType) == numRealWaresBefore + 1u);
     BOOST_TEST(MockWare::destroyed);
 
     // Same but disallow harbor as goal -> Find another storehouse
-    SetInventorySetting(harbor1.GetPos(), goodType, EInventorySetting::Stop);
+    SetInventorySetting(harbor1.getPos(), goodType, EInventorySetting::Stop);
     ware = std::make_unique<MockWare>(goodType, wh, &harbor1);
-    ware->Carry(&harbor1);
+    ware->carry(harbor1);
     warePtr = ware.get();
-    numVisWaresBefore = harbor1.GetNumVisualWares(goodType);
-    numRealWaresBefore = harbor1.GetNumRealWares(goodType);
-    harbor1.AddWare(std::move(ware));
-    BOOST_TEST(harbor1.GetNumVisualWares(goodType) == numVisWaresBefore + 1u);
-    BOOST_TEST(harbor1.GetNumRealWares(goodType) == numRealWaresBefore);
+    numVisWaresBefore = harbor1.getNumVisualWares(goodType);
+    numRealWaresBefore = harbor1.getNumRealWares(goodType);
+    harbor1.addWare(std::move(ware));
+    BOOST_TEST(harbor1.getNumVisualWares(goodType) == numVisWaresBefore + 1u);
+    BOOST_TEST(harbor1.getNumRealWares(goodType) == numRealWaresBefore);
     BOOST_TEST_REQUIRE(!MockWare::destroyed);
-    BOOST_TEST(warePtr->GetGoal() == &harbor2);
+    BOOST_TEST(warePtr->getGoal() == &harbor2);
 
     // If no other storehouse is available take it anyway
-    SetInventorySetting(harbor2.GetPos(), goodType, EInventorySetting::Stop);
+    SetInventorySetting(harbor2.getPos(), goodType, EInventorySetting::Stop);
     ware = std::make_unique<MockWare>(goodType, wh, &harbor1);
-    ware->Carry(&harbor1);
-    numVisWaresBefore = harbor1.GetNumVisualWares(goodType);
-    numRealWaresBefore = harbor1.GetNumRealWares(goodType);
-    harbor1.AddWare(std::move(ware));
-    BOOST_TEST(harbor1.GetNumVisualWares(goodType) == numVisWaresBefore + 1u);
-    BOOST_TEST(harbor1.GetNumRealWares(goodType) == numRealWaresBefore + 1u);
+    ware->carry(harbor1);
+    numVisWaresBefore = harbor1.getNumVisualWares(goodType);
+    numRealWaresBefore = harbor1.getNumRealWares(goodType);
+    harbor1.addWare(std::move(ware));
+    BOOST_TEST(harbor1.getNumVisualWares(goodType) == numVisWaresBefore + 1u);
+    BOOST_TEST(harbor1.getNumRealWares(goodType) == numRealWaresBefore + 1u);
     BOOST_TEST(MockWare::destroyed);
 }
 
 BOOST_FIXTURE_TEST_CASE(GoToNeighborHarbor, ShipReadyFixture<1>)
 {
-    const GamePlayer& player = world.GetPlayer(curPlayer);
-    const noShip& ship = ensureNonNull(player.GetShipByID(0));
-    nobHarborBuilding& homeHarbor = *player.GetBuildingRegister().GetHarbors().front();
-    const MapPoint homeHbPos = homeHarbor.GetPos();
+    const GamePlayer& player = world.getPlayer(curPlayer);
+    const noShip& ship = ensureNonNull(player.getShipByID(0));
+    nobHarborBuilding& homeHarbor = *player.getBuildingRegister().getHarbors().front();
+    const MapPoint homeHbPos = homeHarbor.getPos();
     GoodsAndPeopleCounts expWares;
     expWares[Job::Builder] = 1;
     expWares[GoodType::Boards] = 20;
     expWares[GoodType::Stones] = 20;
-    homeHarbor.AddToInventory(expWares, true);
+    homeHarbor.addToInventory(expWares, true);
 
     /* A ship might get stuck when targeting a harbor (2) SE of the current harbor (1): Issue #1784
        Harbors are at NE coast of island, (1) directly at sea, (2) one node inland:
@@ -769,71 +929,71 @@ BOOST_FIXTURE_TEST_CASE(GoToNeighborHarbor, ShipReadyFixture<1>)
 
     // Put the harbors up into the sea so we can control the coastal point
     const MapPoint harborPos = homeHbPos + MapPoint(7, -3);                       // (1)
-    const MapPoint nbHbPos = world.GetNeighbour(harborPos, Direction::SouthEast); // (2)
-    const MapPoint otherHbPos = world.MakeMapPoint(homeHbPos - Point(3, 0));      // Unrelated harbor
+    const MapPoint nbHbPos = world.getNeighbour(harborPos, Direction::SouthEast); // (2)
+    const MapPoint otherHbPos = world.makeMapPoint(homeHbPos - Point(3, 0));      // Unrelated harbor
     const std::vector<MapPoint> harborPoints = {harborPos, nbHbPos, otherHbPos};
     for(const MapPoint p : harborPoints)
-        world.GetNodeWriteable(p).bq = BuildingQuality::Harbor;
+        world.getNodeWriteable(p).bq = BuildingQuality::Harbor;
     // These nodes and 3 left of it get land terrain (below)
     const std::array nodes{
-      world.GetNeighbour(world.GetNeighbour(harborPos, Direction::NorthEast), Direction::NorthEast),
-      world.GetNeighbour(harborPos, Direction::NorthWest), harborPos, nbHbPos};
+      world.getNeighbour(world.getNeighbour(harborPos, Direction::NorthEast), Direction::NorthEast),
+      world.getNeighbour(harborPos, Direction::NorthWest), harborPos, nbHbPos};
     for(auto p : nodes)
     {
         for([[maybe_unused]] auto i : helpers::range(2))
         {
-            auto& node = world.GetNodeWriteable(p);
-            node.t1 = node.t2 = GetLandTerrain(world.GetDescription());
-            p = world.GetNeighbour(p, Direction::West);
+            auto& node = world.getNodeWriteable(p);
+            node.t1 = node.t2 = getLandTerrain(world.getDescription());
+            p = world.getNeighbour(p, Direction::West);
         }
     }
-    const auto coastPoint = world.GetNeighbour(harborPos, Direction::East);
+    const auto coastPoint = world.getNeighbour(harborPos, Direction::East);
     // And the coastal point
     {
-        auto& node = world.GetNodeWriteable(world.GetNeighbour(coastPoint, Direction::NorthWest));
-        node.t1 = GetLandTerrain(world.GetDescription());
+        auto& node = world.getNodeWriteable(world.getNeighbour(coastPoint, Direction::NorthWest));
+        node.t1 = getLandTerrain(world.getDescription());
     }
-    MapLoader::InitSeasAndHarbors(world, harborPoints);
+    MapLoader::initSeasAndHarbors(world, harborPoints);
 
-    const auto harborId = world.GetHarborPointID(harborPos);
-    const auto nbHbId = world.GetHarborPointID(nbHbPos);
+    const auto harborId = world.getHarborPointID(harborPos);
+    const auto nbHbId = world.getHarborPointID(nbHbPos);
     BOOST_TEST_REQUIRE(harborId.isValid());
     BOOST_TEST_REQUIRE(nbHbId.isValid());
-    const auto seaId = world.GetSeaId(harborId, Direction::East);
+    const auto seaId = world.getSeaId(harborId, Direction::East);
     BOOST_TEST_REQUIRE(seaId.isValid());
-    BOOST_TEST_REQUIRE(world.GetCoastalPoint(harborId, seaId) == coastPoint);
-    const auto nbSeaId = world.GetSeaId(nbHbId, Direction::NorthEast);
+    BOOST_TEST_REQUIRE(world.getCoastalPoint(harborId, seaId) == coastPoint);
+    const auto nbSeaId = world.getSeaId(nbHbId, Direction::NorthEast);
     BOOST_TEST_REQUIRE(nbSeaId == seaId);
-    BOOST_TEST_REQUIRE(world.GetCoastalPoint(nbHbId, seaId) == coastPoint);
+    BOOST_TEST_REQUIRE(world.getCoastalPoint(nbHbId, seaId) == coastPoint);
 
     this->StartStopExpedition(homeHbPos, true);
-    BOOST_TEST_REQUIRE(homeHarbor.IsExpeditionActive());
+    BOOST_TEST_REQUIRE(homeHarbor.isExpeditionActive());
     // Wait till ship has loaded wares and is ready
-    RTTR_EXEC_TILL(500, ship.IsWaitingForExpeditionInstructions());
+    RTTR_EXEC_TILL(500, ship.isWaitingForExpeditionInstructions());
 
-    this->TravelToNextSpot(this->GetShipDir(ship, harborId), player.GetShipID(ship));
-    BOOST_TEST_REQUIRE(!ship.IsWaitingForExpeditionInstructions());
-    BOOST_TEST_REQUIRE(ship.IsMoving());
-    BOOST_TEST_REQUIRE(ship.GetTargetHarbor() == harborId);
+    this->travelToNextSpot(this->getShipDir(ship, harborId), player.getShipID(ship));
+    BOOST_TEST_REQUIRE(!ship.isWaitingForExpeditionInstructions());
+    BOOST_TEST_REQUIRE(ship.isMoving());
+    BOOST_TEST_REQUIRE(ship.getTargetHarbor() == harborId);
 
-    RTTR_EXEC_TILL(500, ship.IsWaitingForExpeditionInstructions());
-    BOOST_TEST_REQUIRE(ship.GetPos() == coastPoint);
+    RTTR_EXEC_TILL(500, ship.isWaitingForExpeditionInstructions());
+    BOOST_TEST_REQUIRE(ship.getPos() == coastPoint);
 
-    this->TravelToNextSpot(this->GetShipDir(ship, nbHbId), player.GetShipID(ship));
-    BOOST_TEST_REQUIRE(ship.GetTargetHarbor() == nbHbId);
+    this->travelToNextSpot(this->getShipDir(ship, nbHbId), player.getShipID(ship));
+    BOOST_TEST_REQUIRE(ship.getTargetHarbor() == nbHbId);
     // Already there
-    BOOST_TEST(ship.IsWaitingForExpeditionInstructions());
-    BOOST_TEST(ship.GetPos() == coastPoint);
+    BOOST_TEST(ship.isWaitingForExpeditionInstructions());
+    BOOST_TEST(ship.getPos() == coastPoint);
 
     // Can move
-    const auto otherHarborId = world.GetHarborPointID(otherHbPos);
+    const auto otherHarborId = world.getHarborPointID(otherHbPos);
     BOOST_TEST_REQUIRE(otherHarborId.isValid());
     // Precondition that any ship dir will be found
-    BOOST_TEST_REQUIRE(world.IsHarborAtSea(otherHarborId, seaId));
-    this->TravelToNextSpot(this->GetShipDir(ship, otherHarborId), player.GetShipID(ship));
-    BOOST_TEST_REQUIRE(ship.GetTargetHarbor() == otherHarborId);
+    BOOST_TEST_REQUIRE(world.isHarborAtSea(otherHarborId, seaId));
+    this->travelToNextSpot(this->getShipDir(ship, otherHarborId), player.getShipID(ship));
+    BOOST_TEST_REQUIRE(ship.getTargetHarbor() == otherHarborId);
     // Moving
-    BOOST_TEST_REQUIRE(ship.IsMoving());
+    BOOST_TEST_REQUIRE(ship.isMoving());
 }
 
 // The ship waits at the home harbor first and needs a destination from the AI
@@ -841,81 +1001,81 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIFoundsColony, ShipAndHarborsReadyFixture<2>)
 {
     initGameRNG();
     // Free the other island
-    const MapPoint islandPos = world.GetPlayer(1).GetHQPos();
+    const MapPoint islandPos = world.getPlayer(1).getHQPos();
     destroyBldAndFire(world, islandPos);
-    BOOST_TEST_REQUIRE(world.GetNode(islandPos).owner == 0u);
+    BOOST_TEST_REQUIRE(world.getNode(islandPos).owner == 0u);
 
-    const BuildingRegister& buildings = world.GetPlayer(curPlayer).GetBuildingRegister();
+    const BuildingRegister& buildings = world.getPlayer(curPlayer).getBuildingRegister();
     GoodsAndPeopleCounts goods;
     goods[GoodType::Boards] = 200;
     goods[GoodType::Stones] = 200;
     goods[Job::Builder] = 5;
-    for(nobHarborBuilding* harbor : buildings.GetHarbors())
+    for(nobHarborBuilding* harbor : buildings.getHarbors())
     {
-        harbor->AddToInventory(goods, true);
+        harbor->addToInventory(goods, true);
         // Creating the building directly doesn't do that
-        world.RecalcBQAroundPointBig(harbor->GetPos());
+        world.recalcBQAroundPointBig(harbor->getPos());
     }
 
     advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
-    for(unsigned gf = 0; gf < 10000 && buildings.GetHarbors().size() < 3u; gf++)
+    for(unsigned gf = 0; gf < 10000 && buildings.getHarbors().size() < 3u; gf++)
     {
-        em.ExecuteNextGF();
-        ai.RunGF(em.GetCurrentGF(), true);
-        for(gc::GameCommandPtr& gc : ai.FetchGameCommands())
-            gc->Execute(world, curPlayer);
+        em.executeNextGF();
+        ai.runGF(em.getCurrentGF(), true);
+        for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+            gc->execute(world, curPlayer);
     }
-    BOOST_TEST(buildings.GetHarbors().size() == 3u);
-    BOOST_TEST(world.GetNode(islandPos).owner == curPlayer + 1u);
+    BOOST_TEST(buildings.getHarbors().size() == 3u);
+    BOOST_TEST(world.getNode(islandPos).owner == curPlayer + 1u);
 }
 
 // Conquered buildings on the enemy's island are cut off, only a harbor there can bring reinforcements
 BOOST_FIXTURE_TEST_CASE(AdvancedAISuppliesBridgehead, ShipAndHarborsReadyFixture<2>)
 {
     initGameRNG();
-    const MapPoint islandPos = world.GetPlayer(1).GetHQPos();
+    const MapPoint islandPos = world.getPlayer(1).getHQPos();
     // Split the island: West is conquered, East belongs to the enemy
     const auto occupy = [this](const MapPoint pos, const BuildingType type, const unsigned char player) {
         auto* bld =
-          static_cast<nobMilitary*>(BuildingFactory::CreateBuilding(world, type, pos, player, Nation::Romans));
-        auto& soldier = world.AddFigure(pos, std::make_unique<nofPassiveSoldier>(pos, player, bld, bld, 0));
-        world.GetPlayer(player).IncreaseInventoryJob(soldier.GetJobType(), 1);
-        bld->AddPassiveSoldier(world.RemoveFigure(pos, soldier));
+          static_cast<nobMilitary*>(BuildingFactory::createBuilding(world, type, pos, player, Nation::Romans));
+        auto& soldier = world.addFigure(pos, std::make_unique<nofPassiveSoldier>(pos, player, bld, bld, 0));
+        world.getPlayer(player).increaseInventoryJob(soldier.getJobType(), 1);
+        bld->addPassiveSoldier(world.removeFigure(pos, soldier));
         return bld;
     };
-    occupy(world.MakeMapPoint(islandPos + Position(5, 0)), BuildingType::Barracks, 1);
+    occupy(world.makeMapPoint(islandPos + Position(5, 0)), BuildingType::Barracks, 1);
     destroyBldAndFire(world, islandPos);
     const nobMilitary* bridgehead =
-      occupy(world.MakeMapPoint(islandPos - Position(4, 0)), BuildingType::Watchtower, curPlayer);
-    BOOST_TEST_REQUIRE(bridgehead->GetNumTroops() == 1u);
-    BOOST_TEST_REQUIRE(!world.GetPlayer(1).IsDefeated());
+      occupy(world.makeMapPoint(islandPos - Position(4, 0)), BuildingType::Watchtower, curPlayer);
+    BOOST_TEST_REQUIRE(bridgehead->getNumTroops() == 1u);
+    BOOST_TEST_REQUIRE(!world.getPlayer(1).isDefeated());
 
-    const GamePlayer& player = world.GetPlayer(curPlayer);
-    const BuildingRegister& buildings = player.GetBuildingRegister();
+    const GamePlayer& player = world.getPlayer(curPlayer);
+    const BuildingRegister& buildings = player.getBuildingRegister();
     GoodsAndPeopleCounts goods;
     goods[GoodType::Boards] = 200;
     goods[GoodType::Stones] = 200;
     goods[Job::Builder] = 5;
     goods[Job::Helper] = 50;
     goods[Job::Private] = 50;
-    for(nobHarborBuilding* harbor : buildings.GetHarbors())
+    for(nobHarborBuilding* harbor : buildings.getHarbors())
     {
-        harbor->AddToInventory(goods, true);
-        world.RecalcBQAroundPointBig(harbor->GetPos());
+        harbor->addToInventory(goods, true);
+        world.recalcBQAroundPointBig(harbor->getPos());
     }
 
     advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
-    for(unsigned gf = 0; gf < 30000 && bridgehead->GetNumTroops() < 3u; gf++)
+    for(unsigned gf = 0; gf < 30000 && bridgehead->getNumTroops() < 3u; gf++)
     {
-        em.ExecuteNextGF();
-        ai.RunGF(em.GetCurrentGF(), true);
-        for(gc::GameCommandPtr& gc : ai.FetchGameCommands())
-            gc->Execute(world, curPlayer);
+        em.executeNextGF();
+        ai.runGF(em.getCurrentGF(), true);
+        for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+            gc->execute(world, curPlayer);
     }
-    BOOST_TEST(helpers::contains_if(buildings.GetHarbors(), [&](const nobHarborBuilding* harbor) {
-        return world.CalcDistance(harbor->GetPos(), islandPos) <= 8u;
+    BOOST_TEST(helpers::containsIf(buildings.getHarbors(), [&](const nobHarborBuilding* harbor) {
+        return world.calcDistance(harbor->getPos(), islandPos) <= 8u;
     }));
-    BOOST_TEST(bridgehead->GetNumTroops() >= 3u);
+    BOOST_TEST(bridgehead->getNumTroops() >= 3u);
 }
 
 using ShipReadyFixtureLongWay = ShipReadyFixture<2, 1, 100, 102>;
@@ -923,24 +1083,24 @@ using ShipReadyFixtureLongWay = ShipReadyFixture<2, 1, 100, 102>;
 // Too far away for a road, although it is on the same land
 BOOST_FIXTURE_TEST_CASE(AdvancedAISuppliesDistantGarrisonsOnItsLand, ShipReadyFixtureLongWay)
 {
-    const GamePlayer& player = world.GetPlayer(curPlayer);
-    const BuildingRegister& buildings = player.GetBuildingRegister();
-    const MapPoint spot = world.GetHarborPoint(HarborId(3));
+    const GamePlayer& player = world.getPlayer(curPlayer);
+    const BuildingRegister& buildings = player.getBuildingRegister();
+    const MapPoint spot = world.getHarborPoint(HarborId(3));
     const auto occupy = [this](const MapPoint pos, const BuildingType type, const unsigned char owner) {
-        auto* bld = static_cast<nobMilitary*>(BuildingFactory::CreateBuilding(world, type, pos, owner, Nation::Romans));
-        auto& soldier = world.AddFigure(pos, std::make_unique<nofPassiveSoldier>(pos, owner, bld, bld, 0));
-        world.GetPlayer(owner).IncreaseInventoryJob(soldier.GetJobType(), 1);
-        bld->AddPassiveSoldier(world.RemoveFigure(pos, soldier));
+        auto* bld = static_cast<nobMilitary*>(BuildingFactory::createBuilding(world, type, pos, owner, Nation::Romans));
+        auto& soldier = world.addFigure(pos, std::make_unique<nofPassiveSoldier>(pos, owner, bld, bld, 0));
+        world.getPlayer(owner).increaseInventoryJob(soldier.getJobType(), 1);
+        bld->addPassiveSoldier(world.removeFigure(pos, soldier));
         return bld;
     };
     // The enemy keeps a building nearby
-    occupy(world.MakeMapPoint(spot + Position(4, 14)), BuildingType::Barracks, 1);
-    const MapPoint enemyHQPos = world.GetPlayer(1).GetHQPos();
+    occupy(world.makeMapPoint(spot + Position(4, 14)), BuildingType::Barracks, 1);
+    const MapPoint enemyHQPos = world.getPlayer(1).getHQPos();
     destroyBldAndFire(world, enemyHQPos);
     const nobMilitary* garrison =
-      occupy(world.MakeMapPoint(spot + Position(4, 4)), BuildingType::Watchtower, curPlayer);
-    BOOST_TEST_REQUIRE(garrison->GetNumTroops() == 1u);
-    BOOST_TEST_REQUIRE(!world.GetPlayer(1).IsDefeated());
+      occupy(world.makeMapPoint(spot + Position(4, 4)), BuildingType::Watchtower, curPlayer);
+    BOOST_TEST_REQUIRE(garrison->getNumTroops() == 1u);
+    BOOST_TEST_REQUIRE(!world.getPlayer(1).isDefeated());
 
     GoodsAndPeopleCounts goods;
     goods[GoodType::Boards] = 200;
@@ -948,121 +1108,121 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAISuppliesDistantGarrisonsOnItsLand, ShipReadyFi
     goods[Job::Builder] = 5;
     goods[Job::Helper] = 50;
     goods[Job::Private] = 50;
-    buildings.GetHarbors().front()->AddToInventory(goods, true);
+    buildings.getHarbors().front()->addToInventory(goods, true);
 
     advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
-    for(unsigned gf = 0; gf < 30000 && garrison->GetNumTroops() < 3u; gf++)
+    for(unsigned gf = 0; gf < 30000 && garrison->getNumTroops() < 3u; gf++)
     {
-        em.ExecuteNextGF();
-        ai.RunGF(em.GetCurrentGF(), true);
-        for(gc::GameCommandPtr& gc : ai.FetchGameCommands())
-            gc->Execute(world, curPlayer);
+        em.executeNextGF();
+        ai.runGF(em.getCurrentGF(), true);
+        for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+            gc->execute(world, curPlayer);
     }
-    BOOST_TEST(helpers::contains_if(buildings.GetHarbors(),
-                                    [&](const nobHarborBuilding* harbor) { return harbor->GetPos() == spot; }));
-    BOOST_TEST(garrison->GetNumTroops() >= 3u);
+    BOOST_TEST(helpers::containsIf(buildings.getHarbors(),
+                                   [&](const nobHarborBuilding* harbor) { return harbor->getPos() == spot; }));
+    BOOST_TEST(garrison->getNumTroops() >= 3u);
 }
 
 // The harbor would order the missing scout from itself and wait forever
 BOOST_FIXTURE_TEST_CASE(AdvancedAIExploresWithTooFewScoutsInHarbor, ShipReadyFixture<2>)
 {
     ggs.setSelection(AddonId::SEA_ATTACK, 0);
-    const GamePlayer& player = world.GetPlayer(curPlayer);
+    const GamePlayer& player = world.getPlayer(curPlayer);
     // Separate the land at the top with our HQ from the rest, so only ships reach the enemy
-    const auto water = world.GetNode(MapPoint(0, 0)).t1;
-    for(const MapCoord y : {player.GetHQPos().y + 10, player.GetHQPos().y + 11, player.GetHQPos().y + 12})
+    const auto water = world.getNode(MapPoint(0, 0)).t1;
+    for(const MapCoord y : {player.getHQPos().y + 10, player.getHQPos().y + 11, player.getHQPos().y + 12})
     {
-        for(MapPoint pt(0, y); pt.x < world.GetWidth(); ++pt.x)
-            world.GetNodeWriteable(pt).t1 = world.GetNodeWriteable(pt).t2 = water;
+        for(MapPoint pt(0, y); pt.x < world.getWidth(); ++pt.x)
+            world.getNodeWriteable(pt).t1 = world.getNodeWriteable(pt).t2 = water;
     }
-    world.InitAfterLoad();
-    auto* harbor = player.GetBuildingRegister().GetHarbors().front();
-    BOOST_TEST_REQUIRE(ggs.GetNumScoutsExpedition() == 3u);
+    world.initAfterLoad();
+    auto* harbor = player.getBuildingRegister().getHarbors().front();
+    BOOST_TEST_REQUIRE(ggs.getNumScoutsExpedition() == 3u);
     GoodsAndPeopleCounts goods;
     goods[Job::Scout] = 2;
-    harbor->AddToInventory(goods, true);
+    harbor->addToInventory(goods, true);
     goods = GoodsAndPeopleCounts();
     goods[GoodType::Bow] = 1;
     goods[Job::Helper] = 50;
-    world.GetSpecObj<nobBaseWarehouse>(player.GetHQPos())->AddToInventory(goods, true);
+    world.getSpecObj<nobBaseWarehouse>(player.getHQPos())->addToInventory(goods, true);
     // Exploring is only useful if there is somebody who can attack
     for(const int x : {-6, 6})
     {
-        const MapPoint milPos = world.MakeMapPoint(harbor->GetPos() + Position(x, 0));
+        const MapPoint milPos = world.makeMapPoint(harbor->getPos() + Position(x, 0));
         auto* bld = static_cast<nobMilitary*>(
-          BuildingFactory::CreateBuilding(world, BuildingType::Watchtower, milPos, curPlayer, Nation::Romans));
+          BuildingFactory::createBuilding(world, BuildingType::Watchtower, milPos, curPlayer, Nation::Romans));
         for(unsigned i = 0; i < 6; i++)
         {
             auto& soldier =
-              world.AddFigure(milPos, std::make_unique<nofPassiveSoldier>(milPos, curPlayer, bld, bld, 0));
-            world.GetPlayer(curPlayer).IncreaseInventoryJob(soldier.GetJobType(), 1);
-            bld->AddPassiveSoldier(world.RemoveFigure(milPos, soldier));
+              world.addFigure(milPos, std::make_unique<nofPassiveSoldier>(milPos, curPlayer, nullptr, bld, 0));
+            world.getPlayer(curPlayer).increaseInventoryJob(soldier.getJobType(), 1);
+            bld->addPassiveSoldier(world.removeFigure(milPos, soldier));
         }
     }
 
-    const noShip& ship = *player.GetShipByID(0);
+    const noShip& ship = *player.getShipByID(0);
     advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
-    for(unsigned gf = 0; gf < 20000 && !ship.IsOnExplorationExpedition(); gf++)
+    for(unsigned gf = 0; gf < 20000 && !ship.isOnExplorationExpedition(); gf++)
     {
-        em.ExecuteNextGF();
-        ai.RunGF(em.GetCurrentGF(), true);
-        for(gc::GameCommandPtr& gc : ai.FetchGameCommands())
-            gc->Execute(world, curPlayer);
+        em.executeNextGF();
+        ai.runGF(em.getCurrentGF(), true);
+        for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+            gc->execute(world, curPlayer);
     }
-    BOOST_TEST(ship.IsOnExplorationExpedition());
+    BOOST_TEST(ship.isOnExplorationExpedition());
 }
 
 // One ship passes only a few harbors before it returns
 BOOST_FIXTURE_TEST_CASE(AdvancedAIExploresWithSeveralShips, ShipReadyFixture<2>)
 {
     ggs.setSelection(AddonId::SEA_ATTACK, 0);
-    const GamePlayer& player = world.GetPlayer(curPlayer);
+    const GamePlayer& player = world.getPlayer(curPlayer);
     // Separate the land at the top with our HQ from the rest, so only ships reach the enemy
-    const auto water = world.GetNode(MapPoint(0, 0)).t1;
-    for(const MapCoord y : {player.GetHQPos().y + 10, player.GetHQPos().y + 11, player.GetHQPos().y + 12})
+    const auto water = world.getNode(MapPoint(0, 0)).t1;
+    for(const MapCoord y : {player.getHQPos().y + 10, player.getHQPos().y + 11, player.getHQPos().y + 12})
     {
-        for(MapPoint pt(0, y); pt.x < world.GetWidth(); ++pt.x)
-            world.GetNodeWriteable(pt).t1 = world.GetNodeWriteable(pt).t2 = water;
+        for(MapPoint pt(0, y); pt.x < world.getWidth(); ++pt.x)
+            world.getNodeWriteable(pt).t1 = world.getNodeWriteable(pt).t2 = water;
     }
-    world.InitAfterLoad();
-    auto* harbor = player.GetBuildingRegister().GetHarbors().front();
-    BOOST_TEST_REQUIRE(ggs.GetNumScoutsExpedition() == 3u);
+    world.initAfterLoad();
+    auto* harbor = player.getBuildingRegister().getHarbors().front();
+    BOOST_TEST_REQUIRE(ggs.getNumScoutsExpedition() == 3u);
     GoodsAndPeopleCounts goods;
     goods[Job::Scout] = 6;
-    harbor->AddToInventory(goods, true);
+    harbor->addToInventory(goods, true);
     // Exploring is only useful if there is somebody who can attack
     for(const int x : {-6, 6})
     {
-        const MapPoint milPos = world.MakeMapPoint(harbor->GetPos() + Position(x, 0));
+        const MapPoint milPos = world.makeMapPoint(harbor->getPos() + Position(x, 0));
         auto* bld = static_cast<nobMilitary*>(
-          BuildingFactory::CreateBuilding(world, BuildingType::Watchtower, milPos, curPlayer, Nation::Romans));
+          BuildingFactory::createBuilding(world, BuildingType::Watchtower, milPos, curPlayer, Nation::Romans));
         for(unsigned i = 0; i < 6; i++)
         {
             auto& soldier =
-              world.AddFigure(milPos, std::make_unique<nofPassiveSoldier>(milPos, curPlayer, bld, bld, 0));
-            world.GetPlayer(curPlayer).IncreaseInventoryJob(soldier.GetJobType(), 1);
-            bld->AddPassiveSoldier(world.RemoveFigure(milPos, soldier));
+              world.addFigure(milPos, std::make_unique<nofPassiveSoldier>(milPos, curPlayer, nullptr, bld, 0));
+            world.getPlayer(curPlayer).increaseInventoryJob(soldier.getJobType(), 1);
+            bld->addPassiveSoldier(world.removeFigure(milPos, soldier));
         }
     }
 
-    const MapPoint shipPos = player.GetShipByID(0)->GetPos();
-    while(player.GetNumShips() < 8u)
+    const MapPoint shipPos = player.getShipByID(0)->getPos();
+    while(player.getNumShips() < 8u)
     {
-        auto& ship = world.AddFigure(shipPos, std::make_unique<noShip>(shipPos, curPlayer));
-        world.GetPlayer(curPlayer).RegisterShip(ship);
+        auto& ship = world.addFigure(shipPos, std::make_unique<noShip>(shipPos, curPlayer));
+        world.getPlayer(curPlayer).registerShip(ship);
     }
 
     const auto numExploring = [&]() {
-        return std::count_if(player.GetShips().begin(), player.GetShips().end(),
-                             [](const noShip* ship) { return ship->IsOnExplorationExpedition(); });
+        return std::count_if(player.getShips().begin(), player.getShips().end(),
+                             [](const noShip* ship) { return ship->isOnExplorationExpedition(); });
     };
     advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
     for(unsigned gf = 0; gf < 20000 && numExploring() < 2; gf++)
     {
-        em.ExecuteNextGF();
-        ai.RunGF(em.GetCurrentGF(), true);
-        for(gc::GameCommandPtr& gc : ai.FetchGameCommands())
-            gc->Execute(world, curPlayer);
+        em.executeNextGF();
+        ai.runGF(em.getCurrentGF(), true);
+        for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+            gc->execute(world, curPlayer);
     }
     BOOST_TEST(numExploring() == 2);
 }
@@ -1072,52 +1232,52 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIExpandsToCoalOnItsIsland, SeaWorldWithGCExecut
 {
     initGameRNG();
     ggs.setSelection(AddonId::SEA_ATTACK, 0);
-    const MapPoint hqPos = world.GetPlayer(curPlayer).GetHQPos();
+    const MapPoint hqPos = world.getPlayer(curPlayer).getHQPos();
     // Separate the land at the top with our HQ from the rest
-    const auto water = world.GetNode(MapPoint(0, 0)).t1;
+    const auto water = world.getNode(MapPoint(0, 0)).t1;
     for(const MapCoord y : {hqPos.y + 10, hqPos.y + 11, hqPos.y + 12})
     {
-        for(MapPoint pt(0, y); pt.x < world.GetWidth(); ++pt.x)
-            world.GetNodeWriteable(pt).t1 = world.GetNodeWriteable(pt).t2 = water;
+        for(MapPoint pt(0, y); pt.x < world.getWidth(); ++pt.x)
+            world.getNodeWriteable(pt).t1 = world.getNodeWriteable(pt).t2 = water;
     }
-    const auto mountain = world.GetDescription().terrain.find(
-      [](const TerrainDesc& desc) { return desc.kind == TerrainKind::Mountain && desc.Is(ETerrain::Mineable); });
+    const auto mountain = world.getDescription().terrain.find(
+      [](const TerrainDesc& desc) { return desc.kind == TerrainKind::Mountain && desc.is(ETerrain::Mineable); });
     BOOST_TEST_REQUIRE(!!mountain);
     const std::vector<MapPoint> mountainPts =
-      world.GetPointsInRadiusWithCenter(world.MakeMapPoint(hqPos + Position(14, 0)), 3);
+      world.getPointsInRadiusWithCenter(world.makeMapPoint(hqPos + Position(14, 0)), 3);
     for(const MapPoint& pt : mountainPts)
-        world.GetNodeWriteable(pt).t1 = world.GetNodeWriteable(pt).t2 = mountain;
-    world.InitAfterLoad();
+        world.getNodeWriteable(pt).t1 = world.getNodeWriteable(pt).t2 = mountain;
+    world.initAfterLoad();
 
     GoodsAndPeopleCounts goods;
     goods[GoodType::Boards] = 200;
     goods[GoodType::Stones] = 200;
     goods[Job::Helper] = 50;
     goods[Job::Private] = 28;
-    world.GetSpecObj<nobBaseWarehouse>(hqPos)->AddToInventory(goods, true);
+    world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
     // Too many military buildings for the few soldiers
     for(const int x : {-20, -18, -16, -14, -12, -10})
     {
         for(const int y : {-5, -2, 1, 4})
         {
-            BuildingFactory::CreateBuilding(world, BuildingType::Barracks, world.MakeMapPoint(hqPos + Position(x, y)),
+            BuildingFactory::createBuilding(world, BuildingType::Barracks, world.makeMapPoint(hqPos + Position(x, y)),
                                             curPlayer, Nation::Romans);
         }
     }
-    BuildingFactory::CreateBuilding(world, BuildingType::Ironsmelter, world.MakeMapPoint(hqPos + Position(-4, 0)),
+    BuildingFactory::createBuilding(world, BuildingType::Ironsmelter, world.makeMapPoint(hqPos + Position(-4, 0)),
                                     curPlayer, Nation::Romans);
 
-    const BuildingRegister& buildings = world.GetPlayer(curPlayer).GetBuildingRegister();
+    const BuildingRegister& buildings = world.getPlayer(curPlayer).getBuildingRegister();
     advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
     const auto addsMilitary = [&]() {
         for(unsigned gf = 0; gf < 3000; gf++)
         {
-            em.ExecuteNextGF();
-            ai.RunGF(em.GetCurrentGF(), true);
-            for(gc::GameCommandPtr& gc : ai.FetchGameCommands())
-                gc->Execute(world, curPlayer);
-            if(helpers::contains_if(buildings.GetBuildingSites(), [](const noBuildingSite* site) {
-                   return BuildingProperties::IsMilitary(site->GetBuildingType());
+            em.executeNextGF();
+            ai.runGF(em.getCurrentGF(), true);
+            for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+                gc->execute(world, curPlayer);
+            if(helpers::containsIf(buildings.getBuildingSites(), [](const noBuildingSite* site) {
+                   return BuildingProperties::isMilitary(site->getBuildingType());
                }))
                 return true;
         }
@@ -1125,7 +1285,7 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIExpandsToCoalOnItsIsland, SeaWorldWithGCExecut
     };
     BOOST_TEST(!addsMilitary());
     for(const MapPoint& pt : mountainPts)
-        world.SetResource(pt, Resource(ResourceType::Coal, 7));
+        world.setResource(pt, Resource(ResourceType::Coal, 7));
     BOOST_TEST(addsMilitary());
 }
 
@@ -1134,69 +1294,69 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIConnectsHarborToMilitaryFlag, SeaWorldWithGCEx
 {
     initGameRNG();
     ggs.setSelection(AddonId::SEA_ATTACK, 0);
-    const MapPoint hqPos = world.GetPlayer(curPlayer).GetHQPos();
-    const MapPoint hqFlagPos = world.GetNeighbour(hqPos, Direction::SouthEast);
-    const MapPoint harborPos = world.GetHarborPoint(HarborId(2));
+    const MapPoint hqPos = world.getPlayer(curPlayer).getHQPos();
+    const MapPoint hqFlagPos = world.getNeighbour(hqPos, Direction::SouthEast);
+    const MapPoint harborPos = world.getHarborPoint(HarborId(2));
     BOOST_TEST_REQUIRE(harborPos.y > hqFlagPos.y + 3);
 
     // A short road without space for further flags leads to the military building
     const std::vector<Direction> road{Direction::SouthEast, Direction::SouthEast, Direction::SouthWest};
-    const MapPoint gap = world.GetNeighbour(hqFlagPos, road[0]);
+    const MapPoint gap = world.getNeighbour(hqFlagPos, road[0]);
     MapPoint milFlagPos = hqFlagPos;
     for(const Direction dir : road)
-        milFlagPos = world.GetNeighbour(milFlagPos, dir);
-    const MapPoint milPos = world.GetNeighbour(milFlagPos, Direction::NorthWest);
+        milFlagPos = world.getNeighbour(milFlagPos, dir);
+    const MapPoint milPos = world.getNeighbour(milFlagPos, Direction::NorthWest);
     const auto occupy = [this](const MapPoint pos) {
         auto* bld = static_cast<nobMilitary*>(
-          BuildingFactory::CreateBuilding(world, BuildingType::Barracks, pos, curPlayer, Nation::Romans));
-        auto& soldier = world.AddFigure(pos, std::make_unique<nofPassiveSoldier>(pos, curPlayer, bld, bld, 0));
-        world.GetPlayer(curPlayer).IncreaseInventoryJob(soldier.GetJobType(), 1);
-        bld->AddPassiveSoldier(world.RemoveFigure(pos, soldier));
+          BuildingFactory::createBuilding(world, BuildingType::Barracks, pos, curPlayer, Nation::Romans));
+        auto& soldier = world.addFigure(pos, std::make_unique<nofPassiveSoldier>(pos, curPlayer, bld, bld, 0));
+        world.getPlayer(curPlayer).increaseInventoryJob(soldier.getJobType(), 1);
+        bld->addPassiveSoldier(world.removeFigure(pos, soldier));
     };
     occupy(milPos);
     // Harbors are only built after some land is claimed
     for(const int x : {-16, -13, -10, 10, 13, 16})
-        occupy(world.MakeMapPoint(hqPos + Position(x, 0)));
+        occupy(world.makeMapPoint(hqPos + Position(x, 0)));
     this->BuildRoad(hqFlagPos, false, road);
-    BOOST_TEST_REQUIRE(world.GetPointRoad(hqFlagPos, road[0]) != PointRoad::None);
+    BOOST_TEST_REQUIRE(world.getPointRoad(hqFlagPos, road[0]) != PointRoad::None);
     // Neither the enemy nor the other harbor spot are reachable by land
-    const auto water = world.GetNode(MapPoint(0, 0)).t1;
+    const auto water = world.getNode(MapPoint(0, 0)).t1;
     for(const MapCoord y : {hqPos.y + 10, hqPos.y + 11, hqPos.y + 12})
     {
-        for(MapPoint pt(0, y); pt.x < world.GetWidth(); ++pt.x)
-            world.GetNodeWriteable(pt).t1 = world.GetNodeWriteable(pt).t2 = water;
+        for(MapPoint pt(0, y); pt.x < world.getWidth(); ++pt.x)
+            world.getNodeWriteable(pt).t1 = world.getNodeWriteable(pt).t2 = water;
     }
-    const MapPoint otherHarborPos = world.GetHarborPoint(HarborId(1));
-    world.SetNO(otherHarborPos, new noStaticObject(otherHarborPos, 500));
+    const MapPoint otherHarborPos = world.getHarborPoint(HarborId(1));
+    world.setNO(otherHarborPos, new noStaticObject(otherHarborPos, 500));
     // Everything else at the height of the first road point is blocked
-    for(MapPoint pt(0, gap.y); pt.x < world.GetWidth(); ++pt.x)
+    for(MapPoint pt(0, gap.y); pt.x < world.getWidth(); ++pt.x)
     {
-        if(pt != gap && !world.IsSeaPoint(pt))
+        if(pt != gap && !world.isSeaPoint(pt))
         {
-            world.DestroyNO(pt, false);
-            world.SetNO(pt, new noStaticObject(pt, 500));
+            world.destroyNO(pt, false);
+            world.setNO(pt, new noStaticObject(pt, 500));
         }
     }
-    world.InitAfterLoad();
+    world.initAfterLoad();
 
     GoodsAndPeopleCounts goods;
     goods[GoodType::Boards] = 100;
     goods[GoodType::Stones] = 100;
     goods[Job::Builder] = 5;
     goods[Job::Helper] = 50;
-    world.GetSpecObj<nobBaseWarehouse>(hqPos)->AddToInventory(goods, true);
-    BOOST_TEST_REQUIRE(world.GetBQ(harborPos, curPlayer) == BuildingQuality::Harbor);
+    world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
+    BOOST_TEST_REQUIRE(world.getBQ(harborPos, curPlayer) == BuildingQuality::Harbor);
 
-    const BuildingRegister& buildings = world.GetPlayer(curPlayer).GetBuildingRegister();
+    const BuildingRegister& buildings = world.getPlayer(curPlayer).getBuildingRegister();
     advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
-    for(unsigned gf = 0; gf < 15000 && buildings.GetHarbors().empty(); gf++)
+    for(unsigned gf = 0; gf < 15000 && buildings.getHarbors().empty(); gf++)
     {
-        em.ExecuteNextGF();
-        ai.RunGF(em.GetCurrentGF(), true);
-        for(gc::GameCommandPtr& gc : ai.FetchGameCommands())
-            gc->Execute(world, curPlayer);
+        em.executeNextGF();
+        ai.runGF(em.getCurrentGF(), true);
+        for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+            gc->execute(world, curPlayer);
     }
-    BOOST_TEST(buildings.GetHarbors().size() == 1u);
+    BOOST_TEST(buildings.getHarbors().size() == 1u);
 }
 
 using SeaWorldWide = SeaWorldWithGCExecution<2, 160, 62>;
@@ -1206,21 +1366,21 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIAdvancesToDistantHarborSpot, SeaWorldWide)
 {
     initGameRNG();
     ggs.setSelection(AddonId::SEA_ATTACK, 0);
-    const MapPoint oldHQPos = world.GetPlayer(curPlayer).GetHQPos();
+    const MapPoint oldHQPos = world.getPlayer(curPlayer).getHQPos();
     // Separate the land at the top from the rest, so only ships reach the enemy
-    const auto water = world.GetNode(MapPoint(0, 0)).t1;
+    const auto water = world.getNode(MapPoint(0, 0)).t1;
     for(const MapCoord y : {oldHQPos.y + 10, oldHQPos.y + 11, oldHQPos.y + 12})
     {
-        for(MapPoint pt(0, y); pt.x < world.GetWidth(); ++pt.x)
-            world.GetNodeWriteable(pt).t1 = world.GetNodeWriteable(pt).t2 = water;
+        for(MapPoint pt(0, y); pt.x < world.getWidth(); ++pt.x)
+            world.getNodeWriteable(pt).t1 = world.getNodeWriteable(pt).t2 = water;
     }
-    const MapPoint hqPos = world.MakeMapPoint(oldHQPos + Position(-30, 0));
-    BuildingFactory::CreateBuilding(world, BuildingType::Headquarters, hqPos, curPlayer, Nation::Romans);
+    const MapPoint hqPos = world.makeMapPoint(oldHQPos + Position(-30, 0));
+    BuildingFactory::createBuilding(world, BuildingType::Headquarters, hqPos, curPlayer, Nation::Romans);
     destroyBldAndFire(world, oldHQPos);
-    BOOST_TEST_REQUIRE(world.GetPlayer(curPlayer).GetHQPos() == hqPos);
-    world.InitAfterLoad();
-    BOOST_TEST_REQUIRE(world.GetNode(world.GetHarborPoint(HarborId(1))).owner == 0u);
-    BOOST_TEST_REQUIRE(world.GetNode(world.GetHarborPoint(HarborId(2))).owner == 0u);
+    BOOST_TEST_REQUIRE(world.getPlayer(curPlayer).getHQPos() == hqPos);
+    world.initAfterLoad();
+    BOOST_TEST_REQUIRE(world.getNode(world.getHarborPoint(HarborId(1))).owner == 0u);
+    BOOST_TEST_REQUIRE(world.getNode(world.getHarborPoint(HarborId(2))).owner == 0u);
 
     GoodsAndPeopleCounts goods;
     goods[GoodType::Boards] = 30;
@@ -1228,19 +1388,19 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIAdvancesToDistantHarborSpot, SeaWorldWide)
     goods[Job::Builder] = 10;
     goods[Job::Helper] = 50;
     goods[Job::Private] = 45;
-    world.GetSpecObj<nobBaseWarehouse>(hqPos)->AddToInventory(goods, true);
+    world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
 
     const auto ownsHarborSpot = [&]() {
-        return world.GetNode(world.GetHarborPoint(HarborId(1))).owner == curPlayer + 1u
-               || world.GetNode(world.GetHarborPoint(HarborId(2))).owner == curPlayer + 1u;
+        return world.getNode(world.getHarborPoint(HarborId(1))).owner == curPlayer + 1u
+               || world.getNode(world.getHarborPoint(HarborId(2))).owner == curPlayer + 1u;
     };
     advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
     for(unsigned gf = 0; gf < 20000 && !ownsHarborSpot(); gf++)
     {
-        em.ExecuteNextGF();
-        ai.RunGF(em.GetCurrentGF(), true);
-        for(gc::GameCommandPtr& gc : ai.FetchGameCommands())
-            gc->Execute(world, curPlayer);
+        em.executeNextGF();
+        ai.runGF(em.getCurrentGF(), true);
+        for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+            gc->execute(world, curPlayer);
     }
     BOOST_TEST(ownsHarborSpot());
 }
@@ -1250,55 +1410,55 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIRemovesFlagNextToHarborFlag, SeaWorldWithGCExe
 {
     initGameRNG();
     ggs.setSelection(AddonId::SEA_ATTACK, 0);
-    const MapPoint harborPos = world.GetHarborPoint(HarborId(2));
-    const MapPoint harborFlagPos = world.GetNeighbour(harborPos, Direction::SouthEast);
-    const MapPoint flagPos = world.GetNeighbour(harborFlagPos, Direction::East);
-    BOOST_TEST_REQUIRE(world.CalcDistance(harborPos, flagPos) == 2u);
-    BOOST_TEST_REQUIRE(world.GetBQ(harborPos, curPlayer) == BuildingQuality::Harbor);
+    const MapPoint harborPos = world.getHarborPoint(HarborId(2));
+    const MapPoint harborFlagPos = world.getNeighbour(harborPos, Direction::SouthEast);
+    const MapPoint flagPos = world.getNeighbour(harborFlagPos, Direction::East);
+    BOOST_TEST_REQUIRE(world.calcDistance(harborPos, flagPos) == 2u);
+    BOOST_TEST_REQUIRE(world.getBQ(harborPos, curPlayer) == BuildingQuality::Harbor);
     // It belongs to the road of a building, so it is in use
-    const MapPoint hqFlagPos = world.GetNeighbour(world.GetPlayer(curPlayer).GetHQPos(), Direction::SouthEast);
-    const MapPoint bldPos = world.MakeMapPoint(harborPos + Position(5, -4));
-    BuildingFactory::CreateBuilding(world, BuildingType::Woodcutter, bldPos, curPlayer, Nation::Romans);
+    const MapPoint hqFlagPos = world.getNeighbour(world.getPlayer(curPlayer).getHQPos(), Direction::SouthEast);
+    const MapPoint bldPos = world.makeMapPoint(harborPos + Position(5, -4));
+    BuildingFactory::createBuilding(world, BuildingType::Woodcutter, bldPos, curPlayer, Nation::Romans);
     this->SetFlag(flagPos);
-    for(const MapPoint& target : {hqFlagPos, world.GetNeighbour(bldPos, Direction::SouthEast)})
+    for(const MapPoint& target : {hqFlagPos, world.getNeighbour(bldPos, Direction::SouthEast)})
     {
-        const std::vector<Direction> road = FindRoadPath(flagPos, target, world);
+        const std::vector<Direction> road = findRoadPath(flagPos, target, world);
         BOOST_TEST_REQUIRE(!road.empty(), "No road to " << target);
         this->BuildRoad(flagPos, false, road);
-        BOOST_TEST_REQUIRE(world.GetPointRoad(flagPos, road.front()) != PointRoad::None);
+        BOOST_TEST_REQUIRE(world.getPointRoad(flagPos, road.front()) != PointRoad::None);
     }
-    BOOST_TEST_REQUIRE(world.GetSpecObj<noFlag>(flagPos));
-    BOOST_TEST_REQUIRE(world.GetBQ(harborPos, curPlayer) != BuildingQuality::Harbor);
+    BOOST_TEST_REQUIRE(world.getSpecObj<noFlag>(flagPos));
+    BOOST_TEST_REQUIRE(world.getBQ(harborPos, curPlayer) != BuildingQuality::Harbor);
 
     advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
-    for(unsigned gf = 0; gf < 3000 && world.GetSpecObj<noFlag>(flagPos); gf++)
+    for(unsigned gf = 0; gf < 3000 && world.getSpecObj<noFlag>(flagPos); gf++)
     {
-        em.ExecuteNextGF();
-        ai.RunGF(em.GetCurrentGF(), true);
-        for(gc::GameCommandPtr& gc : ai.FetchGameCommands())
-            gc->Execute(world, curPlayer);
+        em.executeNextGF();
+        ai.runGF(em.getCurrentGF(), true);
+        for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+            gc->execute(world, curPlayer);
     }
-    BOOST_TEST(!world.GetSpecObj<noFlag>(flagPos));
-    BOOST_TEST(world.GetBQ(harborPos, curPlayer) == BuildingQuality::Harbor);
+    BOOST_TEST(!world.getSpecObj<noFlag>(flagPos));
+    BOOST_TEST(world.getBQ(harborPos, curPlayer) == BuildingQuality::Harbor);
 }
 
 // Leveling the ground for a building next to a harbor spot can make it useless forever
 BOOST_FIXTURE_TEST_CASE(AdvancedAIKnowsWhenLevelingRuinsHarborSpot, SeaWorldWithGCExecution<2>)
 {
-    const MapPoint harborPos = world.GetHarborPoint(HarborId(2));
-    const int altitude = world.GetNode(harborPos).altitude;
-    const auto isHarborPossible = [&] { return world.GetNode(harborPos).bq == BuildingQuality::Harbor; };
+    const MapPoint harborPos = world.getHarborPoint(HarborId(2));
+    const int altitude = world.getNode(harborPos).altitude;
+    const auto isHarborPossible = [&] { return world.getNode(harborPos).bq == BuildingQuality::Harbor; };
     BOOST_TEST_REQUIRE(isHarborPossible());
     unsigned numRuined = 0;
-    for(const MapPoint pt : world.GetPointsInRadius(harborPos, 4))
+    for(const MapPoint pt : world.getPointsInRadius(harborPos, 4))
     {
-        if(world.CalcDistance(pt, harborPos) < 3)
+        if(world.calcDistance(pt, harborPos) < 3)
             continue; // Would be blocked by the building itself
         for(const int diff : {-4, -3, -2, -1, 0, 1, 2, 3, 4})
         {
             BOOST_TEST_CONTEXT("Building at " << pt << " with height difference " << diff)
             {
-                world.ChangeAltitude(pt, altitude + diff);
+                world.changeAltitude(pt, altitude + diff);
                 BOOST_TEST_REQUIRE(isHarborPossible());
                 const bool isRuined = advai::ruinsHarborGround(world, BuildingType::Sawmill, pt, harborPos);
                 BOOST_TEST(!advai::ruinsHarborGround(world, BuildingType::Woodcutter, pt, harborPos));
@@ -1306,13 +1466,13 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIKnowsWhenLevelingRuinsHarborSpot, SeaWorldWith
                 for(const auto dir : helpers::enumRange<Direction>())
                 {
                     if(dir != Direction::SouthEast)
-                        world.ChangeAltitude(world.GetNeighbour(pt, dir), altitude + diff);
+                        world.changeAltitude(world.getNeighbour(pt, dir), altitude + diff);
                 }
                 BOOST_TEST(isRuined == !isHarborPossible());
                 numRuined += isRuined;
-                world.ChangeAltitude(pt, altitude);
-                for(const MapPoint nb : world.GetNeighbours(pt))
-                    world.ChangeAltitude(nb, altitude);
+                world.changeAltitude(pt, altitude);
+                for(const MapPoint nb : world.getNeighbours(pt))
+                    world.changeAltitude(nb, altitude);
                 BOOST_TEST_REQUIRE(isHarborPossible());
             }
         }
@@ -1325,21 +1485,21 @@ BOOST_FIXTURE_TEST_CASE(NewHarborKeepsFlagAtBorder, SeaWorldWithGCExecution<2>)
 {
     const unsigned char enemy = 1 - curPlayer;
     unsigned numBorderFlags = 0;
-    for(const HarborId harborId : helpers::idRange<HarborId>(world.GetNumHarborPoints()))
+    for(const HarborId harborId : helpers::idRange<HarborId>(world.getNumHarborPoints()))
     {
-        const MapPoint harborPos = world.GetHarborPoint(harborId);
-        const MapPoint flagPos = world.GetNeighbour(harborPos, Direction::SouthEast);
-        if(world.GetNode(flagPos).owner != 0)
+        const MapPoint harborPos = world.getHarborPoint(harborId);
+        const MapPoint flagPos = world.getNeighbour(harborPos, Direction::SouthEast);
+        if(world.getNode(flagPos).owner != 0)
             continue;
         // The land of the enemy starts right next to the flag once the harbor claims its own
-        const MapPoint enemyPos = world.MakeMapPoint(flagPos + Position(2, 0));
-        BuildingFactory::CreateBuilding(world, BuildingType::Headquarters, enemyPos, enemy, Nation::Romans);
-        world.DestroyNO(harborPos, false);
+        const MapPoint enemyPos = world.makeMapPoint(flagPos + Position(2, 0));
+        BuildingFactory::createBuilding(world, BuildingType::Headquarters, enemyPos, enemy, Nation::Romans);
+        world.destroyNO(harborPos, false);
         const auto* harbor = static_cast<const nobHarborBuilding*>(
-          BuildingFactory::CreateBuilding(world, BuildingType::HarborBuilding, harborPos, curPlayer, Nation::Romans));
-        BOOST_TEST_REQUIRE(world.IsBorderNode(flagPos, curPlayer + 1));
-        BOOST_TEST_REQUIRE(harbor->GetFlag());
-        BOOST_TEST(harbor->GetFlag()->GetRoute(Direction::NorthWest));
+          BuildingFactory::createBuilding(world, BuildingType::HarborBuilding, harborPos, curPlayer, Nation::Romans));
+        BOOST_TEST_REQUIRE(world.isBorderNode(flagPos, curPlayer + 1));
+        BOOST_TEST_REQUIRE(harbor->getFlag());
+        BOOST_TEST(harbor->getFlag()->getRoute(Direction::NorthWest));
         ++numBorderFlags;
     }
     BOOST_TEST(numBorderFlags > 0u);
@@ -1350,50 +1510,50 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIConnectsRoadsOfGarrisonToHarbor, SeaWorldWithG
 {
     initGameRNG();
     ggs.setSelection(AddonId::SEA_ATTACK, 0);
-    const MapPoint hqPos = world.GetPlayer(curPlayer).GetHQPos();
+    const MapPoint hqPos = world.getPlayer(curPlayer).getHQPos();
     // Separate the land at the top from the rest, so only ships reach the other harbor spots
-    const auto water = world.GetNode(MapPoint(0, 0)).t1;
+    const auto water = world.getNode(MapPoint(0, 0)).t1;
     for(const MapCoord y : {hqPos.y + 10, hqPos.y + 11, hqPos.y + 12})
     {
-        for(MapPoint pt(0, y); pt.x < world.GetWidth(); ++pt.x)
-            world.GetNodeWriteable(pt).t1 = world.GetNodeWriteable(pt).t2 = water;
+        for(MapPoint pt(0, y); pt.x < world.getWidth(); ++pt.x)
+            world.getNodeWriteable(pt).t1 = world.getNodeWriteable(pt).t2 = water;
     }
-    world.InitAfterLoad();
-    MapPoint harborPos = MapPoint::Invalid();
-    for(const HarborId harborId : helpers::idRange<HarborId>(world.GetNumHarborPoints()))
+    world.initAfterLoad();
+    MapPoint harborPos = MapPoint::invalid();
+    for(const HarborId harborId : helpers::idRange<HarborId>(world.getNumHarborPoints()))
     {
-        const MapPoint pt = world.GetHarborPoint(harborId);
-        if(world.GetNode(pt).owner == 0 && !world.FindHumanPath(hqPos, pt))
+        const MapPoint pt = world.getHarborPoint(harborId);
+        if(world.getNode(pt).owner == 0 && !world.findHumanPath(hqPos, pt))
             harborPos = pt;
     }
     BOOST_TEST_REQUIRE(harborPos.isValid());
     const auto* harbor = static_cast<const nobHarborBuilding*>(
-      BuildingFactory::CreateBuilding(world, BuildingType::HarborBuilding, harborPos, curPlayer, Nation::Romans));
-    world.InitAfterLoad();
+      BuildingFactory::createBuilding(world, BuildingType::HarborBuilding, harborPos, curPlayer, Nation::Romans));
+    world.initAfterLoad();
 
     // Two buildings connected via a flag between them
     const auto canBuild = [&](const MapPoint pt) {
-        return world.CalcDistance(pt, harborPos) >= 3 && canUseBq(world.GetBQ(pt, curPlayer), BuildingQuality::Hut);
+        return world.calcDistance(pt, harborPos) >= 3 && canUseBq(world.getBQ(pt, curPlayer), BuildingQuality::Hut);
     };
     const auto occupy = [&](const MapPoint pos) {
         auto* bld = static_cast<nobMilitary*>(
-          BuildingFactory::CreateBuilding(world, BuildingType::Barracks, pos, curPlayer, Nation::Romans));
-        auto& soldier = world.AddFigure(pos, std::make_unique<nofPassiveSoldier>(pos, curPlayer, bld, bld, 0));
-        world.GetPlayer(curPlayer).IncreaseInventoryJob(soldier.GetJobType(), 1);
-        bld->AddPassiveSoldier(world.RemoveFigure(pos, soldier));
-        return bld->GetFlagPos();
+          BuildingFactory::createBuilding(world, BuildingType::Barracks, pos, curPlayer, Nation::Romans));
+        auto& soldier = world.addFigure(pos, std::make_unique<nofPassiveSoldier>(pos, curPlayer, bld, bld, 0));
+        world.getPlayer(curPlayer).increaseInventoryJob(soldier.getJobType(), 1);
+        bld->addPassiveSoldier(world.removeFigure(pos, soldier));
+        return bld->getFlagPos();
     };
-    MapPoint middle = MapPoint::Invalid();
+    MapPoint middle = MapPoint::invalid();
     std::vector<MapPoint> milPositions;
-    for(const MapPoint pt : world.GetPointsInRadius(harborPos, 6))
+    for(const MapPoint pt : world.getPointsInRadius(harborPos, 6))
     {
-        if(!canBuild(pt) || FindRoadPath(pt, harbor->GetFlagPos(), world).empty())
+        if(!canBuild(pt) || findRoadPath(pt, harbor->getFlagPos(), world).empty())
             continue;
         milPositions.clear();
         for(const int x : {-4, 4})
         {
-            const MapPoint milPos = world.MakeMapPoint(pt + Position(x, 0));
-            if(canBuild(milPos) && FindRoadPath(pt, world.GetNeighbour(milPos, Direction::SouthEast), world).size() < 7)
+            const MapPoint milPos = world.makeMapPoint(pt + Position(x, 0));
+            if(canBuild(milPos) && findRoadPath(pt, world.getNeighbour(milPos, Direction::SouthEast), world).size() < 7)
                 milPositions.push_back(milPos);
         }
         if(milPositions.size() == 2u)
@@ -1404,39 +1564,40 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIConnectsRoadsOfGarrisonToHarbor, SeaWorldWithG
     }
     BOOST_TEST_REQUIRE(middle.isValid());
     this->SetFlag(middle);
-    BOOST_TEST_REQUIRE(world.GetSpecObj<noFlag>(middle));
+    BOOST_TEST_REQUIRE(world.getSpecObj<noFlag>(middle));
     std::vector<MapPoint> milFlags;
     for(const MapPoint milPos : milPositions)
         milFlags.push_back(occupy(milPos));
     for(const MapPoint milFlagPos : milFlags)
     {
-        const std::vector<Direction> road = FindRoadPath(middle, milFlagPos, world);
+        const std::vector<Direction> road = findRoadPath(middle, milFlagPos, world);
         BOOST_TEST_REQUIRE(!road.empty());
         this->BuildRoad(middle, false, road);
-        BOOST_TEST_REQUIRE(world.GetPointRoad(middle, road.front()) != PointRoad::None);
-        for(const MapPoint pt : world.GetNeighbours(milFlagPos))
+        BOOST_TEST_REQUIRE(world.getPointRoad(middle, road.front()) != PointRoad::None);
+        for(const MapPoint pt : world.getNeighbours(milFlagPos))
         {
-            if(!world.IsOnRoad(pt) && world.GetNO(pt)->GetBM() == BlockingManner::None)
+            if(!world.isOnRoad(pt) && world.getNO(pt)->getBM() == BlockingManner::None)
             {
-                world.DestroyNO(pt, false);
-                world.SetNO(pt, new noStaticObject(pt, 500));
+                world.destroyNO(pt, false);
+                world.setNO(pt, new noStaticObject(pt, 500));
             }
         }
     }
-    world.InitAfterLoad();
+    world.initAfterLoad();
 
     const auto isConnected = [&] {
-        const auto* milFlag = world.GetSpecObj<noFlag>(milFlags.front());
-        return milFlag && harbor->GetFlag() && world.GetRoadPathFinder().FindPath(*milFlag, *harbor->GetFlag(), false);
+        const auto* milFlag = world.getSpecObj<noFlag>(milFlags.front());
+        return milFlag && harbor->getFlag()
+               && world.getRoadPathFinder().pathExists(*milFlag, *harbor->getFlag(), false);
     };
     BOOST_TEST_REQUIRE(!isConnected());
     advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
     for(unsigned gf = 0; gf < 5000 && !isConnected(); gf++)
     {
-        em.ExecuteNextGF();
-        ai.RunGF(em.GetCurrentGF(), true);
-        for(gc::GameCommandPtr& gc : ai.FetchGameCommands())
-            gc->Execute(world, curPlayer);
+        em.executeNextGF();
+        ai.runGF(em.getCurrentGF(), true);
+        for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+            gc->execute(world, curPlayer);
     }
     BOOST_TEST(isConnected());
 }

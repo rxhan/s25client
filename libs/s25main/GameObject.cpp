@@ -27,7 +27,7 @@ GameObject::GameObject(SerializedGameData& sgd, const unsigned obj_id) : objId(o
 {
     // ein Objekt mehr
     ++objCounter_;
-    sgd.AddObject(this);
+    sgd.addObject(this);
 }
 
 GameObject::GameObject(const GameObject& go) : objId(go.objId)
@@ -36,44 +36,44 @@ GameObject::GameObject(const GameObject& go) : objId(go.objId)
     ++objCounter_;
 }
 
-void GameObject::Destroy()
+void GameObject::destroy()
 {
     // The object may already be scheduled for destruction in the current GF,
     // e.g. a geologist sign which disappears in the same GF as a soldier dies on that spot.
     if(world)
-        GetEvMgr().RemoveFromKillList(*this);
+        getEvMgr().removeFromKillList(*this);
 }
 
 GameObject::~GameObject()
 {
-    // RTTR_Assert(!world || !GetEvMgr().ObjectHasEvents(*this));
-    RTTR_Assert(!world || !GetEvMgr().IsObjectInKillList(*this));
+    // RTTR_Assert(!world || !getEvMgr().objectHasEvents(*this));
+    RTTR_Assert(!world || !getEvMgr().isObjectInKillList(*this));
     // ein Objekt weniger
     --objCounter_;
 }
 
-EventManager& GameObject::GetEvMgr()
+EventManager& GameObject::getEvMgr()
 {
-    return world->GetEvMgr();
+    return world->getEvMgr();
 }
 
-void GameObject::SendPostMessage(unsigned player, std::unique_ptr<PostMsg> msg)
+void GameObject::sendPostMessage(unsigned player, std::unique_ptr<PostMsg> msg)
 {
-    world->GetPostMgr().SendMsg(player, std::move(msg));
+    world->getPostMgr().sendMsg(player, std::move(msg));
 }
 
-void GameObject::DetachWorld(GameWorld* gameWorld)
+void GameObject::detachWorld(GameWorld* gameWorld)
 {
     if(world == gameWorld)
         world = nullptr;
 }
 
-void GameObject::AttachWorld(GameWorld* gameWorld)
+void GameObject::attachWorld(GameWorld* gameWorld)
 {
     world = gameWorld;
 }
 
-std::string GameObject::ToString() const
+std::string GameObject::toString() const
 {
     return "GameObject(" + std::to_string(objId) + ")";
 }

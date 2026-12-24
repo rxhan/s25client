@@ -125,7 +125,7 @@ namespace {
                && numbers[i].value <= kMaxCoordinate)
                 return MapPoint(numbers[i - 1].value, numbers[i].value);
         }
-        return MapPoint::Invalid();
+        return MapPoint::invalid();
     }
 
     unsigned findPercent(const std::string& text)
@@ -223,12 +223,12 @@ std::string formatTeamMessage(const TeamMessage& msg, const bool german)
     return "";
 }
 
-boost::optional<TeamMessage> parseTeamMessage(const std::string& text)
+std::optional<TeamMessage> parseTeamMessage(const std::string& text)
 {
     const std::string normalized = normalizeChatText(text);
     TeamMessage msg{};
     msg.good = GoodType::Nothing;
-    msg.pos = MapPoint::Invalid();
+    msg.pos = MapPoint::invalid();
 
     if(hasAnyWord(normalized, {"unterwegs", "on the way"}))
     {
@@ -244,7 +244,7 @@ boost::optional<TeamMessage> parseTeamMessage(const std::string& text)
         }
         msg.type = TeamMessageType::SendGood;
         msg.good = findGood(what);
-        return msg.good != GoodType::Nothing ? boost::make_optional(msg) : boost::none;
+        return msg.good != GoodType::Nothing ? std::make_optional(msg) : std::nullopt;
     }
     if(hasAnyWord(normalized, {"brauche", "brauchen", "bräuchte", "benötige", "benötigen", "fehlt", "fehlen", "need",
                                "needs", "schick mir", "schickt mir", "send me"}))
@@ -271,7 +271,7 @@ boost::optional<TeamMessage> parseTeamMessage(const std::string& text)
         msg.type =
           (asks || msg.percent > 0) && msg.pos.isValid() ? TeamMessageType::ProposeAttack : TeamMessageType::Attack;
     } else
-        return boost::none;
+        return std::nullopt;
     return msg;
 }
 

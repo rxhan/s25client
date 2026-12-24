@@ -15,77 +15,78 @@
 #include "ogl/glArchivItem_Bitmap.h"
 #include "world/GameWorld.h"
 
+constexpr std::array<unsigned, 7> FIREDURATION = {3700, 2775, 1850, 925, 370, 5550, 7400};
+constexpr std::array<unsigned, 7> FIREANIMATIONDURATION = {1000, 750, 500, 250, 100, 1500, 2000};
+
 noFire::noFire(const MapPoint pos, bool isBig)
     : noCoordBase(NodalObjectType::Fire, pos), isBig(isBig), was_sounding(false), last_sound(0), next_interval(0)
 {
-    // Bestimmte Zeit lang brennen
-    const std::array<unsigned, 7> FIREDURATION = {3700, 2775, 1850, 925, 370, 5550, 7400};
-    dead_event = GetEvMgr().AddEvent(this, FIREDURATION[world->GetGGS().getSelection(AddonId::BURN_DURATION)]);
+    // Burn for some time
+    dead_event = getEvMgr().addEvent(this, FIREDURATION[world->getGGS().getSelection(AddonId::BURN_DURATION)]);
 }
 noFire::~noFire() = default;
 
-void noFire::Destroy()
+void noFire::destroy()
 {
-    // Just in case
-    GetEvMgr().RemoveEvent(dead_event);
+    // Remove from map if still present
+    if(world->getNode(pos).obj == this)
+        world->setNO(pos, nullptr);
 
-    // nix mehr hier
-    world->SetNO(pos, nullptr);
-    // Bauplätze drumrum neu berechnen
-    world->RecalcBQAroundPoint(pos);
+    world->recalcBQAroundPoint(pos);
+    world->getSoundMgr().stopSounds(*this);
 
-    // Evtl Sounds vernichten
-    world->GetSoundMgr().stopSounds(*this);
-
-    noCoordBase::Destroy();
+    getEvMgr().removeEvent(dead_event);
+    noCoordBase::destroy();
 }
 
-void noFire::Serialize(SerializedGameData& sgd) const
+void noFire::serialize(SerializedGameData& sgd) const
 {
-    noCoordBase::Serialize(sgd);
+    noCoordBase::serialize(sgd);
 
-    sgd.PushBool(isBig);
-    sgd.PushEvent(dead_event);
+    sgd.pushBool(isBig);
+    sgd.pushEvent(dead_event);
 }
 
 noFire::noFire(SerializedGameData& sgd, const unsigned obj_id)
-    : noCoordBase(sgd, obj_id), isBig(sgd.PopBool()), dead_event(sgd.PopEvent()), was_sounding(false), last_sound(0),
+    : noCoordBase(sgd, obj_id), isBig(sgd.popBool()), dead_event(sgd.popEvent()), was_sounding(false), last_sound(0),
       next_interval(0)
 {}
 
-void noFire::Draw(DrawPoint drawPt)
+void noFire::draw(DrawPoint drawPt)
 {
-    //// Die ersten 2 Drittel (zeitlich) brennen, das 3. Drittel Schutt daliegen lassen
-    const std::array<unsigned, 7> FIREANIMATIONDURATION = {1000, 750, 500, 250, 100, 1500, 2000};
     unsigned id =
-      GAMECLIENT.Interpolate(FIREANIMATIONDURATION[world->GetGGS().getSelection(AddonId::BURN_DURATION)], dead_event);
+      GAMECLIENT.interpolate(FIREANIMATIONDURATION[world->getGGS().getSelection(AddonId::BURN_DURATION)], dead_event);
 
-    if(id < FIREANIMATIONDURATION[world->GetGGS().getSelection(AddonId::BURN_DURATION)] * 2 / 3)
+    // Burn for the first 2/3 of the time, leave debris for the last 1/3
+    if(id < FIREANIMATIONDURATION[world->getGGS().getSelection(AddonId::BURN_DURATION)] * 2 / 3)
     {
-        // Loderndes Feuer
-        LOADER.GetMapTexture(2500 + (isBig ? 8 : 0) + id % 8)->DrawFull(drawPt);
-        LOADER.GetMapTexture(2530 + (isBig ? 8 : 0) + id % 8)->DrawFull(drawPt, 0xC0101010);
+        // Fire animation
+        LOADER.getMapTexture(2500 + (isBig ? 8 : 0) + id % 8)->drawFull(drawPt);
+        LOADER.getMapTexture(2530 + (isBig ? 8 : 0) + id % 8)->drawFull(drawPt, 0xC0101010);
 
-        // Feuersound abspielen in zufälligen Intervallen
-        if(VIDEODRIVER.GetTickCount() - last_sound > next_interval)
+        // Fire sound play in random intervals
+        if(VIDEODRIVER.getTickCount() - last_sound > next_interval)
         {
-            world->GetSoundMgr().playNOSound(96, *this, id);
+            world->getSoundMgr().playNOSound(96, *this, id);
             was_sounding = true;
 
-            last_sound = VIDEODRIVER.GetTickCount();
+            last_sound = VIDEODRIVER.getTickCount();
             next_interval = 500 + rand() % 1400;
         }
     } else
     {
-        // Schutt
-        LOADER.GetMapTexture(2524 + (isBig ? 1 : 0))->DrawFull(drawPt);
+        // Debris
+        LOADER.getMapTexture(2524 + (isBig ? 1 : 0))->drawFull(drawPt);
     }
 }
 
-/// Benachrichtigen, wenn neuer gf erreicht wurde
-void noFire::HandleEvent(const unsigned /*id*/)
+void noFire::handleEvent(const unsigned /*id*/)
 {
-    // Todesevent --> uns vernichten
+    // End event: Remove from map and destroy
+    RTTR_Assert(world->getNode(pos).obj == this);
+    // Replays before 8.4 may have been recorded with the removal at the end of the GF, see destroy
+    if(world->getReplayCompatVersion() >= 4)
+        world->setNO(pos, nullptr);
     dead_event = nullptr;
-    GetEvMgr().AddToKillList(this);
+    getEvMgr().addToKillList(this);
 }
