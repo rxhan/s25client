@@ -210,7 +210,7 @@ bool AdvancedAIPlayer::buildReliefRoad(MapPoint fromFlag)
     }
     if(bestRoute.empty())
         return false;
-    aii.BuildRoad(fromFlag, false, bestRoute);
+    buildRoad(fromFlag, bestRoute);
     setFlagsAlongRoad(fromFlag, bestRoute);
     if(std::getenv("RTTR_AI_DEBUG"))
         std::cerr << "[traffic] p=" << static_cast<int>(playerId) << " gf=" << currentGF_ << " relief road "
@@ -239,7 +239,7 @@ void AdvancedAIPlayer::relieveJams()
     if(AIParams::get().reliefRoads == 0)
         return;
     // Eine neue Straße braucht Zeit, bis der Träger da ist und die Waren umgeleitet sind
-    constexpr unsigned kWaitGF = 2500;
+    static constexpr unsigned kWaitGF = 2500;
     constexpr unsigned kMinDistance = 6;
     constexpr unsigned kMaxRoadsPerRun = 3;
     constexpr unsigned kMaxTriesPerRun = 20;

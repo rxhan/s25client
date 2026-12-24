@@ -2014,7 +2014,7 @@ bool AdvancedAIPlayer::placeAt(BuildingType bt, MapPoint pt, bool immediate, uns
     //     Zwischenfahnen (kurze FrontstraÃŸen, kein Geisterfahnen-Risiko).
     //     Trotzdem zur Reparatur einreihen, falls die StraÃŸe doch scheitert.
     if(immediate && !probe.empty())
-        aii.BuildRoad(bldFlag, false, probe);
+        buildRoad(bldFlag, probe);
     // 2b) Sonst aufgeschoben: StraÃŸe/Fahnen baut runConnect, sobald die Fahne
     //     real existiert und gegen den AKTUELLEN Zustand geplant werden kann
     //     -> keine Geisterfahnen / unverbundenen HÃ¤user / Wege-Konflikte.
@@ -2114,7 +2114,7 @@ void AdvancedAIPlayer::runConnect()
             // setzen, dann die neue StraÃŸe daran anschlieÃŸen.
             if(junction && target.isValid())
                 aii.SetFlag(target);
-            aii.BuildRoad(e.flag, false, route);
+            buildRoad(e.flag, route);
             setFlagsAlongRoad(e.flag, route);
             e.roadIssued = true;
             e.cooldown = 2; // auf AusfÃ¼hrung der StraÃŸe warten, dann prÃ¼fen
@@ -2453,7 +2453,7 @@ bool AdvancedAIPlayer::buildShortcutFrom(MapPoint fromFlag)
         // Lohnt sich die AbkÃ¼rzung? (Umweg >= 4x neue LÃ¤nge)
         if(newLen * 4u >= oldLen)
             continue;
-        aii.BuildRoad(fromFlag, false, route);
+        buildRoad(fromFlag, route);
         setFlagsAlongRoad(fromFlag, route);
         return true;
     }
@@ -2518,7 +2518,7 @@ bool AdvancedAIPlayer::joinRoadNetworks(const std::set<const noRoadNode*>& netwo
         if(aii.findFreePathForNewRoad(from, std::get<2>(gaps[i]), &route) && !route.empty()
            && !blocksHarborSpot(from, route))
         {
-            aii.BuildRoad(from, false, route);
+            buildRoad(from, route);
             setFlagsAlongRoad(from, route);
             return true;
         }
@@ -2635,6 +2635,12 @@ bool AdvancedAIPlayer::planConnection(MapPoint bldFlag, std::vector<Direction>& 
     return bestCost != UINT_MAX;
 }
 
+bool AdvancedAIPlayer::buildRoad(MapPoint startFlag, const std::vector<Direction>& route)
+{
+    // Zwischen zwei Fahnen muss mindestens ein Punkt liegen
+    return route.size() >= 2 && aii.BuildRoad(startFlag, false, route);
+}
+
 void AdvancedAIPlayer::setFlagsAlongRoad(MapPoint startFlag, const std::vector<Direction>& route)
 {
     // Fahnen entlang der StraÃŸe setzen (erste Ã¼berspringen, letzte 2 auslassen).
@@ -2657,7 +2663,7 @@ bool AdvancedAIPlayer::connectToNetwork(MapPoint bldPos)
     std::vector<Direction> route;
     unsigned len = 0;
     if(target.isValid() && aii.findFreePathForNewRoad(bldFlag, target, &route, &len) && !route.empty())
-        return aii.BuildRoad(bldFlag, false, route);
+        return buildRoad(bldFlag, route);
     return false;
 }
 

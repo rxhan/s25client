@@ -1154,7 +1154,7 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIExploresWithTooFewScoutsInHarbor, ShipReadyFix
         for(unsigned i = 0; i < 6; i++)
         {
             auto& soldier =
-              world.addFigure(milPos, std::make_unique<nofPassiveSoldier>(milPos, curPlayer, bld, bld, 0));
+              world.addFigure(milPos, std::make_unique<nofPassiveSoldier>(milPos, curPlayer, nullptr, bld, 0));
             world.getPlayer(curPlayer).increaseInventoryJob(soldier.getJobType(), 1);
             bld->addPassiveSoldier(world.removeFigure(milPos, soldier));
         }
@@ -1199,7 +1199,7 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIExploresWithSeveralShips, ShipReadyFixture<2>)
         for(unsigned i = 0; i < 6; i++)
         {
             auto& soldier =
-              world.addFigure(milPos, std::make_unique<nofPassiveSoldier>(milPos, curPlayer, bld, bld, 0));
+              world.addFigure(milPos, std::make_unique<nofPassiveSoldier>(milPos, curPlayer, nullptr, bld, 0));
             world.getPlayer(curPlayer).increaseInventoryJob(soldier.getJobType(), 1);
             bld->addPassiveSoldier(world.removeFigure(milPos, soldier));
         }
@@ -1587,7 +1587,8 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIConnectsRoadsOfGarrisonToHarbor, SeaWorldWithG
 
     const auto isConnected = [&] {
         const auto* milFlag = world.getSpecObj<noFlag>(milFlags.front());
-        return milFlag && harbor->getFlag() && world.getRoadPathFinder().findPath(*milFlag, *harbor->getFlag(), false);
+        return milFlag && harbor->getFlag()
+               && world.getRoadPathFinder().pathExists(*milFlag, *harbor->getFlag(), false);
     };
     BOOST_TEST_REQUIRE(!isConnected());
     advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);

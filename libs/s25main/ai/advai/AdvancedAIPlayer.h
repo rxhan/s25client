@@ -208,6 +208,8 @@ private:
     /// neue Kreuzungsfahne (auf einer bestehenden Straße) gesetzt werden muss.
     bool planConnection(MapPoint bldFlag, std::vector<Direction>& outRoute, MapPoint* outTarget = nullptr,
                         bool* outJunction = nullptr, unsigned radius = kConnectRadius) const;
+    /// Baut die Straße, sofern sie lang genug ist
+    bool buildRoad(MapPoint startFlag, const std::vector<Direction>& route);
     /// Setzt Zwischenfahnen entlang einer frisch gebauten Straße (Abstand ~2).
     void setFlagsAlongRoad(MapPoint startFlag, const std::vector<Direction>& route);
     int scorePlacement(BuildingType bt, MapPoint pt, MapPoint center) const;

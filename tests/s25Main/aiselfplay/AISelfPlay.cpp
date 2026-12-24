@@ -85,7 +85,7 @@ Stats gather(const GamePlayer& p)
     for(unsigned i = 0; i < 40; ++i)
     {
         const BuildingType bt = BuildingType(i);
-        if(BuildingProperties::isMilitary(bt) || BuildingProperties::isWareHouse(bt))
+        if(!BuildingProperties::isUsual(bt))
             continue;
         s.econ += static_cast<unsigned>(br.getBuildings(bt).size());
     }
@@ -179,7 +179,7 @@ Quality computeQuality(const GameWorldBase& w, const GamePlayer& p)
     for(unsigned i = 0; i < 40; ++i)
     {
         const BuildingType bt = BuildingType(i);
-        if(BuildingProperties::isMilitary(bt) || BuildingProperties::isWareHouse(bt))
+        if(!BuildingProperties::isUsual(bt))
             continue;
         for(const nobUsual* u : br.getBuildings(bt))
         {
@@ -401,7 +401,7 @@ double runMatch(const std::string& mapRel, unsigned numPlayers, unsigned advSide
         for(unsigned i = 0; i < 40; ++i)
         {
             const BuildingType bt = BuildingType(i);
-            if(BuildingProperties::isMilitary(bt) || BuildingProperties::isWareHouse(bt))
+            if(!BuildingProperties::isUsual(bt))
                 continue;
             for(const nobUsual* u : br.getBuildings(bt))
                 if(flagHasNoRoad(u->getPos()))

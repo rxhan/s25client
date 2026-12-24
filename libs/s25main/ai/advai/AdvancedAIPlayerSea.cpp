@@ -568,6 +568,22 @@ AdvancedAIPlayer::ColonyTarget AdvancedAIPlayer::bestColony(HarborId start, MapP
         ShipDirection firstDir;
         int numStops;
     };
+    // Ein Schiff liegt schon an der Küste. Von einem Hafenplatz aus kommt jedes angrenzende Meer in Frage
+    const auto coastalPoints = [this](const Stop& stop) {
+        if(stop.pos != gwb.getHarborPoint(stop.harborId))
+            return std::vector<MapPoint>{stop.pos};
+        std::vector<MapPoint> points;
+        std::vector<SeaId> seas;
+        for(const Direction dir : helpers::enumRange<Direction>())
+        {
+            const SeaId sea = gwb.getSeaId(stop.harborId, dir);
+            if(!sea || helpers::contains(seas, sea))
+                continue;
+            seas.push_back(sea);
+            points.push_back(gwb.getNeighbour(stop.pos, dir));
+        }
+        return points;
+    };
     ColonyTarget best;
     std::vector<HarborId> seen(1, start);
     std::vector<Stop> stops(1, Stop{start, startPos, ShipDirection::North, 0});
@@ -576,15 +592,18 @@ AdvancedAIPlayer::ColonyTarget AdvancedAIPlayer::bestColony(HarborId start, MapP
         const Stop from = stops[i];
         for(const ShipDirection dir : helpers::enumRange<ShipDirection>())
         {
-            const HarborId next = gwb.getNextFreeHarborPoint(from.pos, from.harborId, dir, playerId);
-            if(!next || helpers::contains(seen, next))
-                continue;
-            seen.push_back(next);
-            const Stop stop{next, gwb.getHarborPoint(next), i == 0 ? dir : from.firstDir, from.numStops + 1};
-            stops.push_back(stop);
-            const int value = colonyValue(next);
-            if(value > 0 && std::max(1, value - kValuePerStop * from.numStops) > best.value)
-                best = {std::max(1, value - kValuePerStop * from.numStops), stop.firstDir};
+            for(const MapPoint pos : coastalPoints(from))
+            {
+                const HarborId next = gwb.getNextFreeHarborPoint(pos, from.harborId, dir, playerId);
+                if(!next || helpers::contains(seen, next))
+                    continue;
+                seen.push_back(next);
+                const Stop stop{next, gwb.getHarborPoint(next), i == 0 ? dir : from.firstDir, from.numStops + 1};
+                stops.push_back(stop);
+                const int value = colonyValue(next);
+                if(value > 0 && std::max(1, value - kValuePerStop * from.numStops) > best.value)
+                    best = {std::max(1, value - kValuePerStop * from.numStops), stop.firstDir};
+            }
         }
     }
     return best;

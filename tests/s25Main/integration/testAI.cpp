@@ -1061,7 +1061,7 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIMovesSoldiersToTheBorder, LargeWorldWithGCExec
     // Every remaining building must still be connected to the HQ
     for(const BuildingType type : helpers::enumRange<BuildingType>())
     {
-        if(BuildingProperties::isMilitary(type) || BuildingProperties::isWareHouse(type))
+        if(!BuildingProperties::isUsual(type))
             continue;
         for(const nobUsual* bld : blds.getBuildings(type))
             BOOST_TEST(world.getPlayer(curPlayer).findWarehouse(*bld, FW::NoCondition(), false, false) != nullptr);
