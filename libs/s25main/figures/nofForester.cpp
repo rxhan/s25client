@@ -20,7 +20,7 @@
 #include <boost/container/static_vector.hpp>
 
 namespace {
-bool isPotentialNewFieldForOwnFarm(GameWorld& world, const MapPoint pt, const unsigned char player)
+bool isPotentialNewFieldForOwnFarm(const GameWorldBase& world, const MapPoint pt, const unsigned char player)
 {
     if(nofFarmer::getNewFieldPointQuality(world, pt) == nofFarmhand::PointQuality::NotPossible)
         return false;
@@ -37,7 +37,7 @@ bool isPotentialNewFieldForOwnFarm(GameWorld& world, const MapPoint pt, const un
       false);
 }
 
-bool IsPotentialHarborField(GameWorld& world, const MapPoint pt)
+bool IsPotentialHarborField(const GameWorldBase& world, const MapPoint pt)
 {
     return world.calcDistanceToNearestHarbor(pt) <= 1;
 }
@@ -114,39 +114,45 @@ void nofForester::workFinished()
 /// Returns the quality of this working point or determines if the worker can work here at all
 nofFarmhand::PointQuality nofForester::getPointQuality(const MapPoint pt, bool /* isBeforeWork */) const
 {
+    return getNewTreePointQuality(*world, pt, player);
+}
+
+nofFarmhand::PointQuality nofForester::getNewTreePointQuality(const GameWorldBase& world, const MapPoint pt,
+                                                              const unsigned char player)
+{
     // Der Platz muss frei sein
-    BlockingManner bm = world->getNO(pt)->getBM();
+    BlockingManner bm = world.getNO(pt)->getBM();
 
     if(bm != BlockingManner::None)
         return PointQuality::NotPossible;
 
     // Kein Grenzstein darf da stehen
-    if(world->getNode(pt).boundary_stones[BorderStonePos::OnPoint])
+    if(world.getNode(pt).boundary_stones[BorderStonePos::OnPoint])
         return PointQuality::NotPossible;
 
     // darf außerdem nich auf einer Straße liegen
     for(const auto dir : helpers::EnumRange<Direction>{})
     {
-        if(world->getPointRoad(pt, dir) != PointRoad::None)
+        if(world.getPointRoad(pt, dir) != PointRoad::None)
             return PointQuality::NotPossible;
     }
 
     // es dürfen außerdem keine Gebäude rund um den Baum stehen
-    for(const MapPoint nb : world->getNeighbours(pt))
+    for(const MapPoint nb : world.getNeighbours(pt))
     {
-        if(world->getNO(nb)->getType() == NodalObjectType::Building)
+        if(world.getNO(nb)->getType() == NodalObjectType::Building)
             return PointQuality::NotPossible;
     }
 
-    if(world->getGGS().isEnabled(AddonId::FORESTER_FARM_FIELD_AVOIDANCE)
-       && isPotentialNewFieldForOwnFarm(*world, pt, player))
+    if(world.getGGS().isEnabled(AddonId::FORESTER_FARM_FIELD_AVOIDANCE)
+       && isPotentialNewFieldForOwnFarm(world, pt, player))
         return PointQuality::NotPossible;
 
-    if(world->getGGS().isEnabled(AddonId::FORESTER_HARBOR_AVOIDANCE) && IsPotentialHarborField(*world, pt))
+    if(world.getGGS().isEnabled(AddonId::FORESTER_HARBOR_AVOIDANCE) && IsPotentialHarborField(world, pt))
         return PointQuality::NotPossible;
 
     // Terrain untersuchen
-    if(world->isOfTerrain(pt, [](const auto& desc) { return desc.isVital(); }))
+    if(world.isOfTerrain(pt, [](const auto& desc) { return desc.isVital(); }))
         return PointQuality::Class1;
     else
         return PointQuality::NotPossible;

@@ -67,6 +67,15 @@ struct AIParams
     int woodChainScaling = 1; // 1 = karten-skalierte Holzkette an (Default), 0 = altes Verhalten (für A/B-Messung)
     int woodMaxUnits = 3;     // max. Holzketten-Einheiten (je 2 Holzfäller / 1 Förster / 1 Säge)
     int foresterPlantReserve = 14; // geforderte freie Pflanzplätze je Förster (vorher fix 10)
+    // Holzfäller und Förster nach den Bäumen und Pflanzplätzen setzen, die sie wirklich erreichen, und bei
+    // drohender Holznot nur noch die Holzkette bauen. 1 = an (Default), 0 = altes Verhalten (für A/B-Messung)
+    int woodPlan = 1;
+    int woodScarce = 10;         // bei weniger Holz in Aussicht zählt für Holzfäller und Förster nicht mehr der Weg
+    int woodReserve = 6;         // so viele Bretter müssen nach einem anderen Bau noch in Aussicht sein
+    int foresterMinSpots = 8;    // so viele Pflanzplätze braucht ein neuer Förster wirklich
+    int foresterMinCapacity = 6; // mit weniger Bäumen und Pflanzplätzen im Umkreis lohnt ein Förster nicht mehr
+    int foresterKeepCapacity = 14; // andere Gebäude lassen einem Förster mindestens so viele Bäume und Pflanzplätze
+    int spareBoardsReserve = 10;   // so viele freie Bretter behält die KI, wenn ein Verbündeter welche braucht
     int smallMapArea = 4096;       // Karten mit Fläche x*y < diesem Wert gelten als "sehr klein"
 
     // Eröffnung aus dem Startbestand (s. OpeningPlan.h) und Bauen nach Materiallage.
@@ -344,6 +353,13 @@ private:
         getI("woodChainScaling", p.woodChainScaling);
         getI("woodMaxUnits", p.woodMaxUnits);
         getI("foresterPlantReserve", p.foresterPlantReserve);
+        getI("woodPlan", p.woodPlan);
+        getI("woodScarce", p.woodScarce);
+        getI("woodReserve", p.woodReserve);
+        getI("foresterMinSpots", p.foresterMinSpots);
+        getI("foresterMinCapacity", p.foresterMinCapacity);
+        getI("foresterKeepCapacity", p.foresterKeepCapacity);
+        getI("spareBoardsReserve", p.spareBoardsReserve);
         getI("smallMapArea", p.smallMapArea);
         getI("openingPlan", p.openingPlan);
         getI("boardsAheadPerSawmill", p.boardsAheadPerSawmill);
