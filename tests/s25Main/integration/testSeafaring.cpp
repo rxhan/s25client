@@ -6,6 +6,7 @@
 #include "PointOutput.h"
 #include "Ware.h"
 #include "ai/advai/AdvancedAIPlayer.h"
+#include "ai/advai/HarborGround.h"
 #include "buildings/noBuildingSite.h"
 #include "buildings/nobHarborBuilding.h"
 #include "buildings/nobMilitary.h"
@@ -22,6 +23,7 @@
 #include "worldFixtures/initGameRNG.hpp"
 #include "worldFixtures/terrainHelpers.h"
 #include "world/MapLoader.h"
+#include "nodeObjs/noFlag.h"
 #include "nodeObjs/noShip.h"
 #include "nodeObjs/noStaticObject.h"
 #include "gameTypes/GameTypesOutput.h"
@@ -1240,6 +1242,81 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIAdvancesToDistantHarborSpot, SeaWorldWide)
             gc->Execute(world, curPlayer);
     }
     BOOST_TEST(ownsHarborSpot());
+}
+
+// A flag next to the position of the harbor flag prevents the harbor
+BOOST_FIXTURE_TEST_CASE(AdvancedAIRemovesFlagNextToHarborFlag, SeaWorldWithGCExecution<2>)
+{
+    initGameRNG();
+    ggs.setSelection(AddonId::SEA_ATTACK, 0);
+    const MapPoint harborPos = world.GetHarborPoint(HarborId(2));
+    const MapPoint harborFlagPos = world.GetNeighbour(harborPos, Direction::SouthEast);
+    const MapPoint flagPos = world.GetNeighbour(harborFlagPos, Direction::East);
+    BOOST_TEST_REQUIRE(world.CalcDistance(harborPos, flagPos) == 2u);
+    BOOST_TEST_REQUIRE(world.GetBQ(harborPos, curPlayer) == BuildingQuality::Harbor);
+    // It belongs to the road of a building, so it is in use
+    const MapPoint hqFlagPos = world.GetNeighbour(world.GetPlayer(curPlayer).GetHQPos(), Direction::SouthEast);
+    const MapPoint bldPos = world.MakeMapPoint(harborPos + Position(5, -4));
+    BuildingFactory::CreateBuilding(world, BuildingType::Woodcutter, bldPos, curPlayer, Nation::Romans);
+    this->SetFlag(flagPos);
+    for(const MapPoint& target : {hqFlagPos, world.GetNeighbour(bldPos, Direction::SouthEast)})
+    {
+        const std::vector<Direction> road = FindRoadPath(flagPos, target, world);
+        BOOST_TEST_REQUIRE(!road.empty(), "No road to " << target);
+        this->BuildRoad(flagPos, false, road);
+        BOOST_TEST_REQUIRE(world.GetPointRoad(flagPos, road.front()) != PointRoad::None);
+    }
+    BOOST_TEST_REQUIRE(world.GetSpecObj<noFlag>(flagPos));
+    BOOST_TEST_REQUIRE(world.GetBQ(harborPos, curPlayer) != BuildingQuality::Harbor);
+
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    for(unsigned gf = 0; gf < 3000 && world.GetSpecObj<noFlag>(flagPos); gf++)
+    {
+        em.ExecuteNextGF();
+        ai.RunGF(em.GetCurrentGF(), true);
+        for(gc::GameCommandPtr& gc : ai.FetchGameCommands())
+            gc->Execute(world, curPlayer);
+    }
+    BOOST_TEST(!world.GetSpecObj<noFlag>(flagPos));
+    BOOST_TEST(world.GetBQ(harborPos, curPlayer) == BuildingQuality::Harbor);
+}
+
+// Leveling the ground for a building next to a harbor spot can make it useless forever
+BOOST_FIXTURE_TEST_CASE(AdvancedAIKnowsWhenLevelingRuinsHarborSpot, SeaWorldWithGCExecution<2>)
+{
+    const MapPoint harborPos = world.GetHarborPoint(HarborId(2));
+    const int altitude = world.GetNode(harborPos).altitude;
+    const auto isHarborPossible = [&] { return world.GetNode(harborPos).bq == BuildingQuality::Harbor; };
+    BOOST_TEST_REQUIRE(isHarborPossible());
+    unsigned numRuined = 0;
+    for(const MapPoint pt : world.GetPointsInRadius(harborPos, 4))
+    {
+        if(world.CalcDistance(pt, harborPos) < 3)
+            continue; // Would be blocked by the building itself
+        for(const int diff : {-4, -3, -2, -1, 0, 1, 2, 3, 4})
+        {
+            BOOST_TEST_CONTEXT("Building at " << pt << " with height difference " << diff)
+            {
+                world.ChangeAltitude(pt, altitude + diff);
+                BOOST_TEST_REQUIRE(isHarborPossible());
+                const bool isRuined = advai::ruinsHarborGround(world, BuildingType::Sawmill, pt, harborPos);
+                BOOST_TEST(!advai::ruinsHarborGround(world, BuildingType::Woodcutter, pt, harborPos));
+                // Same as what the planer does
+                for(const auto dir : helpers::enumRange<Direction>())
+                {
+                    if(dir != Direction::SouthEast)
+                        world.ChangeAltitude(world.GetNeighbour(pt, dir), altitude + diff);
+                }
+                BOOST_TEST(isRuined == !isHarborPossible());
+                numRuined += isRuined;
+                world.ChangeAltitude(pt, altitude);
+                for(const MapPoint nb : world.GetNeighbours(pt))
+                    world.ChangeAltitude(nb, altitude);
+                BOOST_TEST_REQUIRE(isHarborPossible());
+            }
+        }
+    }
+    BOOST_TEST(numRuined > 0u);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

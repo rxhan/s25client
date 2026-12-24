@@ -250,6 +250,7 @@ void AdvancedAIPlayer::RunGF(unsigned gf, bool gfisnwf)
     //     Ã¼berschneidenden Wege durch gleichzeitige AuftrÃ¤ge). ---
     if(gfisnwf)
         runConnect();
+    runTeam();
 
     if(gf % kChatInterval == 0)
         runChatComments();
@@ -262,6 +263,8 @@ void AdvancedAIPlayer::OnChatMessage(unsigned sendPlayerId, ChatDestination dest
 {
     if(destination == ChatDestination::All && sendPlayerId != playerId && !gwb.GetPlayer(sendPlayerId).isHuman())
         chatComments_.onOtherAIMessage(msg);
+    else if(destination == ChatDestination::Allies)
+        onTeamChat(sendPlayerId, msg);
 }
 
 void AdvancedAIPlayer::initChatComments()
@@ -810,6 +813,7 @@ void AdvancedAIPlayer::runEconomy()
     // "Erneut prüfen": verfügbare Holz-Ressourcen vor jeder Bau-Planung neu erfassen
     // (Territorium wächst -> mehr Wald -> die Holzkette darf weiter wachsen).
     surveyWoodResources();
+    updateEconomyGoals();
 
     if(runOpening())
         return;
@@ -825,6 +829,15 @@ void AdvancedAIPlayer::runEconomy()
       BuildingType::Armory,     BuildingType::GoldMine, BuildingType::Mint,        BuildingType::DonkeyBreeder,
       BuildingType::Storehouse,
     };
+
+    // Entstehen nur für gesuchte Waren
+    static const BuildingType goalOrder[] = {BuildingType::Shipyard, BuildingType::PigFarm,
+                                             BuildingType::Slaughterhouse};
+    for(const BuildingType bt : goalOrder)
+    {
+        if(economyGoals_.extra[bt] > 0 && total(bt) < desiredCount(bt) && canAfford(bt))
+            buildBuilding(bt);
+    }
 
     balanceMines();
 
@@ -941,6 +954,8 @@ bool AdvancedAIPlayer::runOpening()
 bool AdvancedAIPlayer::canAfford(BuildingType bt, bool isOpeningBuilding) const
 {
     const AIParams& P = AIParams::get();
+    if(economyGoals_.stopBuilding)
+        return false;
     if(P.openingPlan == 0)
         return true;
 
@@ -1135,7 +1150,7 @@ helpers::EnumArray<int, Tool> AdvancedAIPlayer::calculateToolDemand() const
             {BuildingType::Woodcutter, BuildingType::Sawmill, BuildingType::Forester, BuildingType::Quarry,
              BuildingType::Fishery, BuildingType::Hunter, BuildingType::Farm, BuildingType::Bakery,
              BuildingType::CoalMine, BuildingType::IronMine, BuildingType::GoldMine, BuildingType::Ironsmelter,
-             BuildingType::Armory, BuildingType::Mint})
+             BuildingType::Armory, BuildingType::Mint, BuildingType::Slaughterhouse, BuildingType::Shipyard})
         {
             const auto& tool = JOB_CONSTS[*BLD_WORK_DESC[bt].job].tool;
             const int missing = std::min(kMaxMissingPerType, wantedCount(bt) - staffableCount(bt));
@@ -1213,8 +1228,33 @@ int AdvancedAIPlayer::goldMinesForPrivates() const
 
 int AdvancedAIPlayer::wantedCount(BuildingType bt) const
 {
+    const int extra = economyGoals_.extra[bt];
+    if(extra == 0)
+        return basicCount(bt);
+    // Was die übrigen Ketten brauchen, richtet sich auch nach dem Bestand
+    int wanted = std::max(basicCount(bt), 0) + extra;
+    switch(bt)
+    {
+        case BuildingType::CoalMine: wanted = std::min(wanted, total(bt) + mineableSpots(AIResource::Coal)); break;
+        case BuildingType::IronMine: wanted = std::min(wanted, total(bt) + mineableSpots(AIResource::Ironore)); break;
+        case BuildingType::GoldMine: wanted = std::min(wanted, total(bt) + mineableSpots(AIResource::Gold)); break;
+        case BuildingType::Slaughterhouse: wanted = std::min(wanted, total(BuildingType::PigFarm)); break;
+        case BuildingType::PigFarm:
+        case BuildingType::Brewery:
+            if(countBuildings(BuildingType::Farm) == 0 || countBuildings(BuildingType::Well) == 0)
+                return 0;
+            break;
+        default: break;
+    }
+    return wanted;
+}
+
+int AdvancedAIPlayer::basicCount(BuildingType bt) const
+{
     const int mil = numMilitary();
-    const int wc = total(BuildingType::Woodcutter);
+    // Betriebe für gesuchte Waren sollen nicht noch mehr Abnehmer nach sich ziehen
+    const auto withoutExtra = [&](BuildingType type) { return std::max(0, total(type) - economyGoals_.extra[type]); };
+    const int wc = withoutExtra(BuildingType::Woodcutter);
     const bool mines = anyMine();
     const int foodStock = stock(GoodType::Fish) + stock(GoodType::Meat) + stock(GoodType::Bread);
     auto productivePct = [&](BuildingType prodBt) {
@@ -1225,7 +1265,7 @@ int AdvancedAIPlayer::wantedCount(BuildingType bt) const
     };
     const bool tooEarly = growsEconomyFirst(AIParams::get().weaponsFromEconomy);
     if(tooEarly && (bt == BuildingType::Armory || bt == BuildingType::Brewery || bt == BuildingType::DonkeyBreeder))
-        return total(bt);
+        return withoutExtra(bt);
     // Schwerter ohne Bier werden nicht zu Soldaten
     auto breweriesForSwords = [&]() {
         const AIParams& P = AIParams::get();
@@ -1246,6 +1286,9 @@ int AdvancedAIPlayer::wantedCount(BuildingType bt) const
     };
     auto plannedDonkeyBreeders = [&]() {
         int n = total(BuildingType::DonkeyBreeder);
+        // Ohne freien Esel kann ein Verbündeter nichts bekommen. Alle anderen tragen auf den Straßen
+        if(tradeNeedsDonkeys_)
+            n = std::max(n, 1);
         if(total(BuildingType::Mill) == 0 || total(BuildingType::Bakery) == 0 || tooEarly)
             return n;
         if(ggs.isEnabled(AddonId::MANUAL_ROAD_ENLARGEMENT))
@@ -1291,16 +1334,17 @@ int AdvancedAIPlayer::wantedCount(BuildingType bt) const
             const int enough = AIParams::get().quarriesBeforeMines;
             if(enough > 0 && mines && total(bt) >= enough
                && staffableCount(BuildingType::CoalMine) < wantedCount(BuildingType::CoalMine))
-                return std::min(wanted, total(bt));
+                return std::min(wanted, withoutExtra(bt));
             return wanted;
         }
 
         // ====== NAHRUNG / GETREIDE (Wurzel: Farm) ======
         case BuildingType::Farm:
             return 1 + mil / 3 + plannedBreweries() + plannedDonkeyBreeders() + profile_.extraFarms;
-        case BuildingType::Mill: return std::max(total(BuildingType::Farm) > 0 ? 1 : 0, total(BuildingType::Farm) / 2);
+        case BuildingType::Mill:
+            return std::max(total(BuildingType::Farm) > 0 ? 1 : 0, withoutExtra(BuildingType::Farm) / 2);
         case BuildingType::Bakery:
-            return total(BuildingType::Mill); // 1 BÃ¤cker je MÃ¼hle
+            return withoutExtra(BuildingType::Mill); // 1 BÃ¤cker je MÃ¼hle
         // Brauerei: Bierbedarf wÃ¤chst mit MilitÃ¤r (Soldaten); Getreide-Angebot
         // (HÃ¶fe = 1+mil/3) skaliert ebenfalls mit mil -> konsistent.
         case BuildingType::Brewery:
@@ -1318,7 +1362,7 @@ int AdvancedAIPlayer::wantedCount(BuildingType bt) const
         }
         case BuildingType::Well:
         {
-            const int waterConsumers = total(BuildingType::Bakery)
+            const int waterConsumers = withoutExtra(BuildingType::Bakery)
                                        + std::max(total(BuildingType::Brewery), plannedBreweries())
                                        + plannedDonkeyBreeders();
             return (total(BuildingType::Farm) > 0 || mines) ?
@@ -1358,7 +1402,7 @@ int AdvancedAIPlayer::wantedCount(BuildingType bt) const
                 if(bt == BuildingType::CoalMine)
                 {
                     if(enoughCoal)
-                        return total(bt);
+                        return withoutExtra(bt);
                     return std::min(2 * ironWanted + total(BuildingType::GoldMine),
                                     total(bt) + mineableSpots(AIResource::Coal));
                 }
@@ -1400,7 +1444,7 @@ int AdvancedAIPlayer::wantedCount(BuildingType bt) const
         // 10 Schmieden bei 2 Schmelzen.
         case BuildingType::Metalworks: // Schlosserei (Werkzeug)
         {
-            const int pressure = totalToolPressure();
+            const int pressure = totalToolPressure() + (collectsTools() ? 1 : 0);
             const int smelters = total(BuildingType::Ironsmelter);
             if(pressure <= 0 || (smelters == 0 && stock(GoodType::Iron) < 8))
                 return 0;
@@ -1601,7 +1645,8 @@ bool AdvancedAIPlayer::placeNear(BuildingType bt, const std::vector<MapPoint>& c
         if(!canUseBq(aii.GetBuildingQuality(pt), ci.size) || isCutOff(gwb.GetNeighbour(pt, Direction::SouthEast)))
             continue;
         if(isNearPendingSite(pt) || isReservedForHarbor(bt, pt) || !placementAllowed(bt, pt)
-           || (bt == BuildingType::Forester && isNearClearing(pt)))
+           || (!BuildingProperties::IsMilitary(bt) && isVacatedForMilitary(pt))
+           || (bt == BuildingType::Forester && (isNearClearing(pt) || isNearBlockingTree(pt))))
             continue; // typ-spezifischer Freiraum/Abstand (z.B. Bauernhof)
         if(minDistToWarehouse > 0)
         {
@@ -1929,12 +1974,7 @@ bool AdvancedAIPlayer::placementAllowed(BuildingType bt, MapPoint pt) const
         case BuildingType::Hunter:
             // Ohne Wald kommt kein Wild nach
             return hasForestForGame(pt);
-        case BuildingType::Shipyard:
-            // Der Schiffsbauer braucht Küste an einem Meer mit Häfen in Laufweite
-            return !isKnownUnreachable(pt)
-                   && std::any_of(
-                     aii.GetHarbors().begin(), aii.GetHarbors().end(),
-                     [&](const nobHarborBuilding* harbor) { return gwb.CalcDistance(pt, harbor->GetPos()) <= 7; });
+        case BuildingType::Shipyard: return !isKnownUnreachable(pt) && (collectsBoats() || isShipyardAtHarbor(pt));
         default: return true;
     }
 }
@@ -2533,7 +2573,7 @@ bool AdvancedAIPlayer::planConnection(MapPoint bldFlag, std::vector<Direction>& 
             // Fahne muss selbst ans Lager angebunden sein (sonst nutzlos).
             if(cand != whFlag && !aii.FindPathOnRoads(*cand, *whFlag, &distance))
                 continue;
-        } else if(isOwnRoadPoint(pt) && !gwb.IsFlagAround(pt))
+        } else if(isOwnRoadPoint(pt) && !gwb.IsFlagAround(pt) && !isNextToHarborFlag(pt))
         {
             // (b) Kreuzungsfahne mitten auf einer StraÃŸe -> Steiner-Punkt.
             // Die StraÃŸe ist Teil des Netzes (Restweg unbekannt -> 0, was kurze
@@ -2579,7 +2619,8 @@ void AdvancedAIPlayer::setFlagsAlongRoad(MapPoint startFlag, const std::vector<D
     for(unsigned i = 1; i + 2 < route.size(); ++i)
     {
         cur = gwb.GetNeighbour(cur, route[i]);
-        aii.SetFlag(cur);
+        if(!isNextToHarborFlag(cur))
+            aii.SetFlag(cur);
     }
 }
 
@@ -2629,6 +2670,7 @@ void AdvancedAIPlayer::runExpansion()
     while(numPlaced < per && placeMilitary())
         ++numPlaced;
     clearForestAhead(numPlaced > 0);
+    clearMilitarySites(numPlaced > 0);
 }
 
 std::vector<unsigned> AdvancedAIPlayer::walkDistancesToCutOff() const
@@ -3631,6 +3673,30 @@ std::vector<unsigned> AdvancedAIPlayer::attackerStrengths(const nobBaseMilitary&
     return strengths;
 }
 
+AdvancedAIPlayer::LandAttack AdvancedAIPlayer::rateLandAttack(const nobBaseMilitary& target) const
+{
+    const AIParams& P = AIParams::get();
+    const unsigned limit = static_cast<unsigned>(std::max(1, soldiersAvailable() * P.attackFractionPct / 100
+                                                               * static_cast<int>(profile_.attackFractionPct) / 100));
+    const std::vector<unsigned> strengths = attackerStrengths(target);
+    if(strengths.empty())
+        return {};
+    // Es ziehen die stärksten los, aber höchstens so viele, wie der Angriff umfassen darf
+    const unsigned attackers = std::min<unsigned>(strengths.size(), limit);
+    const unsigned strength = std::accumulate(strengths.begin(), strengths.begin() + attackers, 0u);
+    // Hauptquartier und Hafen: Besatzung ist nicht sichtbar, nur ob jemand verteidigt.
+    unsigned defence = 1;
+    if(BuildingProperties::IsMilitary(target.GetBuildingType()))
+    {
+        unsigned garrison = 0;
+        for(const nofPassiveSoldier& soldier : static_cast<const nobMilitary&>(target).GetTroops())
+            garrison += soldierStrength(soldier.GetRank());
+        defence = std::max(1u, garrison);
+    } else if(target.DefendersAvailable())
+        defence = std::max(1u, strength / 2);
+    return {strength * 100 / defence, attackers};
+}
+
 bool AdvancedAIPlayer::attackBestTarget()
 {
     const AIParams& P = AIParams::get();
@@ -3640,45 +3706,47 @@ bool AdvancedAIPlayer::attackBestTarget()
     if(!targets.empty())
         lastLandTargetGF_ = currentGF_;
     const nobBaseMilitary* best = nullptr;
-    unsigned bestRatio = 0;
+    unsigned bestScore = 0;
     unsigned bestAttackers = 0;
+    // Bestes Ziel, für das die eigenen Soldaten allein nicht reichen
+    const nobBaseMilitary* shared = nullptr;
+    unsigned sharedRatio = 0;
     // Bei großer Übermacht lohnt sich auch ein ausgeglichener Kampf
     const bool isDominant =
       P.dominantStrengthPct > 0 && strengthPercent().value_or(0) >= static_cast<unsigned>(P.dominantStrengthPct);
-    const int minRatio = isDominant ? std::min(P.attackStrengthPct, P.dominantAttackPct) : P.attackStrengthPct;
-    const unsigned limit = static_cast<unsigned>(std::max(1, soldiersAvailable() * P.attackFractionPct / 100
-                                                               * static_cast<int>(profile_.attackFractionPct) / 100));
+    const unsigned minRatio = static_cast<unsigned>(
+      std::max(0, isDominant ? std::min(P.attackStrengthPct, P.dominantAttackPct) : P.attackStrengthPct));
+    const unsigned minSharedRatio = static_cast<unsigned>(std::max(0, P.attackStrengthPct * P.teamProposePct / 100));
+    const bool hasFocus = focusEnemy_ && currentGF_ < focusUntilGF_;
     for(const nobBaseMilitary* target : targets)
     {
-        const std::vector<unsigned> strengths = attackerStrengths(*target);
-        if(strengths.empty())
+        const LandAttack attack = rateLandAttack(*target);
+        if(attack.attackers == 0)
             continue;
         lastContactGF_ = currentGF_;
-        // Es ziehen die stärksten los, aber höchstens so viele, wie der Angriff umfassen darf
-        const unsigned attackers = std::min<unsigned>(strengths.size(), limit);
-        const unsigned strength = std::accumulate(strengths.begin(), strengths.begin() + attackers, 0u);
-        // Hauptquartier und Hafen: Besatzung ist nicht sichtbar, nur ob jemand verteidigt.
-        unsigned defence = 1;
-        if(BuildingProperties::IsMilitary(target->GetBuildingType()))
-        {
-            unsigned garrison = 0;
-            for(const nofPassiveSoldier& soldier : static_cast<const nobMilitary*>(target)->GetTroops())
-                garrison += soldierStrength(soldier.GetRank());
-            defence = std::max(1u, garrison);
-        } else if(target->DefendersAvailable())
-            defence = std::max(1u, strength / 2);
-        const unsigned ratio = strength * 100 / defence;
-        if(ratio >= static_cast<unsigned>(std::max(0, minRatio)) && ratio > bestRatio)
+        const unsigned score = hasFocus && target->GetPlayer() == *focusEnemy_ ?
+                                 attack.ratio * static_cast<unsigned>(std::max(0, P.teamFocusPct)) / 100 :
+                                 attack.ratio;
+        if(attack.ratio >= minRatio && score > bestScore)
         {
             best = target;
-            bestRatio = ratio;
-            bestAttackers = attackers;
+            bestScore = score;
+            bestAttackers = attack.attackers;
+        } else if(attack.ratio < minRatio && attack.ratio >= minSharedRatio && attack.ratio > sharedRatio)
+        {
+            shared = target;
+            sharedRatio = attack.ratio;
         }
     }
     if(!best)
+    {
+        if(shared)
+            proposeAttack(*shared, sharedRatio);
         return false;
+    }
     if(!aii.Attack(best->GetPos(), bestAttackers, true))
         return false;
+    announceAttack(*best);
     lastAttackGF_ = currentGF_;
     return true;
 }
@@ -3738,6 +3806,8 @@ void AdvancedAIPlayer::runScouting()
 // ===========================================================================
 void AdvancedAIPlayer::adjustSettings()
 {
+    updateEconomyGoals();
+    pauseForEconomyGoals();
     adjustMilitarySettings();
     // Warenverteilung nur bei Nahrung und Eisen ändern. Bei Kohle passt die Voreinstellung:
     // Die Münzprägerei hat dort schon den höchsten Anteil.
@@ -4030,20 +4100,24 @@ void AdvancedAIPlayer::adjustToolProduction()
         crucibleFirst || (demand[Tool::PickAxe] > 0 && staffableMiners < P.minersBeforeWeapons && !isIronOreScarce())
           || (toolPressure > 0 && growsEconomyFirst(P.economyBeforeWeapons)) :
         toolPressure >= 8 && basicToolPressure >= 4;
-    const bool pauseArmoriesForTools = canProduceToolsSoon && toolsBeforeWeapons && stock(GoodType::Iron) < 8;
+    // Gesuchte Werkzeuge haben keinen Vorrang vor Waffen
+    addCollectedTools(demand);
+    const bool pauseArmories = economyGoals_.paused[BuildingType::Armory]
+                               || (canProduceToolsSoon && toolsBeforeWeapons && stock(GoodType::Iron) < 8);
     for(const nobUsual* armory : aii.GetBuildings(BuildingType::Armory))
     {
         const bool disabled = armory->IsProductionDisabled();
-        if(disabled == pauseArmoriesForTools)
+        if(disabled == pauseArmories)
             continue;
-        aii.SetProductionEnabled(armory->GetPos(), !pauseArmoriesForTools);
+        aii.SetProductionEnabled(armory->GetPos(), !pauseArmories);
     }
 
     if(P.toolPlan != 0)
     {
         // Ohne Bestellung und mit allen Reglern auf 0 stellt die Schlosserei je nach Addon
         // beliebige Werkzeuge her -> ohne Bedarf abschalten, dann bleibt das Eisen für Waffen.
-        const bool needTools = std::any_of(demand.begin(), demand.end(), [](int count) { return count > 0; });
+        const bool needTools = !economyGoals_.paused[BuildingType::Metalworks]
+                               && std::any_of(demand.begin(), demand.end(), [](int count) { return count > 0; });
         for(const nobUsual* metalworks : aii.GetBuildings(BuildingType::Metalworks))
             if(metalworks->IsProductionDisabled() == needTools)
                 aii.SetProductionEnabled(metalworks->GetPos(), needTools);
@@ -4338,7 +4412,9 @@ void AdvancedAIPlayer::managePromotionHub()
             setLimits(*mb, [&](unsigned rank) { return rank == 0 ? maxPrivates : capacity; });
         }
 
-        const bool wantCoins = !hub || mb == hub || (spareCoins && mb->GetFrontierDistance() != FrontierDistance::Far);
+        const bool wantCoins =
+          !economyGoals_.keepCoins
+          && (!hub || mb == hub || (spareCoins && mb->GetFrontierDistance() != FrontierDistance::Far));
         if(mb->IsGoldDisabled() == wantCoins)
             aii.SetCoinsAllowed(mb, wantCoins);
     }

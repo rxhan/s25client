@@ -9,6 +9,7 @@
 #include "ai/AIPlayer.h"
 #include "gameTypes/AIInfo.h"
 #include "gameTypes/StatisticTypes.h"
+#include "gameTypes/TeamTypes.h"
 #include <boost/filesystem.hpp>
 #include <array>
 #include <chrono>
@@ -24,12 +25,16 @@ class EventManager;
 class HeadlessGame
 {
 public:
-    HeadlessGame(const GlobalGameSettings& ggs, const boost::filesystem::path& map, const std::vector<AI::Info>& ais);
+    /// teams holds the team of each AI, missing entries mean no team
+    HeadlessGame(const GlobalGameSettings& ggs, const boost::filesystem::path& map, const std::vector<AI::Info>& ais,
+                 const std::vector<Team>& teams = {});
     ~HeadlessGame();
 
     void Run(unsigned maxGF = std::numeric_limits<unsigned>::max());
     /// Do not print the state table while running
     void SetQuiet(bool quiet) { quiet_ = quiet; }
+    /// Print all chat messages of the AIs
+    void SetPrintChat(bool printChat) { printChat_ = printChat; }
     void Close();
 
     void RecordReplay(const boost::filesystem::path& path, unsigned random_init);
@@ -45,6 +50,8 @@ private:
         std::vector<std::string> players; // One JSON object per player
     };
 
+    /// Deliver the chat messages of the given player to all recipients like the real game does
+    void DeliverChat(unsigned playerId);
     void PrintState();
     void CountProducedGoods();
     void TakeSnapshot();
@@ -59,6 +66,7 @@ private:
     boost::filesystem::path replayPath_;
 
     bool quiet_ = false;
+    bool printChat_ = false;
     std::vector<Snapshot> snapshots_;
     /// Goods produced since the start of the game per player and merchandise statistics type
     std::vector<std::array<unsigned, NUM_STAT_MERCHANDISE_TYPES>> producedGoods_;

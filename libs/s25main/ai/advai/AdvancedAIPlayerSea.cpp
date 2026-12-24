@@ -11,6 +11,7 @@
 
 #include "GamePlayer.h"
 #include "GlobalGameSettings.h"
+#include "HarborGround.h"
 #include "RttrForeachPt.h"
 #include "addons/const_addons.h"
 #include "ai/AIInterface.h"
@@ -213,7 +214,9 @@ bool AdvancedAIPlayer::isReservedForHarbor(BuildingType bt, MapPoint pt) const
     // Förster und Höfe stellen auch ihre Umgebung mit Bäumen und Feldern zu
     const unsigned radius = bt == BuildingType::Forester ? 8 : bt == BuildingType::Farm ? 5 : 2;
     return std::any_of(usefulHarbors_.begin(), usefulHarbors_.end(), [&](const HarborId harborId) {
-        return gwb.CalcDistance(pt, gwb.GetHarborPoint(harborId)) <= radius && isFreeHarborSpot(harborId);
+        const MapPoint spot = gwb.GetHarborPoint(harborId);
+        return (gwb.CalcDistance(pt, spot) <= radius || ruinsHarborGround(gwb, bt, pt, spot))
+               && isFreeHarborSpot(harborId);
     });
 }
 
@@ -226,6 +229,14 @@ bool AdvancedAIPlayer::isNeededForHarbor(MapPoint pt) const
         // Große Gebäude belegen auch die drei Punkte links und oben. Rechts und links unten verhindern
         // Flaggen jedes Gebäude, dort darf deshalb kein Weg entlang. Frei bleibt nur die Hafenflagge
         return pt != gwb.GetNeighbour(spot, Direction::SouthEast);
+    });
+}
+
+bool AdvancedAIPlayer::isNextToHarborFlag(MapPoint pt) const
+{
+    return std::any_of(usefulHarbors_.begin(), usefulHarbors_.end(), [&](const HarborId harborId) {
+        const MapPoint flagPos = gwb.GetNeighbour(gwb.GetHarborPoint(harborId), Direction::SouthEast);
+        return gwb.CalcDistance(pt, flagPos) == 1 && isFreeHarborSpot(harborId);
     });
 }
 
@@ -311,12 +322,13 @@ void AdvancedAIPlayer::clearHarborSpots()
         if(!aii.IsOwnTerritory(spot) || !isFreeHarborSpot(harborId)
            || aii.GetBuildingQuality(spot) == BuildingQuality::Harbor)
             continue;
-        for(const MapPoint pt : collectPoints(spot, 1))
+        // Bis dorthin reicht auch die Umgebung der Hafenflagge
+        for(const MapPoint pt : collectPoints(spot, 2))
         {
             const noFlag* flag = gwb.GetSpecObj<noFlag>(pt);
             const MapPoint buildingPt = gwb.GetNeighbour(pt, Direction::NorthWest);
-            if(flag && flag->GetPlayer() == playerId && isNeededForHarbor(pt) && !gwb.GetSpecObj<noBuilding>(buildingPt)
-               && !gwb.GetSpecObj<noBuildingSite>(buildingPt))
+            if(flag && flag->GetPlayer() == playerId && (isNeededForHarbor(pt) || isNextToHarborFlag(pt))
+               && !gwb.GetSpecObj<noBuilding>(buildingPt) && !gwb.GetSpecObj<noBuildingSite>(buildingPt))
                 aii.DestroyFlag(flag);
         }
     }
@@ -355,13 +367,27 @@ bool AdvancedAIPlayer::buildOnHarborSpot()
     return false;
 }
 
+bool AdvancedAIPlayer::isShipyardAtHarbor(MapPoint pt) const
+{
+    const auto& harbors = aii.GetHarbors();
+    return std::any_of(harbors.begin(), harbors.end(),
+                       [&](const nobHarborBuilding* harbor) { return gwb.CalcDistance(pt, harbor->GetPos()) <= 7; });
+}
+
 bool AdvancedAIPlayer::buildShipyardNearHarbor()
 {
-    if(total(BuildingType::Shipyard) > 0 || !canAfford(BuildingType::Shipyard))
-        return false;
     std::vector<MapPoint> centers;
     for(const nobHarborBuilding* harbor : aii.GetHarbors())
         centers.push_back(harbor->GetPos());
+    // Eine Werft nur für Boote kann weitab vom Hafen stehen
+    const auto& shipyards = aii.GetBuildings(BuildingType::Shipyard);
+    const bool hasShipyard =
+      collectsBoats() ? countSites(BuildingType::Shipyard) + countPendingSites(BuildingType::Shipyard) > 0
+                          || std::any_of(shipyards.begin(), shipyards.end(),
+                                         [&](const nobUsual* yard) { return isShipyardAtHarbor(yard->GetPos()); }) :
+                        total(BuildingType::Shipyard) > 0;
+    if(hasShipyard || !canAfford(BuildingType::Shipyard))
+        return false;
     return placeNear(BuildingType::Shipyard, centers, 7);
 }
 
@@ -377,10 +403,12 @@ void AdvancedAIPlayer::manageShipyards()
     for(const nobUsual* building : aii.GetBuildings(BuildingType::Shipyard))
     {
         const auto* shipyard = static_cast<const nobShipYard*>(building);
-        if(shipyard->GetMode() != nobShipYard::Mode::Ships)
-            aii.SetShipYardMode(shipyard, true);
-        if(shipyard->IsProductionDisabled() == needShips)
-            aii.SetProductionEnabled(shipyard->GetPos(), needShips);
+        const bool buildShips = !collectsBoats() || (needShips && isShipyardAtHarbor(shipyard->GetPos()));
+        if((shipyard->GetMode() == nobShipYard::Mode::Ships) != buildShips)
+            aii.SetShipYardMode(shipyard, buildShips);
+        const bool isNeeded = needShips || collectsBoats();
+        if(shipyard->IsProductionDisabled() == isNeeded)
+            aii.SetProductionEnabled(shipyard->GetPos(), isNeeded);
     }
 }
 
