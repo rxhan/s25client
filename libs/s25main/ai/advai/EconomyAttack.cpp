@@ -86,13 +86,13 @@ int rateEconomyAttack(const EconomyAttack& a)
             return -1;
     }
 
-    const int minutes = static_cast<int>(std::min<unsigned>(a.minutesLeft.value_or(kFullEffectMinutes + kMineMinutes),
-                                                            kFullEffectMinutes + kMineMinutes));
+    const int minutes = static_cast<int>(
+      std::min<unsigned>(a.minutesLeft.value_or(kFullEffectMinutes + kMineMinutes), kFullEffectMinutes + kMineMinutes));
     // Der Bestand eines Lagers fehlt sofort, die Betriebe fehlen erst mit der Zeit
     int benefit = 40 * static_cast<int>(a.warehouses);
     benefit += static_cast<int>(a.workplaces) * std::min(minutes, kFullEffectMinutes) / kFullEffectMinutes;
-    benefit += std::min(30, static_cast<int>(a.resourceSpots) / 20) * std::max(0, minutes - kMineMinutes)
-               / kFullEffectMinutes;
+    benefit +=
+      std::min(30, static_cast<int>(a.resourceSpots) / 20) * std::max(0, minutes - kMineMinutes) / kFullEffectMinutes;
     // Weniger Land und Soldaten schwächen den Gegner auf Dauer. Je größer die Übermacht, desto sicherer
     // folgen weitere Angriffe bis zu seinen Lagern
     const unsigned strength = a.strengthPercent.value_or(0);

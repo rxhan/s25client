@@ -64,8 +64,8 @@ bool AdvancedAIPlayer::attackForEconomy()
                       << " resources=" << attack.resourceSpots << " n=" << attack.attackers << " vs "
                       << attack.defenders << " str=" << attack.attackStrength << "/" << attack.defenceStrength
                       << " counter=" << attack.counterStrength << " home=" << attack.homeStrength
-                      << " pct=" << (attack.strengthPercent ? static_cast<int>(*attack.strengthPercent) : -1)
-                      << " -> " << value << "\n";
+                      << " pct=" << (attack.strengthPercent ? static_cast<int>(*attack.strengthPercent) : -1) << " -> "
+                      << value << "\n";
         if(value > bestValue)
         {
             best = target;

@@ -26,8 +26,8 @@ struct EconomyAttack
     boost::optional<unsigned> minutesLeft;
 
     // --- Was der Gegner verliert ---
-    unsigned warehouses = 0;   ///< Lager, die mit ihrem Bestand verschwinden, auch Hauptquartier und Hafen
-    unsigned workplaces = 0;   ///< Summe der Wichtigkeit seiner Betriebe auf dem Land
+    unsigned warehouses = 0;    ///< Lager, die mit ihrem Bestand verschwinden, auch Hauptquartier und Hafen
+    unsigned workplaces = 0;    ///< Summe der Wichtigkeit seiner Betriebe auf dem Land
     unsigned resourceSpots = 0; ///< Summe der Wichtigkeit der Bodenschätze auf dem Land
 
     // --- Kampf ---
