@@ -19,6 +19,7 @@ struct OpeningSurroundings
 {
     unsigned trees = 1000; ///< fällbare Bäume im eigenen Gebiet
     bool smallMap = false; ///< sehr kleine Karte (Wege-Engpass) -> nur eine Holz-Einheit
+    int minSawmills = 2;   ///< so viele Sägewerke, soweit besetzbar und bezahlbar, auch bei wenigen Bäumen
 };
 
 struct OpeningPlan
@@ -37,6 +38,8 @@ int maxWorkers(const Inventory& inventory, Job job);
 /// Berechnet die Eröffnung aus dem Bestand:
 ///  - Größe der Holzkette = Minimum aus besetzbaren Sägewerken, besetzbaren
 ///    Holzfällern, bezahlbarem Material und Baumbestand
+///  - Ein zweites Sägewerk auch bei wenigen Bäumen: Es verarbeitet die mitgebrachten Stämme
+///    und das Holz der übrigen Holzfäller, die ohnehin bald folgen
 ///  - Steinbruch nur, wenn die Steine nicht weit reichen
 ///  - Schmelze + Schlosserei, wenn Werkzeug für die Holzkette fehlt und der
 ///    Startbestand an Erz und Kohle dafür genutzt werden kann

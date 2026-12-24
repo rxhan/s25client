@@ -1596,6 +1596,54 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIApproachesDistantGold, GoldLandFixture)
                <= world.calcDistance(hqPos, goldFields.front()));
 }
 
+// Coal without iron ore is useless, so more coal mines would only take miners and food
+BOOST_FIXTURE_TEST_CASE(AdvancedAIPlansCoalForReachableIron, LargeWorldWithGCExecution)
+{
+    const auto mountain = world.getDescription().terrain.find(
+      [](const TerrainDesc& desc) { return desc.kind == TerrainKind::Mountain && desc.is(ETerrain::Mineable); });
+    BOOST_TEST_REQUIRE(!!mountain);
+    for(const MapPoint& pt : world.getPointsInRadiusWithCenter(world.makeMapPoint(hqPos - Position(6, 0)), 4))
+    {
+        world.getNodeWriteable(pt).t1 = world.getNodeWriteable(pt).t2 = mountain;
+        world.setResource(pt, Resource(ResourceType::Coal, 7));
+    }
+    world.initAfterLoad();
+    // The more military buildings the more iron mines are wanted
+    for(int i = 0; i < 6; i++)
+    {
+        const MapPoint pos = world.makeMapPoint(hqPos + Position(4 * (i / 2), i % 2 == 0 ? -6 : 6));
+        BuildingFactory::createBuilding(world, BuildingType::Barracks, pos, curPlayer, Nation::Romans);
+        world.recalcBQAroundPointBig(pos);
+    }
+    auto* hq = world.getSpecObj<nobBaseWarehouse>(hqPos);
+    BOOST_TEST_REQUIRE(hq);
+    GoodsAndPeopleCounts goods;
+    goods.goods[GoodType::Boards] = 200;
+    goods.goods[GoodType::Stones] = 200;
+    goods.people[Job::Helper] = 50;
+    goods.people[Job::Builder] = 10;
+    goods.people[Job::Planer] = 10;
+    goods.people[Job::Miner] = 10;
+    hq->addToInventory(goods, true);
+
+    const BuildingRegister& blds = world.getPlayer(curPlayer).getBuildingRegister();
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    unsigned numCoalMines = 0;
+    for(unsigned gf = 0; gf < 5000 && numCoalMines <= 2; gf++)
+    {
+        em.executeNextGF();
+        ai.runGF(em.getCurrentGF(), true);
+        for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+            gc->execute(world, curPlayer);
+        const auto& sites = blds.getBuildingSites();
+        numCoalMines = blds.getBuildings(BuildingType::CoalMine).size()
+                       + std::count_if(sites.begin(), sites.end(), [](const noBuildingSite* site) {
+                             return site->getBuildingType() == BuildingType::CoalMine;
+                         });
+    }
+    BOOST_TEST(numCoalMines == 2u);
+}
+
 // With only two miners a granite mine must not take the one needed for the first weapons
 BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpGraniteMineForIron, LargeWorldWithGCExecution)
 {

@@ -49,8 +49,10 @@ OpeningPlan computeOpeningPlan(const Inventory& inventory, const OpeningSurround
       boardsOf(BuildingType::Sawmill) + 2 * boardsOf(BuildingType::Woodcutter) + boardsOf(BuildingType::Forester);
 
     const int unitCap = surroundings.smallMap ? 1 : kMaxWoodUnits;
-    const int woodUnits = std::max(1, std::min({unitCap, saws, (cutters + 1) / 2, boardBudget / boardsPerUnit,
-                                                static_cast<int>(surroundings.trees) / kTreesPerWoodUnit}));
+    const int possibleUnits = std::min({unitCap, saws, (cutters + 1) / 2, boardBudget / boardsPerUnit});
+    const int woodUnits =
+      std::max(1, std::min(possibleUnits, static_cast<int>(surroundings.trees) / kTreesPerWoodUnit));
+    const int extraSawmills = std::min(possibleUnits, surroundings.minSawmills) - woodUnits;
 
     OpeningPlan plan;
     const auto add = [&plan](BuildingType bt, bool possible = true) {
@@ -66,6 +68,8 @@ OpeningPlan computeOpeningPlan(const Inventory& inventory, const OpeningSurround
     for(int unit = 0; unit < woodUnits; ++unit)
     {
         add(BuildingType::Sawmill, plan.target[BuildingType::Sawmill] < saws);
+        for(int i = 0; unit == 0 && i < extraSawmills; ++i)
+            add(BuildingType::Sawmill);
         add(BuildingType::Woodcutter, plan.target[BuildingType::Woodcutter] < cutters);
         add(BuildingType::Woodcutter, plan.target[BuildingType::Woodcutter] < cutters);
         // Zwischendurch Land nehmen, sonst fehlt bald der Platz zum Bauen.
