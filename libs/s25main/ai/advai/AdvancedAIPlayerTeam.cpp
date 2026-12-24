@@ -53,10 +53,7 @@ namespace {
     constexpr std::array<GoodType, 3> foods = {{GoodType::Fish, GoodType::Bread, GoodType::Meat}};
 
     /// Um Nahrung wird immer als Brot gebeten, geliefert wird irgendeine
-    GoodType requestedGood(const GoodType good)
-    {
-        return helpers::contains(foods, good) ? GoodType::Bread : good;
-    }
+    GoodType requestedGood(const GoodType good) { return helpers::contains(foods, good) ? GoodType::Bread : good; }
 } // namespace
 
 bool AdvancedAIPlayer::isTeammate(const unsigned other) const
