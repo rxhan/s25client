@@ -879,7 +879,7 @@ void AdvancedAIPlayer::balanceMines()
     }
     // So wenig ist da, während das andere ungenutzt herumliegt
     constexpr int kMissing = 8;
-    const int coal = stock(GoodType::Coal);
+    const int coal = usableCoal();
     const int ore = stock(GoodType::IronOre);
     BuildingType surplus, missing;
     if(coal >= kUnusedOreStock && ore < kMissing)
@@ -1042,6 +1042,8 @@ bool AdvancedAIPlayer::missesFirstGoldMine() const
 
 int AdvancedAIPlayer::desiredCount(BuildingType bt) const
 {
+    if(hasSurplus_[bt])
+        return 0;
     if(AIParams::get().openingPlan == 0)
         return wantedCount(bt);
     const int wanted = std::max(wantedCount(bt), openingPlan_.target[bt]);
@@ -1295,7 +1297,7 @@ int AdvancedAIPlayer::basicCount(BuildingType bt) const
             n = std::max(n, mil >= 16 ? 2 : 1);
         else if(stock(GoodType::Grain) >= 25)
             n = std::max(n, 1);
-        return n;
+        return std::max(n, wantedDonkeyBreeders());
     };
 
     switch(bt)
@@ -1397,7 +1399,7 @@ int AdvancedAIPlayer::basicCount(BuildingType bt) const
                     const int coalUsers = total(BuildingType::Ironsmelter) + total(BuildingType::Armory);
                     coalReserve = std::max(coalReserve, AIParams::get().coalPerUser * coalUsers);
                 }
-                const bool enoughCoal = stock(GoodType::Coal) >= coalReserve;
+                const bool enoughCoal = usableCoal() >= coalReserve;
                 const int ironWanted = 1 + mil / 6 + profile_.extraOreMines;
                 if(bt == BuildingType::CoalMine)
                 {
@@ -1497,10 +1499,10 @@ int AdvancedAIPlayer::basicCount(BuildingType bt) const
             // ESEL-STRATEGIE (EselstraÃŸen) -> Eselzucht bauen. 1 reicht meist; bei
             // groÃŸem Reich (viel FlÃ¤che ~ viele MilitÃ¤rgebÃ¤ude) 2.
             if(ggs.isEnabled(AddonId::MANUAL_ROAD_ENLARGEMENT))
-                return mil >= 16 ? 2 : 1;
+                return std::max(mil >= 16 ? 2 : 1, wantedDonkeyBreeders());
             // Sonst nur bei echtem Getreide-ÃœBERSCHUSS (sonst nimmt der Esel der
             // Nahrung -> Soldaten das Getreide weg; im Self-Play klar schlechter).
-            return stock(GoodType::Grain) >= 25 ? 1 : 0;
+            return std::max(stock(GoodType::Grain) >= 25 ? 1 : 0, wantedDonkeyBreeders());
         }
         // Vorgeschobene LagerhÃ¤user als zusÃ¤tzliche Netz-Knoten: verkÃ¼rzen die
         // Wege zu entfernten BauplÃ¤tzen und entlasten das Ã¼berlastete HQ-Netz
@@ -1514,6 +1516,9 @@ int AdvancedAIPlayer::basicCount(BuildingType bt) const
             if(stores < 3 && ((mil >= 18 && blds >= 42) || mil >= 24))
                 return 1;
             if(stores < 4 && ((mil >= 28 && blds >= 62) || mil >= 36))
+                return 1;
+            const int perStorehouse = AIParams::get().buildingsPerStorehouse;
+            if(perStorehouse > 0 && stores < blds / perStorehouse + 1)
                 return 1;
             return 0;
         }
@@ -1845,12 +1850,19 @@ int AdvancedAIPlayer::scoreStorehousePlacement(MapPoint pt) const
     unsigned nearestAir = std::numeric_limits<unsigned>::max();
     for(const nobBaseWarehouse* wh : aii.GetStorehouses())
         nearestAir = std::min(nearestAir, gwb.CalcDistance(pt, wh->GetPos()));
-    if(nearestAir < 20)
+    // Mitten im Stau entlastet auch ein Lager, das näher an den anderen liegt
+    constexpr int kMinJammedFlags = 4;
+    const int jammedFlags = AIParams::get().buildingsPerStorehouse > 0 ? countJammedFlags(pt, 10) : 0;
+    const bool isJammed = jammedFlags >= kMinJammedFlags;
+    if(nearestAir < (isJammed ? 12u : 20u))
         return INT_MIN;
 
     const unsigned roadDist = estimateWarehouseRoadDistance(pt);
-    if(roadDist == std::numeric_limits<unsigned>::max() || roadDist < kMinWarehouseRoadDistance)
+    if(roadDist == std::numeric_limits<unsigned>::max()
+       || roadDist < (isJammed ? kMinWarehouseRoadDistance / 2 : kMinWarehouseRoadDistance))
         return INT_MIN;
+    if(isJammed)
+        return 1000 + jammedFlags * 150 + nearBuildings * 50;
 
     const int dist = static_cast<int>(roadDist);
     const bool denseCluster =
@@ -2246,6 +2258,9 @@ void AdvancedAIPlayer::runRoadOptimize()
     }
     if(flags.empty())
         return;
+
+    surveyTraffic();
+    relieveJams();
 
     // Nach STAU (wartende Waren an der Fahne) absteigend sortieren -> zuerst die
     // EngpÃ¤sse entlasten.
@@ -3820,6 +3835,7 @@ void AdvancedAIPlayer::adjustSettings()
 
     // --- Werkzeugproduktion: BEDARFSGERECHT (nicht mehr fix) ---
     adjustToolProduction();
+    limitSurplus();
     manageRecruitWarehouse();
 
     // --- Gold-Kette: BefÃ¶rderung von Soldaten sicherstellen ---
@@ -4038,6 +4054,17 @@ void AdvancedAIPlayer::limitToolDemand(helpers::EnumArray<int, Tool>& demand) co
         }
     }
     demand = limited;
+}
+
+int AdvancedAIPlayer::usableCoal() const
+{
+    if(AIParams::get().onlyStoredCoal == 0)
+        return stock(GoodType::Coal);
+    // Auf überfüllten oder abgerissenen Straßen kann Kohle lange festhängen
+    int coal = 0;
+    for(const nobBaseWarehouse* wh : aii.GetStorehouses())
+        coal += static_cast<int>(wh->GetNumRealWares(GoodType::Coal));
+    return coal;
 }
 
 bool AdvancedAIPlayer::isIronOreScarce() const

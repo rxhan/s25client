@@ -120,6 +120,10 @@ struct AIParams
     int advanceToEnemy = 1;       // dann neue Militärgebäude in Richtung des Gegners bauen
     int lookoutTowers = 1;        // Spähturm, wenn nahe Ziele nicht zu sehen sind
     int joinRoadNetworks = 1;     // getrennte Wegenetze der Lager wieder verbinden
+    int reliefRoads = 1;          // Wege an vollen Fahnen vorbei bauen
+    int surplusLimit = 250;       // ab so vielen ungenutzten Waren im Lager halten ihre Erzeuger an, 0 = aus
+    int buildingsPerStorehouse = 35; // ein Lager je so viele Gebäude, 0 = höchstens drei zusätzliche
+    int donkeysPerBreeder = 15;   // eine Eselzucht je so viele Straßen, denen ein Esel fehlt, 0 = aus
     int joinCutOffLand = 2; // Land ohne Verbindung zum Wegenetz anschließen, 2 = auch hinter dichtem Wald, 0 = aus
     int earlyGoldMine = 1;  // einen Bergmann für das erste Goldbergwerk freihalten
     int claimFirstGold = 1; // mit Kohle und Eisen, aber ohne Gold im eigenen Land, zuerst dorthin ausbreiten
@@ -141,6 +145,7 @@ struct AIParams
     int toolPlan = 1;             // Werkzeug nach Dringlichkeit, Schlosserei ohne Bedarf aus, Schmieden laufen weiter
     int ordersPerMetalworks = 3;  // so viele offene Werkzeugbestellungen je Schlosserei (nur mit Addon)
     int scarceIronOre = 60;       // liegt weniger Eisenerz im eigenen Land, geht das Eisen zuerst in Waffen, 0 = aus
+    int onlyStoredCoal = 1;       // als Vorrat zählt nur Kohle im Lager, nicht die auf den Straßen
     int longRoadsForLand = 1;     // ohne Kohle oder Eisen im Land Militärgebäude auch mit langer Straße bauen
     int minersBeforeWeapons = 5;  // bis zu so vielen Bergleuten geht das Eisen zuerst in Spitzhacken, 0 = aus
     int economyBeforeWeapons = 60; // bis zu so vielen Betrieben geht Eisen zuerst in fehlendes Werkzeug, 0 = aus
@@ -352,6 +357,10 @@ private:
         getI("advanceToEnemy", p.advanceToEnemy);
         getI("lookoutTowers", p.lookoutTowers);
         getI("joinRoadNetworks", p.joinRoadNetworks);
+        getI("reliefRoads", p.reliefRoads);
+        getI("surplusLimit", p.surplusLimit);
+        getI("buildingsPerStorehouse", p.buildingsPerStorehouse);
+        getI("donkeysPerBreeder", p.donkeysPerBreeder);
         getI("joinCutOffLand", p.joinCutOffLand);
         getI("clearingWoodcutters", p.clearingWoodcutters);
         getI("noForestersAtClearing", p.noForestersAtClearing);
@@ -372,6 +381,7 @@ private:
         getI("ordersPerMetalworks", p.ordersPerMetalworks);
         getI("minersBeforeWeapons", p.minersBeforeWeapons);
         getI("scarceIronOre", p.scarceIronOre);
+        getI("onlyStoredCoal", p.onlyStoredCoal);
         getI("longRoadsForLand", p.longRoadsForLand);
         getI("economyBeforeWeapons", p.economyBeforeWeapons);
         getI("weaponsFromEconomy", p.weaponsFromEconomy);

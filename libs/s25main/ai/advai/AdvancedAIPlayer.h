@@ -117,6 +117,8 @@ private:
     bool isNearBlockingTree(MapPoint pt) const;
     /// Reicht das Eisenerz im eigenen Land nur noch für wenige Waffen?
     bool isIronOreScarce() const;
+    /// Kohle, die sofort jemand verbrauchen kann
+    int usableCoal() const;
 
     // ---- Kommentare im allgemeinen Chat (s. ChatComments.h) ----
     void initChatComments();
@@ -251,6 +253,21 @@ private:
     /// Versucht von 'fromFlag' eine lohnende Abkürzung zu einer nahen,
     /// angebundenen Fahne zu bauen (Umweg >> Neubaulänge). true bei Bau.
     bool buildShortcutFrom(MapPoint fromFlag);
+
+    // ---- Warenstaus (AdvancedAIPlayerTraffic.cpp) ----
+    /// Sucht volle Fahnen und Straßen, denen ein Esel fehlt
+    void surveyTraffic();
+    int countJammedFlags(MapPoint pt, unsigned radius) const;
+    /// Baut Wege an den vollsten Fahnen vorbei
+    void relieveJams();
+    /// Baut einen Weg um den Stau an dieser Fahne, wenn die Waren ihn dann auch nehmen
+    bool buildReliefRoad(MapPoint fromFlag);
+    bool canSetFlagsAlong(MapPoint start, const std::vector<Direction>& route) const;
+    /// Hält Betriebe an, solange von ihrer Ware sehr viel ungenutzt im Lager liegt
+    void limitSurplus();
+    /// Ware dieses Betriebs, die im Lager liegt, ohne dass sie jemand abruft
+    int unusedStock(BuildingType bt) const;
+    int wantedDonkeyBreeders() const;
 
     // ---- Militär ----
     bool placeMilitary(bool isOpeningBuilding = false);
@@ -556,6 +573,15 @@ private:
     mutable helpers::EnumArray<int, AIResource> mineableSpots_{};
     std::unordered_map<unsigned, unsigned> unreachableSites_; ///< Kartenpunkt -> GF des letzten Fehlversuchs
     unsigned nextMineBalanceGF_ = 0;
+    std::vector<MapPoint> jammedFlags_;
+    int missingDonkeys_ = 0;
+    helpers::EnumArray<bool, BuildingType> hasSurplus_{}; ///< Betriebe, die limitSurplus angehalten hat
+    struct ReliefRoad
+    {
+        MapPoint pos;
+        unsigned gf;
+    };
+    std::vector<ReliefRoad> reliefRoads_; ///< Zuletzt gebaute Entlastungswege
     unsigned nextRelocationGF_ = 0;
     unsigned lastAttackGF_ = 0;
     unsigned lastContactGF_ = 0; // zuletzt ein Angriffsziel in Reichweite eigener Soldaten, auch per Schiff
