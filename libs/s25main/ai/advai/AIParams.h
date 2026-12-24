@@ -107,6 +107,7 @@ struct AIParams
     int joinRoadNetworks = 1;     // getrennte Wegenetze der Lager wieder verbinden
     int joinCutOffLand = 1;       // zu eroberten Gebäuden ohne Landverbindung hin bauen
     int earlyGoldMine = 1;        // einen Bergmann für das erste Goldbergwerk freihalten
+    int claimFirstGold = 1;       // liegt noch kein Gold im eigenen Land, zuerst dorthin ausbreiten
     int weaponsBeforeGranite = 1; // Granitbergwerk erst, wenn Kohle und Eisen je einen Bergmann haben
     int clearingWoodcutters = 4;  // so viele Holzfäller gleichzeitig roden Wald auf dem Weg nach vorn, 0 = aus
     int hubMinPrivates = 10;      // so viele Gefreite braucht es, damit sich eine Kaserne lohnt
@@ -292,6 +293,7 @@ private:
         getI("joinCutOffLand", p.joinCutOffLand);
         getI("clearingWoodcutters", p.clearingWoodcutters);
         getI("earlyGoldMine", p.earlyGoldMine);
+        getI("claimFirstGold", p.claimFirstGold);
         getI("weaponsBeforeGranite", p.weaponsBeforeGranite);
         getI("hubMinPrivates", p.hubMinPrivates);
         getI("privatesPerGoldMine", p.privatesPerGoldMine);

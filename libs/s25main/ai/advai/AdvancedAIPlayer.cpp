@@ -3049,10 +3049,11 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
     };
 
     // Ohne Goldbergwerk keine Generäle: Liegt noch kein Gold im eigenen Land, dorthin ausbreiten.
+    const bool missesGoldLand =
+      ggs.GetMaxMilitaryRank() > 0 && total(BuildingType::GoldMine) == 0 && mineableSpots(AIResource::Gold) == 0;
+    const bool claimsFirstGold = missesGoldLand && !isOpeningBuilding && AIParams::get().claimFirstGold != 0;
     const int goldWeight =
-      goldMinesForPrivates() > 0 && total(BuildingType::GoldMine) == 0 && mineableSpots(AIResource::Gold) == 0 ?
-        AIParams::get().goldLandWeight :
-        0;
+      claimsFirstGold || (missesGoldLand && goldMinesForPrivates() > 0) ? AIParams::get().goldLandWeight : 0;
     auto numCoalFields = [&](MapPoint p, unsigned radius) {
         return static_cast<int>(std::count_if(freeCoal.begin(), freeCoal.end(),
                                               [&](MapPoint coal) { return gwb.CalcDistance(p, coal) <= radius; }));
@@ -3142,7 +3143,9 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
                 const bool inColony = !colonies.empty() && walkDistances_[gwb.GetIdx(pt)] == UINT_MAX;
                 const int coalFields = inColony ? 0 : numCoalFields(pt, claimR);
                 // Neben Bergen ist oft nur an wenigen Stellen Platz: Dann genügt der Mindestabstand der Spielregeln
-                const bool claimsScarceSpot = claimsHarborSpot || coalFields > 0;
+                const int goldLandValue = goldWeight > 0 ? goldValue(pt, claimR) : 0;
+                const bool claimsScarceSpot =
+                  claimsHarborSpot || coalFields > 0 || (claimsFirstGold && !inColony && goldLandValue > 0);
                 // In die Lücke passt oft kein Gebäude, dann zählt auch ein Platz weiter hinten
                 const bool closesGap = !inColony && isNearGap(pt) && (frontDist != 0 || usableLandGain(pt, claimR) > 0);
                 if(frontDist == 0 && !claimsScarceSpot && !closesGap)
@@ -3179,8 +3182,7 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
                 // ALLE Richtungen expandieren statt sich in eine zu verbeiÃŸen).
                 const int sectorPenalty = hqPos.isValid() && !onlyRuleSpacing ? sectorMil[sectorOf(pt)] * 15 : 0;
                 const int indirectPenalty = frontDist > 2 && !claimsScarceSpot ? 18 : 0;
-                const int landValue = (scarce ? neutralLandValue(pt, claimR) : 0)
-                                      + (goldWeight > 0 ? goldValue(pt, claimR) : 0)
+                const int landValue = (scarce ? neutralLandValue(pt, claimR) : 0) + goldLandValue
                                       + coalFields * AIParams::get().coalLandWeight
                                       + (claimsHarborSpot ? AIParams::get().harborSpotWeight : 0)
                                       + (inColony ? AIParams::get().colonyWeight : 0)

@@ -692,6 +692,53 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpCoalMineForGold, LargeWorldWithGCExecut
     BOOST_TEST(blds.GetBuildings(BuildingType::IronMine).size() == 1u);
 }
 
+// Without gold on the own land the closest gold is claimed first, even right next to another military building
+BOOST_FIXTURE_TEST_CASE(AdvancedAIClaimsClosestGoldFirst, LargeWorldWithGCExecution)
+{
+    const auto mountain = world.GetDescription().terrain.find(
+      [](const TerrainDesc& desc) { return desc.kind == TerrainKind::Mountain && desc.Is(ETerrain::Mineable); });
+    BOOST_TEST_REQUIRE(!!mountain);
+    const std::vector<MapPoint> goldFields =
+      world.GetPointsInRadiusWithCenter(world.MakeMapPoint(hqPos - Position(18, 0)), 2);
+    for(const MapPoint& pt : goldFields)
+    {
+        world.GetNodeWriteable(pt).t1 = world.GetNodeWriteable(pt).t2 = mountain;
+        world.SetResource(pt, Resource(ResourceType::Gold, 7));
+    }
+    world.InitAfterLoad();
+    auto* hq = world.GetSpecObj<nobBaseWarehouse>(hqPos);
+    BOOST_TEST_REQUIRE(hq);
+    GoodsAndPeopleCounts goods;
+    goods.goods[GoodType::Boards] = 200;
+    goods.goods[GoodType::Stones] = 200;
+    goods.people[Job::Helper] = 50;
+    goods.people[Job::Builder] = 10;
+    goods.people[Job::Planer] = 10;
+    goods.people[Job::Private] = 30;
+    hq->AddToInventory(goods, true);
+    auto* barracks = static_cast<nobMilitary*>(BuildingFactory::CreateBuilding(
+      world, BuildingType::Barracks, world.MakeMapPoint(hqPos - Position(7, 0)), curPlayer, Nation::Romans));
+    world.GetPlayer(curPlayer).IncreaseInventoryJob(Job::Private, 1);
+    auto& soldier = world.AddFigure(
+      barracks->GetPos(), std::make_unique<nofPassiveSoldier>(barracks->GetPos(), curPlayer, barracks, barracks, 0));
+    soldier.WalkToGoal();
+
+    const auto ownsGold = [&] {
+        return helpers::contains_if(goldFields,
+                                    [&](const MapPoint& pt) { return world.GetNode(pt).owner == curPlayer + 1; });
+    };
+    BOOST_TEST_REQUIRE(!ownsGold());
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    for(unsigned gf = 0; gf < 9000 && !ownsGold(); gf++)
+    {
+        em.ExecuteNextGF();
+        ai.RunGF(em.GetCurrentGF(), true);
+        for(gc::GameCommandPtr& gc : ai.FetchGameCommands())
+            gc->Execute(world, curPlayer);
+    }
+    BOOST_TEST(ownsGold());
+}
+
 // With only two miners a granite mine must not take the one needed for the first weapons
 BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpGraniteMineForIron, LargeWorldWithGCExecution)
 {
