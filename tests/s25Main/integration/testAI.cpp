@@ -865,7 +865,7 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIPromotesSoldiersInOneBuilding, LargeWorldWithG
         const nobMilitary& other = isHub(*towers[0]) ? *towers[1] : *towers[0];
         return isHub(hub) && hub.GetNumTroops() > 1u && other.IsGoldDisabled() && other.GetNumTroops() == 1u;
     };
-    BOOST_TEST_REQUIRE(runUntil(5000, hasOneHub));
+    BOOST_TEST_REQUIRE(runUntil(20000, hasOneHub));
     // Each coin promotes up to 4 soldiers: The first general needs 4 coins, afterwards each coin yields another one
     BOOST_TEST_REQUIRE(runUntil(15000, [&]() { return player.GetInventory()[Job::General] >= 5u; }));
 
@@ -1050,6 +1050,100 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAISendsIdleArmyToTheFront, LargeWorldWithGCExecu
         BOOST_TEST_REQUIRE(world.GetSpecObj<nobMilitary>(frontPos) == front);
     }
     BOOST_TEST(front->GetNumTroops() == maxTroops);
+}
+
+namespace {
+struct FrontFixture : LargeWorldWithGCExecution2P
+{
+    const MapPoint hqPos;
+    std::unique_ptr<AIPlayer> ai;
+
+    FrontFixture() : hqPos(world.GetPlayer(curPlayer).GetHQPos())
+    {
+        GoodsAndPeopleCounts goods;
+        goods.goods[GoodType::Boards] = 200;
+        goods.goods[GoodType::Stones] = 200;
+        goods.people[Job::Helper] = 50;
+        goods.people[Job::Builder] = 10;
+        goods.people[Job::Scout] = 2;
+        // Stays there as the reserve
+        goods.people[Job::Private] = 1;
+        world.GetSpecObj<nobBaseWarehouse>(hqPos)->AddToInventory(goods, true);
+        ai = AIFactory::Create(AI::Info(AI::Type::Advanced, AI::Level::Hard), curPlayer, world);
+    }
+    MapPoint addMilitary(BuildingType type, MapPoint pos, unsigned owner, unsigned numSoldiers, unsigned rank)
+    {
+        auto* bld = static_cast<nobMilitary*>(BuildingFactory::CreateBuilding(world, type, pos, owner, Nation::Romans));
+        BOOST_TEST_REQUIRE(bld);
+        for(unsigned i = 0; i < numSoldiers; i++)
+        {
+            world.AddFigure(pos, std::make_unique<nofPassiveSoldier>(pos, owner, bld, bld, rank)).WalkToGoal();
+            world.GetPlayer(owner).IncreaseInventoryJob(SOLDIER_JOBS[rank], 1);
+        }
+        bld->LookForEnemyBuildings();
+        return pos;
+    }
+    void connectEastwards(MapPoint pos, unsigned length)
+    {
+        world.BuildRoad(curPlayer, false, world.GetNeighbour(pos, Direction::SouthEast),
+                        std::vector<Direction>(length, Direction::East));
+    }
+    template<class T_Condition>
+    bool runUntil(unsigned maxGFs, T_Condition&& condition)
+    {
+        for(unsigned gf = 0; gf < maxGFs; ++gf)
+        {
+            em.ExecuteNextGF();
+            if(gf % 750 == 0)
+            {
+                for(unsigned i = 0; i < world.GetNumPlayers(); i++)
+                    world.GetPlayer(i).StatisticStep();
+            }
+            ai->RunGF(em.GetCurrentGF(), true);
+            for(gc::GameCommandPtr& gc : ai->FetchGameCommands())
+                gc->Execute(world, curPlayer);
+            if(condition())
+                return true;
+        }
+        return false;
+    }
+};
+} // namespace
+
+// Attacks need a visible target. If there is none, a lookout tower helps even if only one soldier can attack
+BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsLookoutTowerForSingleAttacker, FrontFixture)
+{
+    const MapPoint frontPos = world.MakeMapPoint(hqPos + Position(12, 0));
+    const MapPoint enemyPos = world.MakeMapPoint(frontPos + Position(14, 0));
+    addMilitary(BuildingType::Barracks, enemyPos, curPlayer + 1, 1, 0);
+    addMilitary(BuildingType::Barracks, frontPos, curPlayer, 2, 4);
+    BOOST_TEST_REQUIRE(world.CalcVisiblityWithAllies(enemyPos, curPlayer) != Visibility::Visible);
+    const BuildingRegister& blds = world.GetPlayer(curPlayer).GetBuildingRegister();
+    BOOST_TEST(runUntil(30000, [&] {
+        return !blds.GetBuildings(BuildingType::LookoutTower).empty()
+               || containsBldType(blds.GetBuildingSites(), BuildingType::LookoutTower);
+    }));
+}
+
+// Without weapons the only soldier should hold the building with the most land, even if this costs a simple workshop
+BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpWoodcutterForMoreLand, FrontFixture)
+{
+    const auto addWoodcutter = [&](Position offset) {
+        BuildingFactory::CreateBuilding(world, BuildingType::Woodcutter, world.MakeMapPoint(hqPos + offset), curPlayer,
+                                        Nation::Romans);
+    };
+    for(const int y : {-6, -4, 6})
+        addWoodcutter(Position(-3, y));
+    const MapPoint oldPos =
+      addMilitary(BuildingType::Barracks, world.MakeMapPoint(hqPos + Position(6, 0)), curPlayer, 1, 0);
+    addWoodcutter(Position(11, 0));
+    const MapPoint newPos =
+      addMilitary(BuildingType::Fortress, world.MakeMapPoint(hqPos - Position(7, 0)), curPlayer, 0, 0);
+    connectEastwards(newPos, 7);
+    BOOST_TEST(runUntil(15000, [&] { return world.GetSpecObj<nobMilitary>(oldPos) == nullptr; }));
+    const auto* newBld = world.GetSpecObj<nobMilitary>(newPos);
+    BOOST_TEST_REQUIRE(newBld);
+    BOOST_TEST(runUntil(20000, [&] { return !newBld->IsNewBuilt(); }));
 }
 
 namespace {

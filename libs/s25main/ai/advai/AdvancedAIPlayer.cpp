@@ -2577,6 +2577,30 @@ boost::optional<int> AdvancedAIPlayer::landLostWithout(const nobMilitary& buildi
     };
     const auto neighbours = gwb.LookForMilitaryBuildings(building.GetPos(), 3);
     int value = 0;
+    // Einfache Betriebe darf der Umzug kosten, solange genug davon bleiben
+    std::set<const noBase*> lostBuildings;
+    const auto canLose = [&](const noBase* obj) {
+        const int cost = AIParams::get().relocateBuildingCost;
+        const NodalObjectType objType = obj->GetType();
+        if(objType != NodalObjectType::Building && objType != NodalObjectType::Buildingsite)
+            return true;
+        if(obj == &building || lostBuildings.count(obj) != 0)
+            return true;
+        const BuildingType type = static_cast<const noBaseBuilding*>(obj)->GetBuildingType();
+        const bool isSimple = helpers::contains(
+          std::array{BuildingType::Woodcutter, BuildingType::Forester, BuildingType::Quarry, BuildingType::Fishery,
+                     BuildingType::Hunter, BuildingType::Farm, BuildingType::Sawmill, BuildingType::Well,
+                     BuildingType::Mill, BuildingType::Bakery, BuildingType::PigFarm, BuildingType::Slaughterhouse},
+          type);
+        const auto numLost = std::count_if(lostBuildings.begin(), lostBuildings.end(), [type](const noBase* lost) {
+            return static_cast<const noBaseBuilding*>(lost)->GetBuildingType() == type;
+        });
+        if(cost <= 0 || !isSimple || total(type) < 2 * (static_cast<int>(numLost) + 1))
+            return false;
+        lostBuildings.insert(obj);
+        value += cost;
+        return true;
+    };
     // Auch an der neuen Grenze bleiben weder Gebäude noch Wege stehen
     std::set<unsigned> unusable;
     for(MapPoint pt : collectPoints(building.GetPos(), building.GetMilitaryRadius()))
@@ -2590,8 +2614,7 @@ boost::optional<int> AdvancedAIPlayer::landLostWithout(const nobMilitary& buildi
             const noBase* obj = gwb.GetNO(n);
             if(obj->GetType() == NodalObjectType::Flag)
                 obj = gwb.GetNO(gwb.GetNeighbour(n, Direction::NorthWest));
-            if(obj != &building
-               && (obj->GetType() == NodalObjectType::Building || obj->GetType() == NodalObjectType::Buildingsite))
+            if(!canLose(obj))
                 return boost::none;
             unusable.insert(gwb.GetIdx(n));
         }
@@ -2605,9 +2628,7 @@ boost::optional<int> AdvancedAIPlayer::landLostWithout(const nobMilitary& buildi
         for(const noRoadNode* node : before)
         {
             const noBase* obj = gwb.GetNO(gwb.GetNeighbour(node->GetPos(), Direction::NorthWest));
-            if(obj != &building
-               && (obj->GetType() == NodalObjectType::Building || obj->GetType() == NodalObjectType::Buildingsite)
-               && after.count(node) == 0)
+            if(after.count(node) == 0 && !canLose(obj))
                 return boost::none;
         }
     }
@@ -2687,19 +2708,25 @@ void AdvancedAIPlayer::concentrateSoldiers()
     constexpr unsigned kMaxCalmGF = 2400;
     constexpr unsigned kWaitGF = 400;
     constexpr int kMaxLoss = 40;
-    if(AIParams::get().concentrateSoldiers == 0 || currentGF_ < nextConcentrationGF_
-       || currentGF_ - lastAttackGF_ < kMaxCalmGF || !isSuperior() || hasIdleArmy())
+    // Weit hinter der Front ist ein Gebäude auch während der Angriffe entbehrlich
+    const int maxHinterlandLoss = AIParams::get().freeHinterland;
+    const bool isCalm = currentGF_ - lastAttackGF_ >= kMaxCalmGF;
+    const bool freeHinterland = maxHinterlandLoss > 0;
+    if(AIParams::get().concentrateSoldiers == 0 || currentGF_ < nextConcentrationGF_ || (!isCalm && !freeHinterland)
+       || !isSuperior() || hasIdleArmy())
         return;
     nextConcentrationGF_ = currentGF_ + kWaitGF;
     const nobMilitary* cheapest = nullptr;
     int lowestLoss = kMaxLoss + 1;
     for(const nobMilitary* mb : aii.GetMilitaryBuildings())
     {
-        if(mb->IsNewBuilt() || mb->GetFrontierDistance() == FrontierDistance::Far || mb->GetNumTroops() != 1
-           || mb->IsUnderAttack() || !mb->IsDemolitionAllowed() || !isFlagConnected(mb->GetFlag()->GetPos()))
+        const bool isHinterland = mb->GetFrontierDistance() == FrontierDistance::Far;
+        if(mb->IsNewBuilt() || !(isHinterland ? freeHinterland : isCalm) || mb->GetNumTroops() != 1
+           || mb->GetPos() == upgradeBldPos_ || mb->GetPos() == promotionHubPos_ || mb->IsUnderAttack()
+           || !mb->IsDemolitionAllowed() || !isFlagConnected(mb->GetFlag()->GetPos()))
             continue;
         const boost::optional<int> loss = landLostWithout(*mb);
-        if(loss && *loss < lowestLoss)
+        if(loss && *loss < lowestLoss && (!isHinterland || *loss <= maxHinterlandLoss))
         {
             cheapest = mb;
             lowestLoss = *loss;
@@ -2735,9 +2762,12 @@ void AdvancedAIPlayer::buildLookoutTower()
     // Von hier aus könnten Soldaten losziehen, sehen aber kein Ziel
     std::vector<MapPoint> centers;
     const auto& towers = aii.GetBuildings(BuildingType::LookoutTower);
+    // Ist nirgends ein Ziel zu sehen, entscheidet bei Übermacht schon ein einziger Angreifer
+    const unsigned minTroops =
+      AIParams::get().lookoutTowers > 1 && numLandTargets_ == 0 && isSuperior() && !hasEnemyOnlyBySea() ? 2 : 3;
     for(const nobMilitary* mb : aii.GetMilitaryBuildings())
     {
-        if(mb->GetNumTroops() < 3 || mb->GetFrontierDistance() == FrontierDistance::Far)
+        if(mb->GetNumTroops() < minTroops || mb->GetFrontierDistance() == FrontierDistance::Far)
             continue;
         const auto enemies = gwb.LookForMilitaryBuildings(mb->GetPos(), 2);
         const bool hasTarget = std::any_of(enemies.begin(), enemies.end(), [&](const nobBaseMilitary* target) {
@@ -3058,7 +3088,28 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
         return static_cast<int>(std::count_if(freeCoal.begin(), freeCoal.end(),
                                               [&](MapPoint coal) { return gwb.CalcDistance(p, coal) <= radius; }));
     };
+    // Ein Gebäude am Gold genügt, danach zählt wieder das übrige Land
+    std::vector<std::pair<MapPoint, unsigned>> futureLand;
+    if(claimsFirstGold)
+    {
+        for(const nobMilitary* mb : aii.GetMilitaryBuildings())
+            if(mb->IsNewBuilt())
+                futureLand.emplace_back(mb->GetPos(), mb->GetMilitaryRadius());
+        for(const noBuildingSite* site : aii.GetBuildingSites())
+            if(BuildingProperties::IsMilitary(site->GetBuildingType()))
+                futureLand.emplace_back(site->GetPos(), milClaimRadius(site->GetBuildingType()));
+        for(const PendingSite& site : pendingSites_)
+            if(BuildingProperties::IsMilitary(site.type))
+                futureLand.emplace_back(site.pos, milClaimRadius(site.type));
+    }
+    const bool isGoldClaimed = std::any_of(futureLand.begin(), futureLand.end(), [&](const auto& land) {
+        return helpers::contains_if(collectPoints(land.first, land.second), [&](MapPoint pt) {
+            return gwb.GetNode(pt).owner == 0 && aii.GetResourceRating(pt, AIResource::Gold) > 0;
+        });
+    });
     auto goldValue = [&](MapPoint p, unsigned radius) {
+        if(isGoldClaimed)
+            return 0;
         int fields = 0;
         for(MapPoint n : collectPoints(p, radius))
             if(gwb.GetNode(n).owner == 0 && aii.GetResourceRating(n, AIResource::Gold) > 0)

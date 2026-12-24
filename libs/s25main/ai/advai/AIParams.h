@@ -98,12 +98,13 @@ struct AIParams
     int idleSoldiers = 10;     // ab so vielen untätigen Soldaten in den Lagern rückt die Armee vor, 0 = aus
     int advanceStrengthPct = 130;  // und nur, wenn sie im Vergleich zum stärksten Gegner so stark ist
     int concentrateSoldiers = 1;   // bei Übermacht entbehrliche Gebäude an der Front aufgeben
+    int freeHinterland = 5; // ... und bei Übermacht im Hinterland, wenn höchstens so viel Land verloren geht, 0 = aus
     int dominantStrengthPct = 300; // ab dieser Übermacht genügt für Angriffe dominantAttackPct, 0 = aus
     int dominantAttackPct = 90;
     int fillMidGarrisons = 1;     // dann auch Gebäude in Angriffsreichweite des Gegners voll besetzen
     int connectFront = 1;         // dann auch eroberte Gebäude an der Front ans Wegenetz anschließen
     int advanceToEnemy = 1;       // dann neue Militärgebäude in Richtung des Gegners bauen
-    int lookoutTowers = 1;        // Spähturm, wenn nahe Ziele nicht zu sehen sind
+    int lookoutTowers = 2; // Spähturm bauen, wenn an der Front kein Ziel zu sehen ist, 2 = auch bei nur zwei Soldaten
     int joinRoadNetworks = 1;     // getrennte Wegenetze der Lager wieder verbinden
     int joinCutOffLand = 1;       // zu eroberten Gebäuden ohne Landverbindung hin bauen
     int earlyGoldMine = 1;        // einen Bergmann für das erste Goldbergwerk freihalten
@@ -118,6 +119,7 @@ struct AIParams
     int wellPlan = 1;             // ein Brunnen je Bäckerei, Brauerei und Eselzucht statt einer für zwei
     int mineBalance = 1;          // Bergleute zwischen Kohle und Eisen umverteilen, wenn eines davon liegen bleibt
     int relocateSoldiers = 1;     // ohne Waffen Soldaten aus dem Hinterland an die Grenze umziehen lassen
+    int relocateBuildingCost = 20; // so viele Landfelder zählt ein Betrieb, den der Umzug kostet, 0 = keinen aufgeben
     int replaceUnmanned = 1;      // dann auch unbesetzte Militärgebäude durch welche an besseren Stellen ersetzen
     int oreLandWeight = 8;        // Zuschlag je Feld mit Kohle oder Eisen, solange dafür Bergwerke fehlen
     int toolPlan = 1;             // Werkzeug nach Dringlichkeit, Schlosserei ohne Bedarf aus, Schmieden laufen weiter
@@ -272,6 +274,7 @@ private:
         getI("wellPlan", p.wellPlan);
         getI("mineBalance", p.mineBalance);
         getI("relocateSoldiers", p.relocateSoldiers);
+        getI("relocateBuildingCost", p.relocateBuildingCost);
         getI("replaceUnmanned", p.replaceUnmanned);
         getI("oreLandWeight", p.oreLandWeight);
         getI("promotionHub", p.promotionHub);
@@ -283,6 +286,7 @@ private:
         getI("idleSoldiers", p.idleSoldiers);
         getI("advanceStrengthPct", p.advanceStrengthPct);
         getI("concentrateSoldiers", p.concentrateSoldiers);
+        getI("freeHinterland", p.freeHinterland);
         getI("dominantStrengthPct", p.dominantStrengthPct);
         getI("dominantAttackPct", p.dominantAttackPct);
         getI("fillMidGarrisons", p.fillMidGarrisons);
