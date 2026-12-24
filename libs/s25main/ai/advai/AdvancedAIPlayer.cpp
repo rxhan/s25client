@@ -2069,7 +2069,7 @@ bool AdvancedAIPlayer::placementAllowed(BuildingType bt, MapPoint pt) const
     if(bt != BuildingType::Farm && nearType(BuildingType::Farm, 2))
         return false;
     // Der Holzfäller schafft dem Förster selbst wieder Platz
-    if(!(AIParams::get().woodPlan != 0 && bt == BuildingType::Woodcutter) && !preservesForesterPlantReserve(pt))
+    if((AIParams::get().woodPlan == 0 || bt != BuildingType::Woodcutter) && !preservesForesterPlantReserve(pt))
         return false;
 
     switch(bt)
