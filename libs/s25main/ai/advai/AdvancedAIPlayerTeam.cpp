@@ -33,8 +33,10 @@ namespace advai {
 
 namespace {
     constexpr unsigned kTeamInterval = 200;
-    constexpr unsigned kSameGoodGF = 6000; ///< frühestens dann wieder um dieselbe Ware bitten
-    constexpr unsigned kMaxUnanswered = 3; ///< danach wird der Abstand nicht mehr größer
+    constexpr unsigned kAfterDeliveryGF = 12000; ///< frühestens dann wieder um eine gelieferte Ware bitten
+    constexpr unsigned kRequestValidGF = 48000;  ///< so lange merken sich Verbündete eine Bitte
+    constexpr unsigned kMaxUnanswered = 2;       ///< danach wird der Abstand nicht mehr größer
+    constexpr unsigned kRetryTicks = 6;          ///< offene Bitten alle 6 * kTeamInterval prüfen
     constexpr unsigned kAnyGoodGF = 2400;
     constexpr unsigned kHelpGF = 9000;
     constexpr unsigned kProposalGF = 3000;
@@ -47,6 +49,12 @@ namespace {
     constexpr std::size_t kMaxChatLength = 200;
     constexpr std::size_t kMaxPendingMessages = 20;
     constexpr std::array<GoodType, 3> foods = {{GoodType::Fish, GoodType::Bread, GoodType::Meat}};
+
+    /// Um Nahrung wird immer als Brot gebeten, geliefert wird irgendeine
+    GoodType requestedGood(const GoodType good)
+    {
+        return helpers::contains(foods, good) ? GoodType::Bread : good;
+    }
 } // namespace
 
 bool AdvancedAIPlayer::isTeammate(const unsigned other) const
@@ -93,26 +101,37 @@ void AdvancedAIPlayer::onTeamChat(const unsigned sender, const std::string& text
         return;
     // Nacheinander antworten, damit nicht alle dieselbe Ware schicken
     const unsigned delay = msg->type == TeamMessageType::NeedGood ? 60u * (playerId + 1u) : 0u;
-    const bool isForMe = normalizeChatText(text).find(normalizeChatText(player.name)) != std::string::npos;
-    teamInbox_.push_back({sender, *msg, findEnemyInText(text), isForMe, currentGF_ + delay});
+    teamInbox_.push_back({sender, *msg, findEnemyInText(text), findReceiverInText(text), currentGF_ + delay});
 }
 
-std::optional<unsigned> AdvancedAIPlayer::findEnemyInText(const std::string& text) const
+template<class T_Filter>
+std::optional<unsigned> AdvancedAIPlayer::findPlayerInText(const std::string& text, T_Filter&& filter) const
 {
     const std::string normalized = normalizeChatText(text);
     std::optional<unsigned> result;
     std::size_t longest = 0;
     for(unsigned i = 0; i < gwb.getNumPlayers(); ++i)
     {
-        const GamePlayer& other = gwb.getPlayer(i);
-        const std::string name = normalizeChatText(other.name);
-        if(i == playerId || !other.isUsed() || other.isDefeated() || !aii.isPlayerAttackable(i)
-           || name.size() <= longest || name == " " || normalized.find(name) == std::string::npos)
+        const std::string name = normalizeChatText(gwb.getPlayer(i).name);
+        if(name.size() <= longest || name == " " || normalized.find(name) == std::string::npos || !filter(i))
             continue;
         longest = name.size();
         result = i;
     }
     return result;
+}
+
+std::optional<unsigned> AdvancedAIPlayer::findEnemyInText(const std::string& text) const
+{
+    return findPlayerInText(text, [this](const unsigned i) {
+        const GamePlayer& other = gwb.getPlayer(i);
+        return i != playerId && other.isUsed() && !other.isDefeated() && aii.isPlayerAttackable(i);
+    });
+}
+
+std::optional<unsigned> AdvancedAIPlayer::findReceiverInText(const std::string& text) const
+{
+    return findPlayerInText(text, [this](const unsigned i) { return i == playerId || isTeammate(i); });
 }
 
 void AdvancedAIPlayer::runTeam()
@@ -133,6 +152,7 @@ void AdvancedAIPlayer::runTeam()
     if((currentGF_ + playerId) % kTeamInterval != 0 || !hasTeammate())
         return;
     callForHelp();
+    retryOpenRequests();
     requestGoods();
     reinforceTeammate();
 }
@@ -155,24 +175,36 @@ void AdvancedAIPlayer::handleTeamMessage(const TeamInboxEntry& entry)
     };
     switch(msg.type)
     {
-        case TeamMessageType::NeedGood: sendGoods(entry.sender, msg.good, msg.count); break;
-        case TeamMessageType::SendGood:
-            // Ein anderer Verbündeter liefert schon
-            helpers::eraseIf(teamInbox_, [&](const TeamInboxEntry& other) {
-                return other.msg.type == TeamMessageType::NeedGood && other.msg.good == msg.good
-                       && other.sender != entry.sender;
+        case TeamMessageType::NeedGood:
+            helpers::eraseIf(openRequests_, [&](const OpenRequest& open) {
+                return open.sender == entry.sender && requestedGood(open.good) == requestedGood(msg.good);
             });
-            if(entry.isForMe)
+            if(!sendGoods(entry.sender, msg.good, msg.count))
+                openRequests_.push_back({entry.sender, msg.good, msg.count, currentGF_ + kRequestValidGF});
+            break;
+        case TeamMessageType::SendGood:
+        {
+            // Ein anderer Verbündeter liefert schon
+            const auto isFulfilled = [&](const unsigned requester, const GoodType good) {
+                return requestedGood(good) == requestedGood(msg.good)
+                       && (entry.receiver ? requester == *entry.receiver : requester != entry.sender);
+            };
+            helpers::eraseIf(teamInbox_, [&](const TeamInboxEntry& other) {
+                return other.msg.type == TeamMessageType::NeedGood && isFulfilled(other.sender, other.msg.good);
+            });
+            helpers::eraseIf(openRequests_,
+                             [&](const OpenRequest& open) { return isFulfilled(open.sender, open.good); });
+            if(entry.receiver == playerId)
             {
-                const GoodType good = helpers::contains(foods, msg.good) ? GoodType::Bread : msg.good;
-                const auto it = goodRequests_.find(good);
+                const auto it = goodRequests_.find(requestedGood(msg.good));
                 if(it != goodRequests_.end())
-                    it->second.unanswered = 0;
+                    it->second = {currentGF_, 0};
             }
             break;
+        }
         case TeamMessageType::SendSoldiers:
             // Sonst wandern dieselben Soldaten gleich wieder zurück
-            if(entry.isForMe)
+            if(entry.receiver == playerId)
                 nextReinforceGF_ = std::max(nextReinforceGF_, currentGF_ + kKeepReinforcementGF);
             break;
         case TeamMessageType::Help:
@@ -240,8 +272,9 @@ void AdvancedAIPlayer::requestGoods()
     const auto request = [&](const GoodType good, const int count) {
         const auto it = goodRequests_.find(good);
         const unsigned unanswered = it == goodRequests_.end() ? 0u : it->second.unanswered;
-        // Kann niemand helfen, immer seltener fragen
-        if(it != goodRequests_.end() && currentGF_ < it->second.lastGF + (kSameGoodGF << unanswered))
+        // Verbündete merken sich die Bitte, so lange nicht wiederholen. Kann niemand helfen, noch seltener fragen
+        const unsigned interval = unanswered == 0 ? kAfterDeliveryGF : kRequestValidGF << (unanswered - 1);
+        if(it != goodRequests_.end() && currentGF_ < it->second.lastGF + interval)
             return false;
         TeamMessage msg{TeamMessageType::NeedGood};
         msg.good = good;
@@ -270,7 +303,7 @@ void AdvancedAIPlayer::requestGoods()
             if(demand[tool] > 0 && request(TOOL_TO_GOOD[tool], std::min(demand[tool], kFew)))
                 return;
     }
-    if(minersStarving() && request(GoodType::Bread, kDelivery))
+    if(minersStarving() && request(GoodType::Bread, kMaxCaravan))
         return;
     const int coal = stock(GoodType::Coal);
     if(coal < kFew && stock(GoodType::IronOre) + stock(GoodType::Gold) >= kUnused && request(GoodType::Coal, kDelivery))
@@ -307,14 +340,26 @@ MapPoint AdvancedAIPlayer::tradeGoal(const unsigned other) const
     return MapPoint::invalid();
 }
 
-void AdvancedAIPlayer::sendGoods(const unsigned receiver, GoodType good, unsigned count)
+void AdvancedAIPlayer::retryOpenRequests()
+{
+    helpers::eraseIf(openRequests_, [this](const OpenRequest& open) {
+        return currentGF_ >= open.untilGF || !isTeammate(open.sender);
+    });
+    // Zeitversetzt, damit nicht mehrere Verbündete gleichzeitig dasselbe schicken
+    if((currentGF_ / kTeamInterval + playerId) % kRetryTicks != 0)
+        return;
+    helpers::eraseIf(openRequests_,
+                     [this](const OpenRequest& open) { return sendGoods(open.sender, open.good, open.count, true); });
+}
+
+bool AdvancedAIPlayer::sendGoods(const unsigned receiver, GoodType good, unsigned count, const bool isRetry)
 {
     const bool german = isGermanGame();
     if(!canTrade())
     {
         answerHuman(receiver, "Ohne das Addon Handel kann ich nichts schicken.",
                     "I can't send anything without the trade addon.");
-        return;
+        return true;
     }
     if(good == GoodType::Bread)
         good = *std::max_element(foods.begin(), foods.end(),
@@ -333,27 +378,32 @@ void AdvancedAIPlayer::sendGoods(const unsigned receiver, GoodType good, unsigne
         std::cerr << "[trade] p=" << static_cast<int>(playerId) << " min=" << currentGF_ / 1200 << " "
                   << goodName(good, false) << " stock=" << stock(good) << " spare=" << spareGoods(good)
                   << " available=" << available << " donkeys=" << stock(Job::PackDonkey) << "\n";
-    if(amount <= 0)
+    // Später lohnt sich keine Karawane mit einer einzelnen Ware, wenn viele fehlen
+    constexpr unsigned kMinLateDelivery = 5;
+    const int minAmount = isRetry ? static_cast<int>(std::min(count, kMinLateDelivery)) : 1;
+    if(amount < minAmount)
     {
-        if(spareGoods(good) > 0)
+        if(spareGoods(good) >= minAmount)
             tradeNeedsDonkeys_ = true;
-        answerHuman(receiver, goodName(good, true) + " kann ich gerade nicht abgeben.",
-                    "I can't spare any " + goodName(good, false) + " right now.");
-        return;
+        if(!isRetry)
+            answerHuman(receiver, goodName(good, true) + " kann ich gerade nicht abgeben, aber ich denke daran.",
+                        "I can't spare any " + goodName(good, false) + " right now, but I'll keep it in mind.");
+        return false;
     }
     const MapPoint goal = tradeGoal(receiver);
     if(!goal.isValid())
     {
         answerHuman(receiver, "Meine Esel finden keinen Weg zu dir.", "My donkeys can't find a way to you.");
-        return;
+        return true;
     }
     if(!aii.TradeOverLand(goal, good, static_cast<unsigned>(amount)))
-        return;
+        return true;
     TeamMessage msg{TeamMessageType::SendGood};
     msg.good = good;
     msg.count = static_cast<unsigned>(amount);
     msg.player = gwb.getPlayer(receiver).name;
     aii.chat(formatTeamMessage(msg, german), ChatDestination::Allies);
+    return true;
 }
 
 bool AdvancedAIPlayer::sendSoldiers(const unsigned receiver)
@@ -478,15 +528,15 @@ void AdvancedAIPlayer::proposeAttack(const nobBaseMilitary& target, const unsign
 void AdvancedAIPlayer::announceAttack(const nobBaseMilitary& target)
 {
     const unsigned enemy = target.getPlayer();
-    if(!plansAttacksWithTeam() || (announcedEnemy_ == enemy && currentGF_ < lastAnnouncementGF_ + kAnnounceGF)
+    const auto last = lastAnnouncementGF_.find(enemy);
+    if(!plansAttacksWithTeam() || (last != lastAnnouncementGF_.end() && currentGF_ < last->second + kAnnounceGF)
        || !hasTeammate())
         return;
     TeamMessage msg{TeamMessageType::Attack};
     msg.pos = target.getPos();
     msg.player = gwb.getPlayer(enemy).name;
     sendTeamMessage(msg);
-    announcedEnemy_ = enemy;
-    lastAnnouncementGF_ = currentGF_;
+    lastAnnouncementGF_[enemy] = currentGF_;
 }
 
 void AdvancedAIPlayer::joinAttack(const unsigned leader, const MapPoint pos, const unsigned leaderPercent)
