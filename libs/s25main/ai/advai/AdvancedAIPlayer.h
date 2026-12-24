@@ -275,6 +275,8 @@ private:
     bool isReachableBySea(MapPoint target) const;
     /// Gibt es Gegner, die nur Schiffe erreichen?
     bool hasEnemyOnlyBySea() const;
+    /// Sucht Gegner, die ihren Startplatz verloren haben, zum Beispiel mit einem letzten Hafen auf einer Insel
+    void updateEnemyPositions();
     /// Hafenplätze am selben Meer, ohne harborId selbst
     std::vector<HarborId> harborsAcrossSea(HarborId harborId) const;
     /// Hafenplätze der eigenen Insel, die noch niemandem gehören. Leer, sobald ein Hafen steht
@@ -315,6 +317,9 @@ private:
     ColonyTarget bestColony(HarborId start, MapPoint startPos) const;
     /// Erkundungsschiff losschicken: Angreifbar ist nur, was man sieht
     void scoutEnemyCoast();
+    /// Lagert zu wenige Erkunder und Bögen in andere Lager aus, sonst wird keine Erkundungsfahrt vollständig.
+    /// Liefert false, wenn der Hafen bereit ist
+    bool sendScoutsAway(const nobHarborBuilding& harbor);
     /// Schließt Militärgebäude an den Hafen auf ihrem Land an: Nur so bekommen eroberte Gebäude Nachschub.
     void connectHarborGarrisons();
     /// Ob ein eigener Hafen auf Land steht, wo mit Nachschub von zu Hause gekämpft wird
@@ -403,6 +408,9 @@ private:
     };
     std::vector<SeaTarget> seaTargets_;    ///< Zuletzt über See angegriffene Gebäude
     std::vector<MapPoint> startPositions_; ///< je Spieler, auch nach Verlust des HQ
+    std::vector<MapPoint> enemyPositions_; ///< je Spieler: Start oder, wenn der verloren ist, übriges Land
+    unsigned nextEnemyPositionsGF_ = 0;
+    unsigned explorationStartGF_ = 0;
     OpeningPlan openingPlan_;
     helpers::EnumArray<int, BuildingType> openingFails_{}; ///< vergebliche Platzsuchen je Gebäudetyp
     bool openingPlaced_ = false; ///< alle Gebäude des Eröffnungsplans gesetzt (oder nicht setzbar)
