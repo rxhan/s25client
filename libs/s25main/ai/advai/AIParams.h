@@ -143,6 +143,7 @@ struct AIParams
     int donkeysPerBreeder = 15;      // eine Eselzucht je so viele Straßen, denen ein Esel fehlt, 0 = aus
     int joinCutOffLand = 2;  // Land ohne Verbindung zum Wegenetz anschließen, 2 = auch hinter dichtem Wald, 0 = aus
     int earlyGoldMine = 1;   // einen Bergmann für das erste Goldbergwerk freihalten
+    int openingSawmills = 2; // so viele Sägewerke gleich zu Beginn, auch bei wenigen Bäumen, 0 = nach Baumbestand
     int firstMinesFirst = 1; // Bretter zuerst für das erste Eisen- und das erste Kohlebergwerk, 0 = aus
     // Ohne Gold im eigenen Land zuerst dorthin ausbreiten: 1 = sobald es ein Kohle- und ein Eisenbergwerk gibt,
     // 2 = sobald es ein Kohlebergwerk gibt, 3 = sofort, 0 = aus
@@ -414,6 +415,7 @@ private:
         getI("earlyGoldMine", p.earlyGoldMine);
         getI("claimFirstGold", p.claimFirstGold);
         getI("firstMinesFirst", p.firstMinesFirst);
+        getI("openingSawmills", p.openingSawmills);
         getI("goldApproachWeight", p.goldApproachWeight);
         getI("weaponsBeforeGranite", p.weaponsBeforeGranite);
         getI("hubMinPrivates", p.hubMinPrivates);

@@ -168,6 +168,29 @@ BOOST_AUTO_TEST_CASE(RespectsSurroundings)
     fewTrees.trees = 20;
     BOOST_TEST(computeOpeningPlan(normalWares(), fewTrees).target[BuildingType::Sawmill] == 2);
     fewTrees.trees = 0;
+    fewTrees.minSawmills = 1;
+    BOOST_TEST(computeOpeningPlan(normalWares(), fewTrees).target[BuildingType::Sawmill] == 1);
+}
+
+BOOST_AUTO_TEST_CASE(StartsWithTwoSawmillsEvenWithFewTrees)
+{
+    OpeningSurroundings fewTrees;
+    fewTrees.trees = 0;
+    for(const Inventory& inventory : {lowWares(), normalWares()})
+    {
+        const OpeningPlan plan = computeOpeningPlan(inventory, fewTrees);
+        BOOST_TEST(plan.target[BuildingType::Sawmill] == 2);
+        BOOST_TEST_REQUIRE(plan.order.size() >= 2u);
+        BOOST_TEST(plan.order[0] == BuildingType::Sawmill);
+        BOOST_TEST(plan.order[1] == BuildingType::Sawmill);
+        // Without trees there is no need for more woodcutters
+        BOOST_TEST(plan.target[BuildingType::Woodcutter] == 2);
+    }
+    // Only as many as can be staffed
+    BOOST_TEST(computeOpeningPlan(veryLowWares(), fewTrees).target[BuildingType::Sawmill]
+               <= maxWorkers(veryLowWares(), Job::Carpenter));
+
+    fewTrees.smallMap = true;
     BOOST_TEST(computeOpeningPlan(normalWares(), fewTrees).target[BuildingType::Sawmill] == 1);
 }
 

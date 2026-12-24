@@ -550,6 +550,7 @@ void AdvancedAIPlayer::runInit()
     {
         OpeningSurroundings surroundings;
         surroundings.smallMap = smallMap_;
+        surroundings.minSawmills = AIParams::get().openingSawmills;
         surroundings.trees = 0;
         for(MapPoint center : warehousePositions())
             for(MapPoint pt : collectPoints(center, kSearchRadius))
