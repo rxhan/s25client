@@ -128,9 +128,18 @@ struct AIParams
     int harborSpotWeight = 80;   // Zuschlag für Militärgebäude, die den ersten Hafenplatz einnehmen
     int colonyWeight = 60;       // Zuschlag für Militärgebäude in Kolonien, sonst bleiben sie beim Hafen stehen
     int maxShips = 6;
+    int maxShipsBySea = 12;   // ... wenn der Gegner nur per Schiff erreichbar ist
     int harborGarrison = 24;  // so viele Soldaten sollen am Hafen für Seeangriffe Platz haben
+    int maxHarborGarrison = 80; // ... und bis zu so viele, wenn im Lager Soldaten ohne Platz warten
     int seaMinAttackers = 5;  // kleinere Landungen lohnen die Überfahrt nicht
+    int coalLandWeight = 3;   // Zuschlag je freiem Kohlefeld, wenn der Gegner nur per Schiff kommt, 0 = aus
+    int coalSpotsWanted = 25; // ... solange Kohlebergwerke und freie Plätze dafür zusammen weniger sind
+    int coalPerUser =
+      15; // ... und so viel Kohle je Schmelze und Schmiede als Vorrat, bevor kein Bergwerk mehr dazukommt
+    int goldYieldsToCoal = 1; // ... und Goldbergwerke geben Bergleute ab, wenn Erz ohne Kohle liegen bleibt, 0 = aus
+    int seaWaves = 1;         // 1 = mehrere Ziele nacheinander mit passenden Gruppen angreifen, 0 = alle auf eins
     int seaStrengthPct = 150; // wie attackStrengthPct, mit Reserve: Nachschub kommt nur per Schiff
+    int bridgeheadHarbor = 1; // 1 = Hafen auf erobertem Land jenseits des Meers bauen, für Nachschub (Default), 0 = aus
     int minColonyValue = 60;  // so viele freie Bauplätze (Gold zählt mehr) braucht eine Kolonie
 
     // Militär-Schieberegler (8 Werte). Maxima lt. MILITARY_SETTINGS_SCALE:
@@ -278,9 +287,17 @@ private:
         getI("harborSpotWeight", p.harborSpotWeight);
         getI("colonyWeight", p.colonyWeight);
         getI("maxShips", p.maxShips);
+        getI("maxShipsBySea", p.maxShipsBySea);
         getI("harborGarrison", p.harborGarrison);
+        getI("maxHarborGarrison", p.maxHarborGarrison);
         getI("seaMinAttackers", p.seaMinAttackers);
+        getI("coalLandWeight", p.coalLandWeight);
+        getI("coalSpotsWanted", p.coalSpotsWanted);
+        getI("coalPerUser", p.coalPerUser);
+        getI("goldYieldsToCoal", p.goldYieldsToCoal);
+        getI("seaWaves", p.seaWaves);
         getI("seaStrengthPct", p.seaStrengthPct);
+        getI("bridgeheadHarbor", p.bridgeheadHarbor);
         getI("minColonyValue", p.minColonyValue);
         for(int i = 0; i < 8; ++i)
             getI(("mil" + std::to_string(i)).c_str(), p.milSettings[i]);

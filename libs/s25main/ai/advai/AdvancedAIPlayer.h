@@ -200,6 +200,12 @@ private:
     void relocateSoldiers();
     /// Many buildings with few soldiers each are weak and leave nobody for promotions
     bool spreadsSoldiersTooThin() const;
+    /// Freie Kohle auf der eigenen Insel, wenn die im eigenen Land bald ausgeht. Leer, wenn der Gegner zu
+    /// Fuß kommen kann und das neue Land verteidigt werden müsste
+    std::vector<MapPoint> coalFieldsToClaim() const;
+    /// Ob Gold auf Inseln zurücksteht, weil Eisenerz ohne Kohle liegen bleibt: Ohne Waffen kommen keine
+    /// Soldaten nach, die Münzen befördern könnten
+    bool goldYieldsToCoal() const;
     /// Land, das ohne dieses Gebäude verloren ginge. Leer: Es stehen eigene Gebäude darauf
     /// oder andere hängen an einem Weg, der dort entlangführt.
     boost::optional<int> landLostWithout(const nobMilitary& building) const;
@@ -271,6 +277,10 @@ private:
     void manageExpeditions();
     /// Schickt wartende Expeditionsschiffe zum besten freien Hafenplatz
     void directWaitingShips();
+    /// Eigene Militärgebäude am Hafenplatz auf Land, das nur Schiffe erreichen und wo noch ein Gegner steht
+    unsigned bridgeheadBuildings(HarborId harborId) const;
+    /// Ob die Truppen jenseits des Meers noch auf einen Hafen für ihren Nachschub warten
+    bool needsBridgeheadHarbor() const;
     /// Nutzen einer Kolonie an diesem Hafenplatz, 0 = lohnt nicht
     int colonyValue(HarborId harborId) const;
     struct ColonyTarget
@@ -282,6 +292,14 @@ private:
     ColonyTarget bestColony(HarborId start, MapPoint startPos) const;
     /// Erkundungsschiff losschicken: Angreifbar ist nur, was man sieht
     void scoutEnemyCoast();
+    /// Schließt Militärgebäude an den Hafen auf ihrem Land an: Nur so bekommen eroberte Gebäude Nachschub.
+    void connectHarborGarrisons();
+    /// Ob ein eigener Hafen auf Land steht, wo mit Nachschub von zu Hause gekämpft wird
+    bool hasBridgeheadHarbor() const;
+    /// Reißt eigene Flaggen ab, die einen Hafenplatz blockieren
+    void clearHarborSpots();
+    /// Soldaten, die in Lagern statt in Militärgebäuden sitzen
+    unsigned numStoredSoldiers() const;
     bool trySeaAttack();
 
     bool placeNear(BuildingType bt, const std::vector<MapPoint>& centers, unsigned radius,
@@ -344,14 +362,22 @@ private:
     std::unordered_map<unsigned, unsigned> unreachableSites_; ///< Kartenpunkt -> GF des letzten Fehlversuchs
     unsigned nextMineBalanceGF_ = 0;
     unsigned nextRelocationGF_ = 0;
-    unsigned lastContactGF_ = 0; // zuletzt ein Angriffsziel in Reichweite eigener Soldaten
+    unsigned lastContactGF_ = 0; // zuletzt ein Angriffsziel in Reichweite eigener Soldaten, auch per Schiff
     TacticSelector tacticSelector_;
     TacticProfile profile_;
     boost::optional<Distributions> distribution_; // zuletzt eingestellte Verteilung
     std::vector<unsigned> walkDistances_; ///< je Feld, UINT_MAX = zu Fuß nicht erreichbar
     std::vector<unsigned> landRegions_;   ///< je Feld Nummer des Landes, 0 = nicht begehbar
     std::vector<HarborId> usefulHarbors_; ///< Hafenplätze, von denen Schiffe einen anderen erreichen
+    unsigned numLandTargets_ = 0;         ///< Angreifbare Gebäude in Reichweite beim letzten Angriffsversuch zu Fuß
+    unsigned lastLandTargetGF_ = 0;
     unsigned nextSeaAttackGF_ = 0;
+    struct SeaTarget
+    {
+        MapPoint pos;
+        unsigned gf;
+    };
+    std::vector<SeaTarget> seaTargets_;    ///< Zuletzt über See angegriffene Gebäude
     std::vector<MapPoint> startPositions_; ///< je Spieler, auch nach Verlust des HQ
     OpeningPlan openingPlan_;
     helpers::EnumArray<int, BuildingType> openingFails_{}; ///< vergebliche Platzsuchen je Gebäudetyp
