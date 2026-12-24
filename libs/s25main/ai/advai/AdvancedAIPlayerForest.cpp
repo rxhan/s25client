@@ -454,7 +454,10 @@ void AdvancedAIPlayer::manageWoodSupply()
 {
     if(AIParams::get().woodPlan == 0)
         return;
-    sawmillsToKeep_ = std::max(sawmillsToKeep_, std::min(2, countBuildings(BuildingType::Sawmill)));
+    // Von wenigen Sägewerken fällt auch ohne Not mal eines weg. Dann nur um das letzte kümmern
+    constexpr int kManySawmills = 4;
+    const int sawmills = countBuildings(BuildingType::Sawmill);
+    sawmillsToKeep_ = std::max(sawmillsToKeep_, sawmills >= kManySawmills ? 2 : std::min(1, sawmills));
     if(hasLostSawmills())
         saveMaterialForSawmill();
     constexpr unsigned kIdleGF = 3000;
