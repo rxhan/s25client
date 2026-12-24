@@ -878,6 +878,82 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAISendsIdleArmyToTheFront, LargeWorldWithGCExecu
     BOOST_TEST(front->GetNumTroops() == maxTroops);
 }
 
+namespace {
+/// A conquered building whose land is separated from the land around the HQ by a neutral strip
+struct CutOffLandFixture : LargeWorldWithGCExecution2P
+{
+    const MapPoint hqPos;
+    const nobMilitary* cutOff = nullptr;
+
+    CutOffLandFixture() : hqPos(world.GetPlayer(curPlayer).GetHQPos())
+    {
+        auto* hq = world.GetSpecObj<nobBaseWarehouse>(hqPos);
+        GoodsAndPeopleCounts goods;
+        goods.goods[GoodType::Boards] = 200;
+        goods.goods[GoodType::Stones] = 200;
+        goods.goods[GoodType::Axe] = 10;
+        goods.people[Job::Helper] = 100;
+        goods.people[Job::Builder] = 10;
+        goods.people[Job::General] = 60;
+        hq->AddToInventory(goods, true);
+
+        const MapPoint pos = world.MakeMapPoint(hqPos + Position(24, 0));
+        auto* bld = static_cast<nobMilitary*>(
+          BuildingFactory::CreateBuilding(world, BuildingType::Barracks, pos, curPlayer, Nation::Romans));
+        world.AddFigure(pos, std::make_unique<nofPassiveSoldier>(pos, curPlayer, bld, bld, 0)).WalkToGoal();
+        world.GetPlayer(curPlayer).IncreaseInventoryJob(Job::Private, 1);
+        cutOff = bld;
+    }
+
+    bool runUntilConnected(unsigned maxGFs)
+    {
+        const auto ai = AIFactory::Create(AI::Info(AI::Type::Advanced, AI::Level::Hard), curPlayer, world);
+        const noFlag& hqFlag = *world.GetSpecObj<nobBaseWarehouse>(hqPos)->GetFlag();
+        for(unsigned gf = 0; gf < maxGFs; ++gf)
+        {
+            em.ExecuteNextGF();
+            if(gf % 750 == 0)
+            {
+                for(unsigned i = 0; i < world.GetNumPlayers(); i++)
+                    world.GetPlayer(i).StatisticStep();
+            }
+            const bool isNWF = gf % 5 == 0;
+            ai->RunGF(em.GetCurrentGF(), isNWF);
+            if(isNWF)
+            {
+                for(gc::GameCommandPtr& gc : ai->FetchGameCommands())
+                    gc->Execute(world, curPlayer);
+            }
+            if(ai->getAIInterface().FindPathOnRoads(*cutOff->GetFlag(), hqFlag))
+                return true;
+        }
+        return false;
+    }
+};
+} // namespace
+
+// No soldiers get to conquered buildings as long as there is foreign land in between
+BOOST_FIXTURE_TEST_CASE(AdvancedAIJoinsCutOffLand, CutOffLandFixture)
+{
+    BOOST_TEST(runUntilConnected(8000));
+}
+
+// Neither roads nor military buildings can be built in a dense forest
+BOOST_FIXTURE_TEST_CASE(AdvancedAIClearsForestTowardsCutOffLand, CutOffLandFixture)
+{
+    for(int y = -20; y <= 20; ++y)
+    {
+        for(int x = 7; x <= 20; ++x)
+        {
+            const MapPoint pt = world.MakeMapPoint(hqPos + Position(x, y));
+            if(!world.GetNode(pt).obj)
+                world.SetNO(pt, new noTree(pt, 0, 3));
+        }
+    }
+    world.InitAfterLoad();
+    BOOST_TEST(runUntilConnected(45000));
+}
+
 // Soldiers in a warehouse without a connection to the others would never get to the front
 BOOST_FIXTURE_TEST_CASE(AdvancedAIConnectsItsWarehouses, LargeWorldWithGCExecution)
 {

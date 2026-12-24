@@ -81,6 +81,13 @@ private:
     std::vector<unsigned> walkDistancesFrom(std::vector<MapPoint> queue) const;
     /// Schritte zum nächsten bekannten Land eines Gegners, sonst zu seinem Startplatz
     std::vector<unsigned> walkDistancesToEnemy() const;
+    /// Kann von dieser Fahne aus keine Straße zu einem Lager führen, weil fremdes Land dazwischen liegt?
+    bool isCutOff(MapPoint flagPos) const;
+    void updateRoadLand() const;
+    /// Schritte zum nächsten eroberten Gebäude ohne Landverbindung, leer wenn es keines gibt
+    std::vector<unsigned> walkDistancesToCutOff() const;
+    /// Wald auf dem Weg nach vorn lässt weder Straßen noch Militärgebäude zu
+    void clearForestAhead(bool foundMilitarySite);
 
     // ---- Reaktive Schicht (AIEvents -> sofortige Reaktion) ----
     void drainEvents();
@@ -143,7 +150,7 @@ private:
     // ---- Platzierung & Wege ----
     // immediate=true: Straße sofort bauen (geringe Latenz, für Militär an der
     // Front wichtig). Sonst aufgeschoben über runConnect (Wirtschaft).
-    bool placeAt(BuildingType bt, MapPoint pt, bool immediate = false);
+    bool placeAt(BuildingType bt, MapPoint pt, bool immediate = false, unsigned roadRadius = kConnectRadius);
     bool connectToNetwork(MapPoint bldPos);
     MapPoint nearestWarehouseFlag(MapPoint from) const;
     /// JH-artige Wegenetz-Anbindung: plant die beste Straße von bldFlag ins Netz
@@ -176,7 +183,7 @@ private:
     // Fahne real in der Welt existiert und gegen den AKTUELLEN Zustand verbunden
     // werden kann. Das verhindert Geisterfahnen, nicht angebundene Häuser und
     // sich überschneidende/unsinnige Straßen aus Stapel-Platzierung.
-    void enqueueConnect(MapPoint flagPos, bool allowDestroy = true);
+    void enqueueConnect(MapPoint flagPos, bool allowDestroy = true, unsigned radius = kConnectRadius);
     /// Bindet eigene Gebäude, die (durch Eroberung oder Gebietsverlust) vom
     /// Wegenetz getrennt sind, wieder an (ohne sie bei Misserfolg abzureißen).
     void reconnectOrphanedBuildings();
@@ -186,6 +193,7 @@ private:
     /// Reißt eine Baustelle ab, die sich nicht anbinden lässt
     void giveUpSite(MapPoint pt);
     static constexpr unsigned kConnectRadius = 11;
+    static constexpr unsigned kLongConnectRadius = 25;
     bool isFlagConnected(MapPoint flagPos) const;
 
     /// Periodische Wegenetz-Optimierung: erkennt Staus (volle Fahnen) und baut
@@ -366,6 +374,7 @@ private:
         bool roadIssued = false;  // Straße bereits beauftragt (auf Ausführung warten)
         bool allowDestroy = true; // bei Dauer-Misserfolg Gebäude abreißen? (Geisterbau
                                   // ja; WIEDER-Anbindung bestehender/eroberter Bauten nein)
+        unsigned radius = kConnectRadius;
     };
     std::vector<PendingConnect> pendingConnect_;
 
@@ -395,6 +404,8 @@ private:
     std::vector<HarborId> usefulHarbors_; ///< Hafenplätze, von denen Schiffe einen anderen erreichen
     unsigned numLandTargets_ = 0;         ///< Angreifbare Gebäude in Reichweite beim letzten Angriffsversuch zu Fuß
     unsigned lastLandTargetGF_ = 0;
+    mutable std::vector<char> roadLand_; ///< je Feld, 1 = eine Straße kann von hier zu einem Lager führen
+    mutable unsigned roadLandGF_ = 0;    ///< Stand von roadLand_
     unsigned nextSeaAttackGF_ = 0;
     struct SeaTarget
     {

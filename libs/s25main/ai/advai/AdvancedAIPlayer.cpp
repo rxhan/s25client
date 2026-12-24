@@ -441,6 +441,49 @@ std::vector<unsigned> AdvancedAIPlayer::walkDistancesToEnemy() const
     return walkDistancesFrom(std::move(sources));
 }
 
+bool AdvancedAIPlayer::isCutOff(MapPoint flagPos) const
+{
+    if(AIParams::get().joinCutOffLand == 0)
+        return false;
+    if(roadLandGF_ != currentGF_ || roadLand_.empty())
+        updateRoadLand();
+    if(roadLand_[gwb.GetIdx(flagPos)])
+        return false;
+    // Auf der Grenze selbst darf eine Straße beginnen
+    for(const Direction dir : helpers::enumRange<Direction>())
+        if(roadLand_[gwb.GetIdx(gwb.GetNeighbour(flagPos, dir))])
+            return false;
+    return true;
+}
+
+void AdvancedAIPlayer::updateRoadLand() const
+{
+    roadLandGF_ = currentGF_;
+    roadLand_.assign(static_cast<std::size_t>(gwb.GetWidth()) * gwb.GetHeight(), 0);
+    std::vector<MapPoint> queue;
+    for(const noRoadNode* node : connectedNodes({}))
+    {
+        roadLand_[gwb.GetIdx(node->GetPos())] = 1;
+        queue.push_back(node->GetPos());
+    }
+    const PathConditionReachable condition(gwb);
+    for(std::size_t i = 0; i < queue.size(); ++i)
+    {
+        const MapPoint pt = queue[i];
+        for(const Direction dir : helpers::enumRange<Direction>())
+        {
+            const MapPoint next = gwb.GetNeighbour(pt, dir);
+            // Über Grenzsteine führt keine Straße
+            if(roadLand_[gwb.GetIdx(next)] || !aii.IsOwnTerritory(next)
+               || gwb.GetNode(next).boundary_stones[BorderStonePos::OnPoint] || !condition.IsNodeOk(next)
+               || !condition.IsEdgeOk(pt, dir))
+                continue;
+            roadLand_[gwb.GetIdx(next)] = 1;
+            queue.push_back(next);
+        }
+    }
+}
+
 boost::optional<unsigned> AdvancedAIPlayer::strengthPercent() const
 {
     // Nur vergleichen, was auch ein Mensch in der Statistik sehen könnte
@@ -1356,7 +1399,7 @@ bool AdvancedAIPlayer::placeNear(BuildingType bt, const std::vector<MapPoint>& c
     for(const Spot& spot : spots)
     {
         const MapPoint pt = spot.pt;
-        if(!canUseBq(aii.GetBuildingQuality(pt), ci.size))
+        if(!canUseBq(aii.GetBuildingQuality(pt), ci.size) || isCutOff(gwb.GetNeighbour(pt, Direction::SouthEast)))
             continue;
         if(isNearPendingSite(pt) || isReservedForHarbor(bt, pt) || !placementAllowed(bt, pt))
             continue; // typ-spezifischer Freiraum/Abstand (z.B. Bauernhof)
@@ -1693,14 +1736,14 @@ bool AdvancedAIPlayer::placementAllowed(BuildingType bt, MapPoint pt) const
     }
 }
 
-bool AdvancedAIPlayer::placeAt(BuildingType bt, MapPoint pt, bool immediate)
+bool AdvancedAIPlayer::placeAt(BuildingType bt, MapPoint pt, bool immediate, unsigned roadRadius)
 {
     const MapPoint bldFlag = gwb.GetNeighbour(pt, Direction::SouthEast);
 
     // 1) MACHBARKEIT prÃ¼fen: existiert Ã¼berhaupt eine sinnvolle Anbindung ans
     //    Netz? (Auswahl guter, anbindbarer PlÃ¤tze.)
     std::vector<Direction> probe;
-    const bool roadOk = planConnection(bldFlag, probe);
+    const bool roadOk = planConnection(bldFlag, probe, nullptr, nullptr, roadRadius);
     if(!roadOk)
         return false; // nicht anbindbar -> Aufrufer probiert nÃ¤chsten Kandidaten
 
@@ -1717,12 +1760,12 @@ bool AdvancedAIPlayer::placeAt(BuildingType bt, MapPoint pt, bool immediate)
     // 2b) Sonst aufgeschoben: StraÃŸe/Fahnen baut runConnect, sobald die Fahne
     //     real existiert und gegen den AKTUELLEN Zustand geplant werden kann
     //     -> keine Geisterfahnen / unverbundenen HÃ¤user / Wege-Konflikte.
-    enqueueConnect(bldFlag);
+    enqueueConnect(bldFlag, true, roadRadius);
     return true;
 }
 
 // Reiht eine (kÃ¼nftige) Fahne zur spÃ¤teren Anbindung ein (Doppelte vermeiden).
-void AdvancedAIPlayer::enqueueConnect(MapPoint flagPos, bool allowDestroy)
+void AdvancedAIPlayer::enqueueConnect(MapPoint flagPos, bool allowDestroy, unsigned radius)
 {
     for(const auto& e : pendingConnect_)
         if(e.flag == flagPos)
@@ -1731,6 +1774,7 @@ void AdvancedAIPlayer::enqueueConnect(MapPoint flagPos, bool allowDestroy)
     e.flag = flagPos;
     e.cooldown = 1; // 1 NWF warten, bis SetBuildingSite ausgefÃ¼hrt ist (Fahne da)
     e.allowDestroy = allowDestroy;
+    e.radius = radius;
     pendingConnect_.push_back(e);
 }
 
@@ -1805,10 +1849,8 @@ void AdvancedAIPlayer::runConnect()
         MapPoint target = MapPoint::Invalid();
         bool junction = false;
         // Eroberte Gebäude liegen oft weit weg vom eigenen Netz
-        constexpr unsigned kLongConnectRadius = 25;
         const bool tryFar = !e.allowDestroy && e.fails == 1;
-        if(planConnection(e.flag, route, &target, &junction, tryFar ? kLongConnectRadius : kConnectRadius)
-           && !route.empty())
+        if(planConnection(e.flag, route, &target, &junction, tryFar ? kLongConnectRadius : e.radius) && !route.empty())
         {
             // Kreuzungsfahne (Steiner-Punkt) auf der bestehenden StraÃŸe zuerst
             // setzen, dann die neue StraÃŸe daran anschlieÃŸen.
@@ -2219,6 +2261,8 @@ bool AdvancedAIPlayer::planConnection(MapPoint bldFlag, std::vector<Direction>& 
     const MapPoint whFlagPos = nearestWarehouseFlag(bldFlag);
     if(!whFlagPos.isValid())
         return false; // Kein Lager mehr (Hauptquartier verloren)
+    if(isCutOff(bldFlag))
+        return false; // Alle Wegsuchen wären vergeblich
     const noFlag* whFlag = gwb.GetSpecObj<noFlag>(whFlagPos);
     if(!whFlag)
         return false;
@@ -2361,9 +2405,87 @@ void AdvancedAIPlayer::runExpansion()
 
     // Bis zu N MilitÃ¤rgebÃ¤ude pro Tick (Territorium schneller ausdehnen) â€“ tunebar.
     const int per = AIParams::get().expandPerTick + profile_.expandPerTickBonus;
-    for(int i = 0; i < per; ++i)
-        if(!placeMilitary())
-            break;
+    int numPlaced = 0;
+    while(numPlaced < per && placeMilitary())
+        ++numPlaced;
+    clearForestAhead(numPlaced > 0);
+}
+
+std::vector<unsigned> AdvancedAIPlayer::walkDistancesToCutOff() const
+{
+    std::vector<MapPoint> flags;
+    for(const nobMilitary* mb : aii.GetMilitaryBuildings())
+        if(isCutOff(mb->GetFlagPos()))
+            flags.push_back(mb->GetFlagPos());
+    return flags.empty() ? std::vector<unsigned>() : walkDistancesFrom(std::move(flags));
+}
+
+void AdvancedAIPlayer::clearForestAhead(bool foundMilitarySite)
+{
+    const int maxWoodcutters = AIParams::get().clearingWoodcutters;
+    if(maxWoodcutters <= 0 || !openingPlaced_ || !hasIdleArmy() || !aii.CanBuildBuildingtype(BuildingType::Woodcutter)
+       || !canAfford(BuildingType::Woodcutter))
+        return;
+    std::vector<unsigned> distances = walkDistancesToCutOff();
+    if(distances.empty())
+    {
+        if(foundMilitarySite)
+            return;
+        distances = walkDistancesToEnemy();
+    }
+    constexpr unsigned kWorkRadius = 6;
+    constexpr unsigned kMinTrees = 8;
+    constexpr unsigned kMinSpacing = 4;
+    constexpr unsigned kFrontDepth = 15;
+    constexpr int kMaxTries = 15;
+
+    std::vector<std::pair<unsigned, MapPoint>> spots;
+    unsigned closest = UINT_MAX - kFrontDepth;
+    RTTR_FOREACH_PT(MapPoint, gwb.GetSize())
+    {
+        const unsigned distance = distances[gwb.GetIdx(pt)];
+        if(distance == UINT_MAX || !aii.IsOwnTerritory(pt) || isCutOff(gwb.GetNeighbour(pt, Direction::SouthEast)))
+            continue;
+        closest = std::min(closest, distance);
+        spots.emplace_back(distance, pt);
+    }
+    const auto numTrees = [&](MapPoint pt) {
+        const auto points = collectPoints(pt, kWorkRadius);
+        return static_cast<unsigned>(std::count_if(
+          points.begin(), points.end(), [&](MapPoint n) { return gwb.GetNO(n)->GetType() == NodalObjectType::Tree; }));
+    };
+    // Holzfäller, die dort schon roden
+    std::vector<MapPoint> woodcutters;
+    for(const nobUsual* bld : aii.GetBuildings(BuildingType::Woodcutter))
+        woodcutters.push_back(bld->GetPos());
+    for(const noBuildingSite* site : aii.GetBuildingSites())
+        if(site->GetBuildingType() == BuildingType::Woodcutter)
+            woodcutters.push_back(site->GetPos());
+    const auto numClearing = std::count_if(woodcutters.begin(), woodcutters.end(), [&](MapPoint pt) {
+        return distances[gwb.GetIdx(pt)] <= closest + kFrontDepth && numTrees(pt) >= kMinTrees;
+    });
+    if(numClearing >= maxWoodcutters)
+        return;
+
+    helpers::erase_if(spots, [&](const auto& spot) {
+        const MapPoint pt = spot.second;
+        return spot.first > closest + kFrontDepth || !canUseBq(aii.GetBuildingQuality(pt), BuildingQuality::Hut)
+               || isKnownUnreachable(pt) || isNearPendingSite(pt)
+               || std::any_of(woodcutters.begin(), woodcutters.end(),
+                              [&](MapPoint other) { return gwb.CalcDistance(pt, other) < kMinSpacing; })
+               || numTrees(pt) < kMinTrees;
+    });
+    std::stable_sort(spots.begin(), spots.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    int tries = 0;
+    for(const auto& spot : spots)
+    {
+        if(placeAt(BuildingType::Woodcutter, spot.second, false, kLongConnectRadius))
+            return;
+        // Sonst gehen alle Versuche für dieselben Plätze drauf
+        unreachableSites_[gwb.GetIdx(spot.second)] = currentGF_;
+        if(++tries >= kMaxTries)
+            return;
+    }
 }
 
 void AdvancedAIPlayer::retireSafeInlandMilitary()
@@ -2714,17 +2836,25 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
     if(denseEnough && !advance && !advanceOverseas && freeCoal.empty())
         return false;
     const std::vector<unsigned> enemyDistances = advance ? walkDistancesToEnemy() : std::vector<unsigned>();
+    // Eroberte Gebäude ohne Landverbindung bekommen keine Soldaten: Die Lücke mit einem Militärgebäude schließen
+    const std::vector<unsigned> cutOffDistances =
+      advance && AIParams::get().joinCutOffLand != 0 ? walkDistancesToCutOff() : std::vector<unsigned>();
+    const bool joinLand = !cutOffDistances.empty();
     // Nur an der Spitze weiterbauen, nicht überall im Land
-    unsigned maxEnemyDistance = UINT_MAX;
-    if(advance)
-    {
+    const auto maxSpearheadDistance = [&](const std::vector<unsigned>& distances) {
         constexpr unsigned kFrontDepth = 15;
         unsigned closest = UINT_MAX - kFrontDepth;
         for(const nobMilitary* mb : aii.GetMilitaryBuildings())
-            closest =
-              std::min(closest, enemyDistances[gwb.GetIdx(gwb.GetNeighbour(mb->GetPos(), Direction::SouthEast))]);
-        maxEnemyDistance = closest + kFrontDepth;
-    }
+            if(!isCutOff(mb->GetFlagPos()))
+                closest = std::min(closest, distances[gwb.GetIdx(mb->GetFlagPos())]);
+        return closest + kFrontDepth;
+    };
+    const unsigned maxEnemyDistance = advance ? maxSpearheadDistance(enemyDistances) : 0;
+    const unsigned maxCutOffDistance = joinLand ? maxSpearheadDistance(cutOffDistances) : 0;
+    const auto isNearGap = [&](MapPoint pt) {
+        const unsigned distance = joinLand ? cutOffDistances[gwb.GetIdx(pt)] : UINT_MAX;
+        return distance != UINT_MAX && distance <= maxCutOffDistance;
+    };
     const bool wantBarracks =
       total(BuildingType::Barracks) == 0 || total(BuildingType::Barracks) * 4 < std::max(4, numMilitary());
     if(scarce && stock(GoodType::Stones) >= 7)
@@ -2911,7 +3041,8 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
                 alreadySeen = 1;
                 if(!aii.IsOwnTerritory(pt) || isKnownUnreachable(pt))
                     continue;
-                if(!canUseBq(aii.GetBuildingQuality(pt), ci.size))
+                if(!canUseBq(aii.GetBuildingQuality(pt), ci.size)
+                   || isCutOff(gwb.GetNeighbour(pt, Direction::SouthEast)))
                     continue;
                 if(isNearPendingSite(pt) || isReservedForHarbor(bt, pt))
                     continue;
@@ -2923,13 +3054,16 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
                 const int coalFields = inColony ? 0 : numCoalFields(pt, claimR);
                 // Neben Bergen ist oft nur an wenigen Stellen Platz: Dann genügt der Mindestabstand der Spielregeln
                 const bool claimsScarceSpot = claimsHarborSpot || coalFields > 0;
-                if(frontDist == 0 && !claimsScarceSpot)
+                // In die Lücke passt oft kein Gebäude, dann zählt auch ein Platz weiter hinten
+                const bool closesGap = !inColony && isNearGap(pt) && (frontDist != 0 || usableLandGain(pt, claimR) > 0);
+                if(frontDist == 0 && !claimsScarceSpot && !closesGap)
                     continue;
                 const unsigned wantedSpacing = frontDist <= 2 ? milSpacing : milSpacing + 3;
                 unsigned minD = UINT_MAX;
                 for(MapPoint mp : milPos)
                     minD = std::min(minD, gwb.CalcDistance(pt, mp));
-                const bool atSpearhead = advance && !inColony && enemyDistances[gwb.GetIdx(pt)] <= maxEnemyDistance;
+                const unsigned enemyDistance = advance ? enemyDistances[gwb.GetIdx(pt)] : UINT_MAX;
+                const bool atSpearhead = advance && !inColony && (enemyDistance <= maxEnemyDistance || closesGap);
                 if(denseEnough && !atSpearhead && !(inColony ? advanceOverseas : !freeCoal.empty()))
                     continue;
                 const bool onlyRuleSpacing = inColony || claimsScarceSpot || atSpearhead;
@@ -2962,9 +3096,12 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
                                       + (claimsHarborSpot ? AIParams::get().harborSpotWeight : 0)
                                       + (inColony ? AIParams::get().colonyWeight : 0)
                                       + (advanceOverseas && inColony && bordersEnemy(pt, claimR) ? kAdvanceBonus : 0);
-                const int score = atSpearhead ?
-                                    10000 + landValue - 8 * static_cast<int>(enemyDistances[gwb.GetIdx(pt)]) :
-                                    frontier * 8 - dist - sectorPenalty - indirectPenalty + landValue;
+                int score = frontier * 8 - dist - sectorPenalty - indirectPenalty + landValue;
+                // Eine geschlossene Lücke bringt Soldaten in alle Gebäude dahinter, das geht vor
+                if(closesGap)
+                    score = 20000 - 8 * static_cast<int>(cutOffDistances[gwb.GetIdx(pt)]);
+                else if(atSpearhead)
+                    score = 10000 + landValue - 8 * static_cast<int>(enemyDistance);
                 cands.emplace_back(score, pt);
             }
         }
@@ -2973,7 +3110,9 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
         int tries = 0;
         for(const auto& c : cands)
         {
-            if(placeAt(bt, c.second)) // aufgeschobene Anbindung (korrekt, ohne Konflikte)
+            // Der Platz an der Lücke zählt, auch wenn die Straße dorthin lang wird
+            // aufgeschobene Anbindung (korrekt, ohne Konflikte)
+            if(placeAt(bt, c.second, false, isNearGap(c.second) ? kLongConnectRadius : kConnectRadius))
             {
                 placed = true;
                 break;

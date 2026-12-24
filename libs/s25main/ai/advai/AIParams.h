@@ -105,6 +105,8 @@ struct AIParams
     int advanceToEnemy = 1;       // dann neue Militärgebäude in Richtung des Gegners bauen
     int lookoutTowers = 1;        // Spähturm, wenn nahe Ziele nicht zu sehen sind
     int joinRoadNetworks = 1;     // getrennte Wegenetze der Lager wieder verbinden
+    int joinCutOffLand = 1;       // zu eroberten Gebäuden ohne Landverbindung hin bauen
+    int clearingWoodcutters = 4;  // so viele Holzfäller gleichzeitig roden Wald auf dem Weg nach vorn, 0 = aus
     int hubMinPrivates = 10;      // so viele Gefreite braucht es, damit sich eine Kaserne lohnt
     int privatesPerGoldMine = 40; // je so viele unbeförderte Soldaten ein Goldbergwerk mehr, 0 = aus
     int goldLandWeight = 3;       // Zuschlag je Goldfeld beim Expandieren, solange ein Goldbergwerk fehlt
@@ -283,6 +285,8 @@ private:
         getI("advanceToEnemy", p.advanceToEnemy);
         getI("lookoutTowers", p.lookoutTowers);
         getI("joinRoadNetworks", p.joinRoadNetworks);
+        getI("joinCutOffLand", p.joinCutOffLand);
+        getI("clearingWoodcutters", p.clearingWoodcutters);
         getI("hubMinPrivates", p.hubMinPrivates);
         getI("privatesPerGoldMine", p.privatesPerGoldMine);
         getI("goldLandWeight", p.goldLandWeight);
