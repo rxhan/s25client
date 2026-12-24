@@ -11,6 +11,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
+#include "ChatComments.h"
 #include "OpeningPlan.h"
 #include "Tactics.h"
 #include "ai/AIEventManager.h"
@@ -34,6 +35,7 @@
 #include <unordered_map>
 #include <vector>
 
+struct BuildingNote;
 class GameWorldBase;
 class nobMilitary;
 class noFlag;
@@ -51,7 +53,7 @@ public:
 
     /// Herzschlag – wird von der Engine für jeden Game-Frame aufgerufen.
     void RunGF(unsigned gf, bool gfisnwf) override;
-    void OnChatMessage(unsigned /*sendPlayerId*/, ChatDestination, const std::string& /*msg*/) override {}
+    void OnChatMessage(unsigned sendPlayerId, ChatDestination destination, const std::string& msg) override;
 
     /// Aktuelle Grundtaktik. Leer, solange keine gewählt oder die Taktikwahl abgeschaltet ist.
     const boost::optional<Tactic>& getTactic() const { return tacticSelector_.current(); }
@@ -88,6 +90,16 @@ private:
     std::vector<unsigned> walkDistancesToCutOff() const;
     /// Wald auf dem Weg nach vorn lässt weder Straßen noch Militärgebäude zu
     void clearForestAhead(bool foundMilitarySite);
+    /// Pflanzt ein Förster hier in einen Wald, der gerade gerodet wird?
+    bool isNearClearing(MapPoint pt) const;
+    /// Reicht das Eisenerz im eigenen Land nur noch für wenige Waffen?
+    bool isIronOreScarce() const;
+
+    // ---- Kommentare im allgemeinen Chat (s. ChatComments.h) ----
+    void initChatComments();
+    void runChatComments();
+    void sendChatComment();
+    void onMilitaryBuildingLost(const BuildingNote& note);
 
     // ---- Reaktive Schicht (AIEvents -> sofortige Reaktion) ----
     void drainEvents();
@@ -244,6 +256,8 @@ private:
     /// Gives up redundant buildings at the front when nobody is left to attack
     void concentrateSoldiers();
     unsigned nextConcentrationGF_ = 0;
+    unsigned cutOffSinceGF_ = 0;      // seit dann sind Gebäude vorn ohne Landverbindung
+    std::vector<MapPoint> clearings_; // Holzfäller, die Wald auf dem Weg nach vorn roden
     /// Soldiers waiting in warehouses who could fight
     int idleSoldiers() const;
     /// Are there more soldiers than the current garrisons need?
@@ -396,7 +410,7 @@ private:
 
     // ---- Reaktive Schicht: Ereignis-Queue + Notification-Abos ----
     AIEventManager eventManager_;
-    Subscription subBuilding_, subExpedition_, subResource_, subRoad_, subShip_;
+    Subscription subBuilding_, subExpedition_, subResource_, subRoad_, subShip_, subLostBuilding_;
     // Pro-Tick gesetzte Reaktionswünsche (durch Ereignisse ausgelöst).
     bool reactEconomy_ = false;
     bool reactExpansion_ = false;
@@ -417,6 +431,9 @@ private:
     // ---- Zustand ----
     bool initialized_ = false;
     bool surrendered_ = false;
+    ChatComments chatComments_;
+    bool hadHeadquarters_ = false;
+    std::vector<bool> defeatedPlayers_; ///< je Spieler, was beim letzten Kommentar schon bekannt war
     unsigned currentGF_ = 0;
     struct PendingSite
     {

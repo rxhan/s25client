@@ -11,6 +11,7 @@
 #include "addons/const_addons.h"
 #include "ai/AIPlayer.h"
 #include "ai/advai/AdvancedAIPlayer.h"
+#include "ai/advai/ChatComments.h"
 #include "ai/aijh/AIPlayerJH.h"
 #include "buildings/noBuilding.h"
 #include "buildings/noBuildingSite.h"
@@ -128,6 +129,88 @@ BOOST_FIXTURE_TEST_CASE(AIChat, EmptyWorldFixture2P)
         BOOST_TEST(msg->destination == dest);
         BOOST_TEST(msg->text == "Hello again!");
     }
+}
+
+BOOST_FIXTURE_TEST_CASE(AdvancedAICommentsInChat, BiggerWorldWithGCExecution)
+{
+    GamePlayer& player = world.GetPlayer(curPlayer);
+    const auto runAI = [&](AIPlayer& ai, unsigned numGFs) {
+        std::vector<std::string> messages;
+        for(unsigned i = 0; i < numGFs; ++i)
+        {
+            em.ExecuteNextGF();
+            ai.RunGF(em.GetCurrentGF(), true);
+            ai.FetchGameCommands();
+            for(const auto& msg : ai.getAIInterface().FetchChatMessages())
+            {
+                BOOST_TEST(msg->player == curPlayer);
+                BOOST_TEST(msg->destination == ChatDestination::All);
+                messages.push_back(msg->text);
+            }
+        }
+        return messages;
+    };
+    const auto isLineOf = [](const std::string& text, advai::ChatEvent event) {
+        return helpers::contains(advai::chatLines(event, false), text)
+               || helpers::contains(advai::chatLines(event, true), text);
+    };
+    player.ps = PlayerState::AI;
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    auto messages = runAI(ai, 1000);
+    BOOST_TEST_REQUIRE(messages.size() == 1u);
+    BOOST_TEST(isLineOf(messages[0], advai::ChatEvent::Greeting));
+
+    world.DestroyNO(player.GetHQPos());
+    messages = runAI(ai, 1000);
+    BOOST_TEST_REQUIRE(messages.size() == 1u);
+    BOOST_TEST(isLineOf(messages[0], advai::ChatEvent::Defeat));
+
+    // No greeting and no old news in a loaded game
+    advai::AdvancedAIPlayer loadedAI(curPlayer, world, AI::Level::Hard);
+    BOOST_TEST(runAI(loadedAI, 1000).empty());
+}
+
+using WorldWithGCExecution3P = WorldWithGCExecution<3, 48, 44>;
+BOOST_FIXTURE_TEST_CASE(AdvancedAICommentsDefeatOfEnemies, WorldWithGCExecution3P)
+{
+    RTTR_SKIP_GFS(700); // Too late for a greeting
+    world.GetPlayer(0).ps = PlayerState::AI;
+    world.GetPlayer(1).name = "Alice";
+    advai::AdvancedAIPlayer ai(0, world, AI::Level::Hard);
+    const auto runAI = [&] {
+        std::vector<std::string> messages;
+        for(unsigned i = 0; i < 300; ++i)
+        {
+            em.ExecuteNextGF();
+            ai.RunGF(em.GetCurrentGF(), true);
+            for(const auto& msg : ai.getAIInterface().FetchChatMessages())
+                messages.push_back(msg->text);
+        }
+        return messages;
+    };
+    BOOST_TEST(runAI().empty());
+    world.GetPlayer(1).Surrender();
+    auto messages = runAI();
+    BOOST_TEST_REQUIRE(messages.size() == 1u);
+    BOOST_TEST(messages[0].find("Alice") != std::string::npos);
+
+    world.GetPlayer(2).Surrender();
+    messages = runAI();
+    BOOST_TEST_REQUIRE(messages.size() == 1u);
+    BOOST_TEST((helpers::contains(advai::chatLines(advai::ChatEvent::Victory, false), messages[0])
+                || helpers::contains(advai::chatLines(advai::ChatEvent::Victory, true), messages[0])));
+}
+
+BOOST_FIXTURE_TEST_CASE(AdvancedAIDoesNotChatForHuman, BiggerWorldWithGCExecution)
+{
+    BOOST_TEST_REQUIRE(world.GetPlayer(curPlayer).isHuman());
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    for(unsigned gf = 0; gf < 1000; ++gf)
+    {
+        em.ExecuteNextGF();
+        ai.RunGF(em.GetCurrentGF(), true);
+    }
+    BOOST_TEST(ai.getAIInterface().FetchChatMessages().empty());
 }
 
 BOOST_FIXTURE_TEST_CASE(AdvancedAISurvivesLossOfHQ, BiggerWorldWithGCExecution)
@@ -475,6 +558,16 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIPausesArmoryForFirstMiners, BiggerWorldWithGCE
         }
         return armory->IsProductionDisabled() == disabled;
     };
+    BOOST_TEST(runUntilDisabledIs(true));
+
+    // When there is only little ore, all of it would be used for tools
+    const MapPoint minePos = world.MakeMapPoint(hqPos + Position(0, 4));
+    BOOST_TEST_REQUIRE(
+      BuildingFactory::CreateBuilding(world, BuildingType::IronMine, minePos, curPlayer, Nation::Romans));
+    world.GetNodeWriteable(minePos).resources = Resource(ResourceType::Iron, 5);
+    BOOST_TEST(runUntilDisabledIs(false));
+    for(const MapPoint pt : world.GetPointsInRadiusWithCenter(minePos, 3))
+        world.GetNodeWriteable(pt).resources = Resource(ResourceType::Iron, 15);
     BOOST_TEST(runUntilDisabledIs(true));
 
     GoodsAndPeopleCounts miners;
@@ -1309,6 +1402,38 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAICarriesToolsFirst, FrontFixture)
     BOOST_TEST(player.GetTransportPriority(GoodType::Sword) < player.GetTransportPriority(GoodType::PickAxe));
 }
 
+// Without new land there is no ore either, even when all free spots are far from the existing roads
+BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsLongRoadsForNewLand, FrontFixture)
+{
+    GoodsAndPeopleCounts goods;
+    goods.people[Job::Private] = 5;
+    world.GetSpecObj<nobBaseWarehouse>(hqPos)->AddToInventory(goods, true);
+    // Too strong to advance towards
+    goods.people[Job::General] = 30;
+    const unsigned enemy = curPlayer + 1;
+    world.GetSpecObj<nobBaseWarehouse>(world.GetPlayer(enemy).GetHQPos())->AddToInventory(goods, true);
+    addMilitary(BuildingType::Fortress, world.MakeMapPoint(hqPos + Position(14, -4)), curPlayer, 1, 0);
+    // Only a narrow lane leads through the forest to the open land in the east
+    const int laneY = world.GetNeighbour(hqPos, Direction::SouthEast).y - hqPos.y;
+    for(int y = -20; y <= 20; ++y)
+    {
+        for(int x = -20; x <= 30; ++x)
+        {
+            const MapPoint pt = world.MakeMapPoint(hqPos + Position(x, y));
+            const bool isOpen = x >= 19 || (y == laneY && x >= 0);
+            if(!isOpen && !world.GetNode(pt).obj)
+                world.SetNO(pt, new noTree(pt, 0, 3));
+        }
+    }
+    world.InitAfterLoad();
+    const AIInterface& aii = ai->getAIInterface();
+    BOOST_TEST(runUntil(20000, [&]() {
+        return helpers::contains_if(aii.GetBuildingSites(), [](const noBuildingSite* site) {
+            return BuildingProperties::IsMilitary(site->GetBuildingType());
+        });
+    }));
+}
+
 // The last soldier of a building never attacks: Buildings whose land is also held by others only tie down soldiers
 BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpNeedlessBuildingsInTheHinterland, FrontFixture)
 {
@@ -1422,6 +1547,23 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIClearsForestOnOwnLand, CutOffLandFixture)
         BOOST_TEST_REQUIRE(world.GetNode(world.MakeMapPoint(hqPos + Position(x, 0))).owner == curPlayer + 1);
     plantForest(6, 16);
     BOOST_TEST(runUntilConnected(45000));
+}
+
+BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpForesterWhereItClearsForest, CutOffLandFixture)
+{
+    const MapPoint pos = world.MakeMapPoint(hqPos + Position(19, 4));
+    auto* bld = static_cast<nobMilitary*>(
+      BuildingFactory::CreateBuilding(world, BuildingType::Fortress, pos, curPlayer, Nation::Romans));
+    world.AddFigure(pos, std::make_unique<nofPassiveSoldier>(pos, curPlayer, bld, bld, 0)).WalkToGoal();
+    world.GetPlayer(curPlayer).IncreaseInventoryJob(Job::Private, 1);
+    // It would replant the forest as fast as it gets cleared
+    const MapPoint foresterPos = world.MakeMapPoint(hqPos + Position(11, 2));
+    BOOST_TEST_REQUIRE(
+      BuildingFactory::CreateBuilding(world, BuildingType::Forester, foresterPos, curPlayer, Nation::Romans));
+    plantForest(6, 16);
+    runUntilConnected(25000);
+    const auto* forester = world.GetSpecObj<noBuilding>(foresterPos);
+    BOOST_TEST((!forester || forester->GetBuildingType() != BuildingType::Forester));
 }
 
 // Soldiers in a warehouse without a connection to the others would never get to the front
