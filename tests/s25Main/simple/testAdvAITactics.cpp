@@ -139,6 +139,9 @@ BOOST_AUTO_TEST_CASE(ProfilesDiffer)
     BOOST_TEST(pressure.attackIntervalPct < elite.attackIntervalPct);
     BOOST_TEST(pressure.extraOreMines > elite.extraOreMines);
     BOOST_TEST(elite.bigMilitaryEarlier > pressure.bigMilitaryEarlier);
+    // Early fights need early weapons
+    BOOST_TEST(!pressure.economyFirst);
+    BOOST_TEST(elite.economyFirst);
 }
 
 BOOST_AUTO_TEST_CASE(ProfileOverridesReplaceOnlyNamedValues)
