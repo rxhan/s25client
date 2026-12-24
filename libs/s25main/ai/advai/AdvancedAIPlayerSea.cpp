@@ -220,6 +220,22 @@ bool AdvancedAIPlayer::isReservedForHarbor(BuildingType bt, MapPoint pt) const
     });
 }
 
+bool AdvancedAIPlayer::hasEnoughSitesOverseas() const
+{
+    const int limit = AIParams::get().maxSitesOverseas;
+    if(limit <= 0)
+        return false;
+    const auto isOverseas = [&](MapPoint pt, BuildingType bt) {
+        return !BuildingProperties::IsMilitary(bt) && !onSameLand(pt, startPositions_[playerId]);
+    };
+    const auto numSites =
+      std::count_if(aii.GetBuildingSites().begin(), aii.GetBuildingSites().end(),
+                    [&](const noBuildingSite* site) { return isOverseas(site->GetPos(), site->GetBuildingType()); });
+    const auto numPending = std::count_if(pendingSites_.begin(), pendingSites_.end(),
+                                          [&](const PendingSite& site) { return isOverseas(site.pos, site.type); });
+    return numSites + numPending >= limit;
+}
+
 bool AdvancedAIPlayer::isNeededForHarbor(MapPoint pt) const
 {
     return std::any_of(usefulHarbors_.begin(), usefulHarbors_.end(), [&](const HarborId harborId) {

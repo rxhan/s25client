@@ -439,6 +439,8 @@ private:
     std::vector<MapPoint> harborSpotsToClaim() const;
     /// Würde dieses Gebäude den Bauplatz für einen eigenen Hafen verbauen?
     bool isReservedForHarbor(BuildingType bt, MapPoint pt) const;
+    /// Ob jenseits des Meeres schon so viele Betriebe im Bau sind, wie die Schiffe versorgen können
+    bool hasEnoughSitesOverseas() const;
     bool blocksHarborSpot(MapPoint start, const std::vector<Direction>& route) const;
     /// Liegt der Punkt dort, wo ein Hafen auf einem noch freien Hafenplatz stehen würde?
     bool isNeededForHarbor(MapPoint pt) const;
