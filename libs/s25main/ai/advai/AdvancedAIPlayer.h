@@ -92,6 +92,8 @@ private:
     bool isNearClearing(MapPoint pt) const;
     /// Reicht das Eisenerz im eigenen Land nur noch für wenige Waffen?
     bool isIronOreScarce() const;
+    /// Kohle, die sofort jemand verbrauchen kann
+    int usableCoal() const;
 
     // ---- Reaktive Schicht (AIEvents -> sofortige Reaktion) ----
     void drainEvents();

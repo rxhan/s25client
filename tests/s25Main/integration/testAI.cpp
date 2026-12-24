@@ -727,6 +727,11 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpCoalMineForIron, LargeWorldWithGCExecut
     run(2000);
     BOOST_TEST(blds.GetBuildings(BuildingType::CoalMine).size() == numCoalMines);
 
+    // Coal stuck on the roads can't be used
+    world.GetPlayer(curPlayer).IncreaseInventoryWare(GoodType::Coal, 50);
+    run(1000);
+    BOOST_TEST(blds.GetBuildings(BuildingType::CoalMine).size() == numCoalMines);
+
     GoodsAndPeopleCounts coal;
     coal.goods[GoodType::Coal] = 50;
     hq->AddToInventory(coal, true);
