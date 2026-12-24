@@ -106,6 +106,10 @@ struct AIParams
     int advanceToEnemy = 1;       // dann neue Militärgebäude in Richtung des Gegners bauen
     int lookoutTowers = 1;        // Spähturm, wenn nahe Ziele nicht zu sehen sind
     int joinRoadNetworks = 1;     // getrennte Wegenetze der Lager wieder verbinden
+    int reliefRoads = 1;          // Wege an vollen Fahnen vorbei bauen
+    int surplusLimit = 100;       // ab so vielen überzähligen Waren halten ihre Erzeuger an, 0 = aus
+    int buildingsPerStorehouse = 35; // ein Lager je so viele Gebäude, 0 = höchstens drei zusätzliche
+    int donkeysPerBreeder = 15;   // eine Eselzucht je so viele Straßen, denen ein Esel fehlt, 0 = aus
     int joinCutOffLand = 2; // Land ohne Verbindung zum Wegenetz anschließen, 2 = auch hinter dichtem Wald, 0 = aus
     int earlyGoldMine = 1;        // einen Bergmann für das erste Goldbergwerk freihalten
     int claimFirstGold = 1;       // mit Kohle und Eisen, aber ohne Gold im eigenen Land, zuerst dorthin ausbreiten
@@ -299,6 +303,10 @@ private:
         getI("advanceToEnemy", p.advanceToEnemy);
         getI("lookoutTowers", p.lookoutTowers);
         getI("joinRoadNetworks", p.joinRoadNetworks);
+        getI("reliefRoads", p.reliefRoads);
+        getI("surplusLimit", p.surplusLimit);
+        getI("buildingsPerStorehouse", p.buildingsPerStorehouse);
+        getI("donkeysPerBreeder", p.donkeysPerBreeder);
         getI("joinCutOffLand", p.joinCutOffLand);
         getI("clearingWoodcutters", p.clearingWoodcutters);
         getI("earlyGoldMine", p.earlyGoldMine);
