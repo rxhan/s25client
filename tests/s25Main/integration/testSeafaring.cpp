@@ -1319,4 +1319,29 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIKnowsWhenLevelingRuinsHarborSpot, SeaWorldWith
     BOOST_TEST(numRuined > 0u);
 }
 
+// A harbor founded from a ship may be so close to the enemy that its flag is at the border
+BOOST_FIXTURE_TEST_CASE(NewHarborKeepsFlagAtBorder, SeaWorldWithGCExecution<2>)
+{
+    const unsigned char enemy = 1 - curPlayer;
+    unsigned numBorderFlags = 0;
+    for(const HarborId harborId : helpers::idRange<HarborId>(world.GetNumHarborPoints()))
+    {
+        const MapPoint harborPos = world.GetHarborPoint(harborId);
+        const MapPoint flagPos = world.GetNeighbour(harborPos, Direction::SouthEast);
+        if(world.GetNode(flagPos).owner != 0)
+            continue;
+        // The land of the enemy starts right next to the flag once the harbor claims its own
+        const MapPoint enemyPos = world.MakeMapPoint(flagPos + Position(2, 0));
+        BuildingFactory::CreateBuilding(world, BuildingType::Headquarters, enemyPos, enemy, Nation::Romans);
+        world.DestroyNO(harborPos, false);
+        const auto* harbor = static_cast<const nobHarborBuilding*>(
+          BuildingFactory::CreateBuilding(world, BuildingType::HarborBuilding, harborPos, curPlayer, Nation::Romans));
+        BOOST_TEST_REQUIRE(world.IsBorderNode(flagPos, curPlayer + 1));
+        BOOST_TEST_REQUIRE(harbor->GetFlag());
+        BOOST_TEST(harbor->GetFlag()->GetRoute(Direction::NorthWest));
+        ++numBorderFlags;
+    }
+    BOOST_TEST(numBorderFlags > 0u);
+}
+
 BOOST_AUTO_TEST_SUITE_END()
