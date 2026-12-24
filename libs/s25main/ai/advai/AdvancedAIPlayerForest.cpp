@@ -408,6 +408,11 @@ bool AdvancedAIPlayer::isWoodShort() const
     return AIParams::get().woodPlan != 0 && canMakeBoards() && boardOutlook() < AIParams::get().woodReserve;
 }
 
+bool AdvancedAIPlayer::isWoodScarce() const
+{
+    return total(BuildingType::Woodcutter) > 0 && boardOutlook() < AIParams::get().woodScarce;
+}
+
 void AdvancedAIPlayer::manageWoodSupply()
 {
     if(AIParams::get().woodPlan == 0)

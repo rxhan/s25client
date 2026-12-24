@@ -1624,10 +1624,11 @@ bool AdvancedAIPlayer::buildBuilding(BuildingType bt)
     // Schmelze, MÃ¼hle an Farm, BÃ¤cker an MÃ¼hle ...). Das hÃ¤lt die Wege der
     // direkt aufeinanderfolgenden Linien kurz.
     std::vector<MapPoint> centers;
-    // Bäume und Platz zum Pflanzen gibt es nicht nur dort, wo schon gefällt wird
-    const bool searchEverywhere =
-      AIParams::get().woodPlan != 0 && (bt == BuildingType::Woodcutter || bt == BuildingType::Forester);
-    if(!searchEverywhere)
+    const bool givesTrees = bt == BuildingType::Woodcutter || bt == BuildingType::Forester;
+    // Bei knappem Holz zählt nur noch, wo Bäume stehen oder Platz zum Pflanzen ist, auch fern der alten Hütten.
+    // Sonst sind die kurzen Wege der alten Platzwahl mehr wert
+    const bool searchForWood = AIParams::get().woodPlan != 0 && givesTrees && isWoodScarce();
+    if(!searchForWood)
     {
         for(BuildingType sup : supplierTypes(bt))
             for(const nobUsual* u : aii.getBuildings(sup))
@@ -1642,7 +1643,18 @@ bool AdvancedAIPlayer::buildBuilding(BuildingType bt)
         for(const nobMilitary* mb : aii.getMilitaryBuildings())
             centers.push_back(mb->getPos());
     }
-    return placeNear(bt, centers, kSearchRadius);
+    rankByWood_ = searchForWood;
+    bool placed = placeNear(bt, centers, kSearchRadius);
+    if(!placed && !searchForWood && givesTrees && AIParams::get().woodPlan != 0)
+    {
+        centers = warehousePositions();
+        for(const nobMilitary* mb : aii.getMilitaryBuildings())
+            centers.push_back(mb->getPos());
+        rankByWood_ = true;
+        placed = placeNear(bt, centers, kSearchRadius);
+    }
+    rankByWood_ = false;
+    return placed;
 }
 
 // Zulieferer-Typen (Vorstufe) je ProduktionsgebÃ¤ude â€“ fÃ¼r rÃ¤umliche NÃ¤he.
@@ -1778,7 +1790,10 @@ int AdvancedAIPlayer::scorePlacement(BuildingType bt, MapPoint pt, MapPoint cent
         constexpr int kMinWoodValue = 3;
         constexpr int kEnoughWood = 50;
         const int value = bt == BuildingType::Woodcutter ? woodcutterValue(pt) : foresterValue(pt);
-        return value < kMinWoodValue ? INT_MIN : 2 * std::min(value, kEnoughWood) + (P.placeDistanceBase - dist);
+        if(value < kMinWoodValue)
+            return INT_MIN;
+        if(rankByWood_)
+            return 2 * std::min(value, kEnoughWood) + (P.placeDistanceBase - dist);
     }
     if(ci.hasResource)
     {

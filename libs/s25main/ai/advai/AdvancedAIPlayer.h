@@ -254,6 +254,8 @@ private:
     int reachableWood() const;
     /// Holzfäller und Säger sind da oder lassen sich ausrüsten. Sonst hilft es nichts, Bretter dafür aufzuheben
     bool canMakeBoards() const;
+    /// Holz für Bretter wird absehbar knapp, Holzfäller müssen dorthin, wo noch Bäume stehen
+    bool isWoodScarce() const;
     /// Bald gibt es weder Bretter noch Holz: Nur noch bauen, was Holz bringt
     bool isWoodShort() const;
     /// Gibt Förster ohne Platz auf und bei Holznot auch Baustellen, für die noch nichts geliefert ist
@@ -693,6 +695,8 @@ private:
     };
     std::vector<DepletedWoodcutter> depletedWoodcutters_;
     std::map<unsigned, unsigned> idleForesters_; ///< Förster ohne Platz: Index des Feldes -> seit wann
+    /// Holzfäller und Förster nach Bäumen und Pflanzplätzen aussuchen statt nach kurzen Wegen
+    bool rankByWood_ = false;
     mutable int reachableWood_ = 0;
     mutable std::optional<unsigned> reachableWoodGF_; ///< Stand von reachableWood_
     struct IdleHunter
