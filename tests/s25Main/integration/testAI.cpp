@@ -243,6 +243,62 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAICommentsDefeatOfEnemies, WorldWithGCExecution3
                 || helpers::contains(advai::chatLines(advai::ChatEvent::Victory, true), messages[0])));
 }
 
+using WorldWithGCExecution8P = WorldWithGCExecution<8, 96, 96>;
+BOOST_FIXTURE_TEST_CASE(AdvancedAIsShareComments, WorldWithGCExecution8P)
+{
+    // A human, 2 AIs of the other type and 5 advanced AIs
+    std::vector<std::unique_ptr<AIPlayer>> ais;
+    for(unsigned i = 1; i < world.getNumPlayers(); i++)
+    {
+        GamePlayer& player = world.getPlayer(i);
+        player.ps = PlayerState::AI;
+        player.aiInfo = AI::Info(i < 3 ? AI::Type::Default : AI::Type::Advanced, AI::Level::Hard);
+        if(i >= 3)
+            ais.push_back(AIFactory::create(player.aiInfo, i, world));
+    }
+    // Messages of a whole network frame arrive at once
+    const auto runAIs = [&] {
+        std::vector<std::string> messages;
+        for(unsigned frame = 0; frame < 20; ++frame)
+        {
+            for(unsigned i = 0; i < 60; ++i)
+            {
+                em.executeNextGF();
+                for(auto& ai : ais)
+                    ai->runGF(em.getCurrentGF(), false);
+            }
+            std::vector<std::pair<unsigned, std::string>> newMessages;
+            for(auto& ai : ais)
+            {
+                for(const auto& msg : ai->getAIInterface().fetchChatMessages())
+                    newMessages.emplace_back(msg->player, msg->text);
+            }
+            for(const auto& msg : newMessages)
+            {
+                messages.push_back(msg.second);
+                for(auto& ai : ais)
+                    ai->onChatMessage(msg.first, ChatDestination::All, msg.second);
+            }
+        }
+        return messages;
+    };
+    // Greetings of the others don't count
+    for(auto& ai : ais)
+    {
+        ai->onChatMessage(1, ChatDestination::All, "Hi!");
+        ai->onChatMessage(2, ChatDestination::All, "Hi!");
+    }
+    const auto greetings = runAIs();
+    BOOST_TEST(greetings.size() == 3u);
+    BOOST_TEST(std::set<std::string>(greetings.begin(), greetings.end()).size() == greetings.size());
+
+    for(const unsigned defeated : {0u, 1u})
+    {
+        world.getPlayer(defeated).Surrender();
+        BOOST_TEST(runAIs().size() == 1u);
+    }
+}
+
 BOOST_FIXTURE_TEST_CASE(AdvancedAIDoesNotChatForHuman, BiggerWorldWithGCExecution)
 {
     BOOST_TEST_REQUIRE(world.getPlayer(curPlayer).isHuman());
@@ -1224,30 +1280,57 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpCoalMineForGold, LargeWorldWithGCExecut
     BOOST_TEST(blds.getBuildings(BuildingType::IronMine).size() == 1u);
 }
 
-// Without gold on the own land the closest gold is claimed first, even right next to another military building
-BOOST_FIXTURE_TEST_CASE(AdvancedAIClaimsClosestGoldFirst, LargeWorldWithGCExecution)
+struct GoldLandFixture : LargeWorldWithGCExecution
 {
-    const auto mountain = world.getDescription().terrain.find(
-      [](const TerrainDesc& desc) { return desc.kind == TerrainKind::Mountain && desc.is(ETerrain::Mineable); });
-    BOOST_TEST_REQUIRE(!!mountain);
-    const std::vector<MapPoint> goldFields =
-      world.getPointsInRadiusWithCenter(world.makeMapPoint(hqPos - Position(18, 0)), 2);
-    for(const MapPoint& pt : goldFields)
+    std::vector<MapPoint> goldFields;
+
+    /// Create a small gold mountain in this distance to the left (or right if negative) of the HQ
+    void addGold(int distance)
     {
-        world.getNodeWriteable(pt).t1 = world.getNodeWriteable(pt).t2 = mountain;
-        world.setResource(pt, Resource(ResourceType::Gold, 7));
+        const auto mountain = world.getDescription().terrain.find(
+          [](const TerrainDesc& desc) { return desc.kind == TerrainKind::Mountain && desc.is(ETerrain::Mineable); });
+        BOOST_TEST_REQUIRE(!!mountain);
+        goldFields = world.getPointsInRadiusWithCenter(world.makeMapPoint(hqPos - Position(distance, 0)), 2);
+        for(const MapPoint& pt : goldFields)
+        {
+            world.getNodeWriteable(pt).t1 = world.getNodeWriteable(pt).t2 = mountain;
+            world.setResource(pt, Resource(ResourceType::Gold, 7));
+        }
+        world.initAfterLoad();
+        auto* hq = world.getSpecObj<nobBaseWarehouse>(hqPos);
+        BOOST_TEST_REQUIRE(hq);
+        GoodsAndPeopleCounts goods;
+        goods.goods[GoodType::Boards] = 200;
+        goods.goods[GoodType::Stones] = 200;
+        goods.people[Job::Helper] = 50;
+        goods.people[Job::Builder] = 10;
+        goods.people[Job::Planer] = 10;
+        goods.people[Job::Private] = 30;
+        hq->addToInventory(goods, true);
+        // Coins are only useful once weapons can be made
+        for(const auto& mine : {std::make_pair(BuildingType::CoalMine, -6), std::make_pair(BuildingType::IronMine, 6)})
+            BuildingFactory::createBuilding(world, mine.first, world.makeMapPoint(hqPos + Position(0, mine.second)),
+                                            curPlayer, Nation::Romans);
     }
-    world.initAfterLoad();
-    auto* hq = world.getSpecObj<nobBaseWarehouse>(hqPos);
-    BOOST_TEST_REQUIRE(hq);
-    GoodsAndPeopleCounts goods;
-    goods.goods[GoodType::Boards] = 200;
-    goods.goods[GoodType::Stones] = 200;
-    goods.people[Job::Helper] = 50;
-    goods.people[Job::Builder] = 10;
-    goods.people[Job::Planer] = 10;
-    goods.people[Job::Private] = 30;
-    hq->addToInventory(goods, true);
+    /// Let the AI play until the condition is met
+    template<typename Condition>
+    void playUntil(unsigned maxGF, Condition isDone)
+    {
+        advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+        for(unsigned gf = 0; gf < maxGF && !isDone(); gf++)
+        {
+            em.executeNextGF();
+            ai.runGF(em.getCurrentGF(), true);
+            for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+                gc->execute(world, curPlayer);
+        }
+    }
+};
+
+// Without gold on the own land the closest gold is claimed first, even right next to another military building
+BOOST_FIXTURE_TEST_CASE(AdvancedAIClaimsClosestGoldFirst, GoldLandFixture)
+{
+    addGold(18);
     auto* barracks = static_cast<nobMilitary*>(BuildingFactory::createBuilding(
       world, BuildingType::Barracks, world.makeMapPoint(hqPos - Position(7, 0)), curPlayer, Nation::Romans));
     world.getPlayer(curPlayer).increaseInventoryJob(Job::Private, 1);
@@ -1256,25 +1339,34 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIClaimsClosestGoldFirst, LargeWorldWithGCExecut
     soldier.walkToGoal();
     world.recalcBQAroundPointBig(barracks->getPos());
 
-    // Coins are only useful once weapons can be made
-    for(const auto& mine : {std::make_pair(BuildingType::CoalMine, -6), std::make_pair(BuildingType::IronMine, 6)})
-        BuildingFactory::createBuilding(world, mine.first, world.makeMapPoint(hqPos + Position(0, mine.second)),
-                                        curPlayer, Nation::Romans);
-
     const auto ownsGold = [&] {
         return helpers::containsIf(goldFields,
                                    [&](const MapPoint& pt) { return world.getNode(pt).owner == curPlayer + 1; });
     };
     BOOST_TEST_REQUIRE(!ownsGold());
-    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
-    for(unsigned gf = 0; gf < 5500 && !ownsGold(); gf++)
-    {
-        em.executeNextGF();
-        ai.runGF(em.getCurrentGF(), true);
-        for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
-            gc->execute(world, curPlayer);
-    }
+    playUntil(5500, ownsGold);
     BOOST_TEST(ownsGold());
+}
+
+// If no single military building can reach the gold, the first one after the opening still leads towards it
+BOOST_FIXTURE_TEST_CASE(AdvancedAIApproachesDistantGold, GoldLandFixture)
+{
+    addGold(-24);
+    const auto& sites = world.getPlayer(curPlayer).getBuildingRegister().getBuildingSites();
+    std::vector<MapPoint> militarySites;
+    playUntil(1000, [&] {
+        militarySites.clear();
+        for(const noBuildingSite* site : sites)
+        {
+            if(BuildingProperties::isMilitary(site->getBuildingType()))
+                militarySites.push_back(site->getPos());
+        }
+        return militarySites.size() >= 2;
+    });
+    BOOST_TEST_REQUIRE(militarySites.size() >= 2u);
+    // The very first one is part of the opening
+    BOOST_TEST(world.calcDistance(militarySites[1], goldFields.front()) + 5
+               <= world.calcDistance(hqPos, goldFields.front()));
 }
 
 // With only two miners a granite mine must not take the one needed for the first weapons
@@ -1467,7 +1559,7 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIStopsSpreadingItsSoldiers, ManyMilitaryBuildin
     // There would be a soldier for each new building but no second one for any of them
     addSoldiers(Job::Private, numBuildings + 4);
     BOOST_TEST(!addsMilitary(8000));
-    addSoldiers(Job::Private, 20);
+    addSoldiers(Job::Private, 40);
     BOOST_TEST(addsMilitary(3000));
 }
 
@@ -2176,7 +2268,44 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAISendsRequestedGoodsToAllies, TeamFixture)
     // The ally is human, so tell why nothing is sent
     ai->onChatMessage(0, ChatDestination::Allies, "I need gold");
     run(500);
-    BOOST_TEST(hasMessage("I can't spare any gold right now."));
+    BOOST_TEST(hasMessage("I can't spare any gold right now"));
+
+    // Remembered until there is enough, but told only once
+    teamMessages.clear();
+    run(3000);
+    BOOST_TEST(!hasMessage("gold"));
+    GoodsAndPeopleCounts gold;
+    gold.goods[GoodType::Gold] = 50;
+    hq(curPlayer).addToInventory(gold, true);
+    run(3000);
+    // The number depends on the remaining donkeys
+    BOOST_TEST(std::count_if(teamMessages.begin(), teamMessages.end(),
+                             [](const std::string& msg) { return msg.find("On the way to Player 0: gold (") == 0; })
+               == 1);
+}
+
+BOOST_FIXTURE_TEST_CASE(AdvancedAIForgetsFulfilledRequests, TeamFixture)
+{
+    world.getPlayer(2).team = Team::Team1;
+    for(unsigned i = 0; i < world.getNumPlayers(); i++)
+        world.getPlayer(i).makeStartPacts();
+    GoodsAndPeopleCounts people;
+    people.people[Job::Helper] = 20;
+    people.people[Job::PackDonkey] = 20;
+    hq(curPlayer).addToInventory(people, true);
+    run(10);
+    ai->onChatMessage(0, ChatDestination::Allies, "I need food (10)");
+    ai->onChatMessage(2, ChatDestination::Allies, "I need food (10)");
+    run(500);
+    // Only the request of player 0 is fulfilled, any food counts
+    ai->onChatMessage(2, ChatDestination::Allies, "On the way to Player 0: meat (10).");
+    run(10);
+    GoodsAndPeopleCounts food;
+    food.goods[GoodType::Fish] = 100;
+    hq(curPlayer).addToInventory(food, true);
+    run(1500);
+    BOOST_TEST(hasMessage("On the way to Player 2: fish"));
+    BOOST_TEST(!hasMessage("On the way to Player 0"));
 }
 
 BOOST_FIXTURE_TEST_CASE(AdvancedAIAsksForMissingBoards, TeamFixture)

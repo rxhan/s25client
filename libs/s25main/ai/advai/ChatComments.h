@@ -32,7 +32,7 @@ constexpr auto maxEnumValue(ChatEvent)
 const std::vector<std::string>& chatLines(ChatEvent event, bool german);
 
 /// Entscheidet, was die KI wann sagt. Hält Abstand zwischen den Nachrichten und
-/// schweigt, wenn andere KIs dasselbe schon kommentiert haben.
+/// wiederholt keine Sprüche, die schon gefallen sind.
 class ChatComments
 {
 public:
@@ -53,7 +53,6 @@ private:
         ChatEvent event;
         std::string name;
         unsigned dueGF;
-        unsigned numHeard; ///< Nachrichten anderer KIs seit dem Vormerken
     };
     std::string chooseLine(ChatEvent event, const std::string& name);
 

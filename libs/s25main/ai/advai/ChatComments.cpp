@@ -17,7 +17,6 @@ namespace {
     /// Vorher schwankt das Kräfteverhältnis bei wenigen Soldaten zu stark
     constexpr unsigned kFirstStrengthComment = 15 * kMinute;
     constexpr unsigned kAheadPercent = 150, kBehindPercent = 65;
-    constexpr unsigned kMaxGreetings = 3;
 
     using Lines = helpers::EnumArray<std::vector<std::string>, ChatEvent>;
 
@@ -188,9 +187,6 @@ namespace {
         return lines;
     }
 
-    /// Dazu braucht nur eine KI etwas zu sagen
-    bool isSharedEvent(ChatEvent event) { return event == ChatEvent::EnemyDefeated || event == ChatEvent::Victory; }
-
     /// Nicht wichtig genug, um kurz nach einer anderen Nachricht zu kommen
     bool isMinorEvent(ChatEvent event)
     {
@@ -221,20 +217,18 @@ void ChatComments::add(ChatEvent event, unsigned gf, const std::string& name)
         return;
     unsigned delay = 0;
     if(event == ChatEvent::Greeting)
-        delay = helpers::randomValue(rng_, 5 * kSecond, 30 * kSecond);
+        delay = helpers::randomValue(rng_, 5 * kSecond, 10 * kSecond);
     else if(event != ChatEvent::Defeat)
         delay = helpers::randomValue(rng_, 2 * kSecond, 8 * kSecond);
     // Danach gibt es nichts anderes mehr zu sagen
     if(event == ChatEvent::Defeat || event == ChatEvent::Victory)
         pending_.clear();
-    pending_.push_back({event, name, gf + delay, 0});
+    pending_.push_back({event, name, gf + delay});
 }
 
 void ChatComments::onOtherAIMessage(const std::string& text)
 {
     heardLines_.push_back(text);
-    for(Pending& pending : pending_)
-        ++pending.numHeard;
 }
 
 void ChatComments::updateStrength(std::optional<unsigned> percent, unsigned gf)
@@ -263,10 +257,6 @@ std::optional<std::string> ChatComments::poll(unsigned gf)
         return std::nullopt;
     const Pending pending = *it;
     pending_.erase(it);
-    if(isSharedEvent(pending.event) && pending.numHeard > 0)
-        return std::nullopt;
-    if(pending.event == ChatEvent::Greeting && pending.numHeard >= kMaxGreetings)
-        return std::nullopt;
     if(isMinorEvent(pending.event) && lastMessageGF_ && gf < *lastMessageGF_ + kMinGap)
         return std::nullopt;
     lastMessageGF_ = gf;
