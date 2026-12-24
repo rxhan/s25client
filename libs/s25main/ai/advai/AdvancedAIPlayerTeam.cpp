@@ -33,11 +33,13 @@ namespace advai {
 
 namespace {
     constexpr unsigned kTeamInterval = 200;
-    constexpr unsigned kAfterDeliveryGF = 12000; ///< frühestens dann wieder um eine gelieferte Ware bitten
-    constexpr unsigned kRequestValidGF = 48000;  ///< so lange merken sich Verbündete eine Bitte
-    constexpr unsigned kMaxUnanswered = 2;       ///< danach wird der Abstand nicht mehr größer
-    constexpr unsigned kRetryTicks = 6;          ///< offene Bitten alle 6 * kTeamInterval prüfen
-    constexpr unsigned kAnyGoodGF = 2400;
+    constexpr unsigned kAfterDeliveryGF = 12000;  ///< frühestens dann wieder um eine gelieferte Ware bitten
+    constexpr unsigned kRequestValidGF = 48000;   ///< so lange merken sich Verbündete eine Bitte
+    constexpr unsigned kMaxUnanswered = 2;        ///< danach wird der Abstand nicht mehr größer
+    constexpr unsigned kRetryTicks = 6;           ///< offene Bitten alle 6 * kTeamInterval prüfen
+    constexpr unsigned kMaterialRequestGF = 2400; ///< Mindestabstand für Bitten um Baustoffe
+    constexpr unsigned kAnyGoodGF = 12000;        ///< und für alle anderen
+    constexpr std::size_t kMaxGoodsPerRequest = 5;
     constexpr unsigned kHelpGF = 9000;
     constexpr unsigned kProposalGF = 3000;
     constexpr unsigned kProposalValidGF = 300; ///< so lange gilt eine Zusage zu einem vorgeschlagenen Angriff
@@ -102,6 +104,13 @@ void AdvancedAIPlayer::onTeamChat(const unsigned sender, const std::string& text
     // Nacheinander antworten, damit nicht alle dieselbe Ware schicken
     const unsigned delay = msg->type == TeamMessageType::NeedGood ? 60u * (playerId + 1u) : 0u;
     teamInbox_.push_back({sender, *msg, findEnemyInText(text), findReceiverInText(text), currentGF_ + delay});
+    for(const GoodAmount& more : msg->moreGoods)
+    {
+        TeamMessage request{TeamMessageType::NeedGood};
+        request.good = more.good;
+        request.count = more.count;
+        teamInbox_.push_back({sender, request, std::nullopt, std::nullopt, currentGF_ + delay});
+    }
 }
 
 template<class T_Filter>
@@ -267,22 +276,17 @@ int AdvancedAIPlayer::spareGoods(const GoodType good) const
 void AdvancedAIPlayer::requestGoods()
 {
     constexpr unsigned kFirstRequestGF = 6000;
-    if(!canTrade() || currentGF_ < kFirstRequestGF || currentGF_ < lastRequestGF_ + kAnyGoodGF)
+    if(!canTrade() || currentGF_ < kFirstRequestGF || currentGF_ < lastRequestGF_ + kMaterialRequestGF)
         return;
+    std::vector<GoodAmount> wanted;
     const auto request = [&](const GoodType good, const int count) {
         const auto it = goodRequests_.find(good);
         const unsigned unanswered = it == goodRequests_.end() ? 0u : it->second.unanswered;
         // Verbündete merken sich die Bitte, so lange nicht wiederholen. Kann niemand helfen, noch seltener fragen
         const unsigned interval = unanswered == 0 ? kAfterDeliveryGF : kRequestValidGF << (unanswered - 1);
         if(it != goodRequests_.end() && currentGF_ < it->second.lastGF + interval)
-            return false;
-        TeamMessage msg{TeamMessageType::NeedGood};
-        msg.good = good;
-        msg.count = static_cast<unsigned>(std::clamp<int>(count, 1, kMaxCaravan));
-        sendTeamMessage(msg);
-        goodRequests_[good] = {currentGF_, std::min(unanswered + 1, kMaxUnanswered)};
-        lastRequestGF_ = currentGF_;
-        return true;
+            return;
+        wanted.push_back({good, static_cast<unsigned>(std::clamp<int>(count, 1, kMaxCaravan))});
     };
 
     constexpr int kFew = 3;
@@ -290,9 +294,12 @@ void AdvancedAIPlayer::requestGoods()
     constexpr int kDelivery = 12;
     // Ohne Baustoffe steht alles still
     const Material material = uncommittedMaterial();
-    if(material.boards < 0 && stock(GoodType::Boards) < kFew && request(GoodType::Boards, kDelivery))
-        return;
-    if(material.stones < 0 && stock(GoodType::Stones) < kFew && request(GoodType::Stones, kDelivery))
+    if(material.boards < 0 && stock(GoodType::Boards) < kFew)
+        request(GoodType::Boards, kDelivery);
+    if(material.stones < 0 && stock(GoodType::Stones) < kFew)
+        request(GoodType::Stones, kDelivery);
+    // Alles andere sammeln, damit nicht für jede Ware eine eigene Nachricht kommt
+    if(wanted.empty() && lastRequestGF_ != 0 && currentGF_ < lastRequestGF_ + kAnyGoodGF)
         return;
     // Ein einzelnes Werkzeug kann einen ganzen Betrieb freischalten
     if(stock(GoodType::Iron) < kFew)
@@ -300,21 +307,37 @@ void AdvancedAIPlayer::requestGoods()
         const auto demand = calculateToolDemand();
         for(const Tool tool : {Tool::Saw, Tool::Axe, Tool::PickAxe, Tool::Crucible, Tool::Tongs, Tool::Scythe,
                                Tool::Rollingpin, Tool::Bow, Tool::RodAndLine})
-            if(demand[tool] > 0 && request(TOOL_TO_GOOD[tool], std::min(demand[tool], kFew)))
-                return;
+            if(demand[tool] > 0)
+                request(TOOL_TO_GOOD[tool], std::min(demand[tool], kFew));
     }
-    if(minersStarving() && request(GoodType::Bread, kMaxCaravan))
-        return;
+    if(minersStarving())
+        request(GoodType::Bread, kMaxCaravan);
     const int coal = stock(GoodType::Coal);
-    if(coal < kFew && stock(GoodType::IronOre) + stock(GoodType::Gold) >= kUnused && request(GoodType::Coal, kDelivery))
+    if(coal < kFew && stock(GoodType::IronOre) + stock(GoodType::Gold) >= kUnused)
+        request(GoodType::Coal, kDelivery);
+    if(coal >= kUnused)
+    {
+        if(stock(GoodType::IronOre) < kFew && countBuildings(BuildingType::Ironsmelter) > 0)
+            request(GoodType::IronOre, kDelivery);
+        if(stock(GoodType::Gold) < kFew && countBuildings(BuildingType::Mint) > 0)
+            request(GoodType::Gold, kDelivery);
+    }
+    if(wanted.empty())
         return;
-    if(coal < kUnused)
-        return;
-    if(stock(GoodType::IronOre) < kFew && countBuildings(BuildingType::Ironsmelter) > 0
-       && request(GoodType::IronOre, kDelivery))
-        return;
-    if(stock(GoodType::Gold) < kFew && countBuildings(BuildingType::Mint) > 0)
-        request(GoodType::Gold, kDelivery);
+    // Der Rest kommt mit der nächsten Nachricht
+    if(wanted.size() > kMaxGoodsPerRequest)
+        wanted.resize(kMaxGoodsPerRequest);
+    for(const GoodAmount& amount : wanted)
+    {
+        GoodRequest& last = goodRequests_[amount.good];
+        last = {currentGF_, std::min(last.unanswered + 1, kMaxUnanswered)};
+    }
+    TeamMessage msg{TeamMessageType::NeedGood};
+    msg.good = wanted.front().good;
+    msg.count = wanted.front().count;
+    msg.moreGoods.assign(wanted.begin() + 1, wanted.end());
+    sendTeamMessage(msg);
+    lastRequestGF_ = currentGF_;
 }
 
 MapPoint AdvancedAIPlayer::tradeGoal(const unsigned other) const

@@ -47,6 +47,31 @@ BOOST_AUTO_TEST_CASE(FormattedMessagesAreUnderstood)
     }
 }
 
+BOOST_AUTO_TEST_CASE(SeveralGoodsInOneRequest)
+{
+    TeamMessage msg{TeamMessageType::NeedGood};
+    msg.good = GoodType::Bread;
+    msg.count = 20;
+    msg.moreGoods = {{GoodType::IronOre, 12}, {GoodType::Axe, 1}};
+    for(const std::string& text :
+        {formatTeamMessage(msg, true), formatTeamMessage(msg, false), std::string("Brauche 20 Brot, 12 Erz und 1 Axt"),
+         std::string("need 20 food; 12 iron ore and 1 axe")})
+    {
+        BOOST_TEST_CONTEXT(text)
+        {
+            const auto parsed = parseTeamMessage(text);
+            BOOST_TEST_REQUIRE(!!parsed);
+            BOOST_TEST((parsed->good == GoodType::Bread));
+            BOOST_TEST(parsed->count == 20u);
+            BOOST_TEST_REQUIRE(parsed->moreGoods.size() == 2u);
+            BOOST_TEST((parsed->moreGoods[0].good == GoodType::IronOre));
+            BOOST_TEST(parsed->moreGoods[0].count == 12u);
+            BOOST_TEST((parsed->moreGoods[1].good == GoodType::Axe));
+            BOOST_TEST(parsed->moreGoods[1].count == 1u);
+        }
+    }
+}
+
 BOOST_AUTO_TEST_CASE(AllGoodNamesAreUnderstood)
 {
     for(const GoodType good :
