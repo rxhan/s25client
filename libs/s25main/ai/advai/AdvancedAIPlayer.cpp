@@ -2216,6 +2216,8 @@ bool AdvancedAIPlayer::buildShortcutFrom(MapPoint fromFlag)
         unsigned newLen = 0;
         if(!aii.FindFreePathForNewRoad(fromFlag, pt, &route, &newLen))
             continue;
+        if(blocksHarborSpot(fromFlag, route) && !findRoadAroundHarborSpots(fromFlag, pt, route, newLen))
+            continue;
         if(newLen < 2)
             continue; // schon (quasi) benachbart
         // Fahnbarkeit der neuen StraÃŸe prÃ¼fen (max. 2 nicht-fahnbare in Folge).
