@@ -5,6 +5,7 @@
 #pragma once
 
 #include "nofFarmhand.h"
+class GameWorldBase;
 class SerializedGameData;
 class nobUsual;
 
@@ -27,6 +28,9 @@ private:
 public:
     nofForester(MapPoint pos, unsigned char player, nobUsual* workplace);
     nofForester(SerializedGameData& sgd, unsigned obj_id);
+
+    /// Can a forester of the player plant a tree at this point? Does not check if the point is reachable
+    static PointQuality getNewTreePointQuality(const GameWorldBase& world, MapPoint pt, unsigned char player);
 
     GO_Type getGOT() const final { return GO_Type::NofForester; }
 };

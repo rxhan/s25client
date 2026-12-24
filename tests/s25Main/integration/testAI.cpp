@@ -34,6 +34,7 @@
 #include "worldFixtures/WorldWithGCExecution.h"
 #include "worldFixtures/terrainHelpers.h"
 #include "nodeObjs/noFlag.h"
+#include "nodeObjs/noGranite.h"
 #include "nodeObjs/noTree.h"
 #include "gameTypes/GameTypesOutput.h"
 #include "gameTypes/GoodsAndPeopleArray.h"
@@ -2426,6 +2427,124 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIFinishesSawmillWithVeryLowWares, BiggerWorldWi
         BOOST_TEST_REQUIRE(boardsNeeded <= startBoards);
     }
     BOOST_TEST(!blds.getBuildings(BuildingType::Sawmill).empty());
+}
+
+namespace {
+struct WoodSupplyFixture : LargeWorldWithGCExecution
+{
+    static constexpr unsigned woodcutterRadius = 6;
+    std::unique_ptr<AIPlayer> ai;
+
+    WoodSupplyFixture()
+    {
+        GoodsAndPeopleCounts goods;
+        goods.goods[GoodType::Axe] = 4;
+        goods.goods[GoodType::Saw] = 2;
+        goods.goods[GoodType::Shovel] = 4;
+        goods.people[Job::Helper] = 50;
+        goods.people[Job::Builder] = 5;
+        goods.people[Job::Planer] = 5;
+        world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
+    }
+    void addGoods(GoodType good, unsigned count)
+    {
+        GoodsAndPeopleCounts goods;
+        goods.goods[good] = count;
+        world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
+    }
+    void plantTrees(MapPoint center, unsigned radius)
+    {
+        for(const MapPoint pt : world.getPointsInRadiusWithCenter(center, radius))
+        {
+            if(!world.getNode(pt).obj)
+                world.setNO(pt, new noTree(pt, 0, 3));
+        }
+        world.initAfterLoad();
+    }
+    unsigned countTrees(MapPoint center, unsigned radius) const
+    {
+        const auto pts = world.getPointsInRadius(center, radius);
+        return static_cast<unsigned>(std::count_if(
+          pts.begin(), pts.end(), [this](MapPoint pt) { return world.getNO(pt)->getType() == NodalObjectType::Tree; }));
+    }
+    template<class T>
+    bool runUntil(unsigned maxGFs, const T& condition)
+    {
+        if(!ai)
+            ai = AIFactory::create(AI::Info(AI::Type::Advanced, AI::Level::Hard), curPlayer, world);
+        for(unsigned gf = 0; gf < maxGFs && !condition(); ++gf)
+        {
+            em.executeNextGF();
+            const bool isNWF = gf % 5 == 0;
+            ai->runGF(em.getCurrentGF(), isNWF);
+            if(isNWF)
+            {
+                for(gc::GameCommandPtr& gc : ai->fetchGameCommands())
+                    gc->execute(world, curPlayer);
+            }
+        }
+        return condition();
+    }
+    /// Is a woodcutter being built where it has trees to cut?
+    bool hasWoodcutterSiteAtTrees() const
+    {
+        const BuildingRegister& blds = world.getPlayer(curPlayer).getBuildingRegister();
+        return helpers::containsIf(blds.getBuildingSites(), [this](const noBuildingSite* site) {
+            return site->getBuildingType() == BuildingType::Woodcutter
+                   && countTrees(site->getPos(), woodcutterRadius) >= 3;
+        });
+    }
+};
+} // namespace
+
+BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsWoodcuttersAtTrees, WoodSupplyFixture)
+{
+    addGoods(GoodType::Boards, 30);
+    addGoods(GoodType::Stones, 30);
+    plantTrees(world.makeMapPoint(hqPos + Position(-9, 0)), 1);
+    const BuildingRegister& blds = world.getPlayer(curPlayer).getBuildingRegister();
+    const auto hasWoodcutters = [&]() { return blds.getBuildings(BuildingType::Woodcutter).size() >= 2u; };
+    BOOST_TEST_REQUIRE(runUntil(6000, hasWoodcutters));
+    for(const nobUsual* woodcutter : blds.getBuildings(BuildingType::Woodcutter))
+        BOOST_TEST(countTrees(woodcutter->getPos(), woodcutterRadius) >= 3u);
+}
+
+// Otherwise the last boards are spread over the building sites and there will never be new ones
+BOOST_FIXTURE_TEST_CASE(AdvancedAIUsesLastBoardsForWood, WoodSupplyFixture)
+{
+    addGoods(GoodType::Boards, 2);
+    BuildingFactory::createBuilding(world, BuildingType::Sawmill, world.makeMapPoint(hqPos + Position(4, 0)), curPlayer,
+                                    Nation::Romans);
+    plantTrees(world.makeMapPoint(hqPos + Position(-8, 0)), 1);
+    for(const Position offset : {Position(4, 4), Position(0, 5), Position(0, -5)})
+    {
+        const MapPoint pos = world.makeMapPoint(hqPos + offset);
+        world.SetBuildingSite(BuildingType::Mill, pos, curPlayer);
+        BOOST_TEST_REQUIRE(world.getSpecObj<noBuildingSite>(pos));
+    }
+    BOOST_TEST(runUntil(12000, [this]() { return hasWoodcutterSiteAtTrees(); }));
+}
+
+// Nodes next to buildings are free but a forester can't plant anything there
+BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpForesterWithoutSpace, WoodSupplyFixture)
+{
+    addGoods(GoodType::Boards, 30);
+    const MapPoint foresterPos = world.makeMapPoint(hqPos + Position(5, 0));
+    const auto* forester = static_cast<nobUsual*>(
+      BuildingFactory::createBuilding(world, BuildingType::Forester, foresterPos, curPlayer, Nation::Romans));
+    BOOST_TEST_REQUIRE(forester);
+    for(const MapPoint pt : world.getPointsInRadius(foresterPos, 7))
+    {
+        // Leave the way to the HQ open
+        const bool isRoad = pt.y == forester->getFlagPos().y && pt.x < foresterPos.x;
+        if(world.calcDistance(pt, foresterPos) > 1 && !isRoad && !world.getNode(pt).obj)
+            world.setNO(pt, new noGranite(GraniteType::One, 5));
+    }
+    world.initAfterLoad();
+    BOOST_TEST(runUntil(12000, [&]() {
+        const auto* bld = world.getSpecObj<noBuilding>(foresterPos);
+        return !bld || bld->getBuildingType() != BuildingType::Forester;
+    }));
 }
 
 BOOST_FIXTURE_TEST_CASE(AdvancedAIChangesTacticWithSettingsAndPacts, WorldWithGCExecution2P)

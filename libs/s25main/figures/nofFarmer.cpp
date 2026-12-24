@@ -57,7 +57,7 @@ unsigned short nofFarmer::getCarryID() const
     return 71;
 }
 
-nofFarmhand::PointQuality nofFarmer::getNewFieldPointQuality(const GameWorld& world, const MapPoint pt)
+nofFarmhand::PointQuality nofFarmer::getNewFieldPointQuality(const GameWorldBase& world, const MapPoint pt)
 {
     // Nicht auf Straßen bauen!
     for(const auto dir : helpers::EnumRange<Direction>{})
