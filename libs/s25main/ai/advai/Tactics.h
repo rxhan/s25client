@@ -92,6 +92,8 @@ struct TacticProfile
     unsigned armoriesPer100Smelters = 50;
     /// Eisen zuerst für Spitzhacken, solange Bergleute fehlen
     bool pickaxesFirst = false;
+    /// Erst Betriebe ausbauen, dann Waffen (s. AIParams::weaponsFromEconomy)
+    bool economyFirst = true;
 
     // --- Militärregler (Zuschlag zu AIParams::milSettings) ---
     std::array<int, 8> milSettingsBonus = {{0, 0, 0, 0, 0, 0, 0, 0}};
