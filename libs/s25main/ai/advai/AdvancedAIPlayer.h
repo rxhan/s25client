@@ -119,6 +119,8 @@ private:
     bool isIronOreScarce() const;
     /// Kohle, die sofort jemand verbrauchen kann
     int usableCoal() const;
+    /// Liegen Erz und Kohle ungenutzt im Lager, obwohl alle Schmelzen arbeiten?
+    bool needsMoreSmelters() const;
 
     // ---- Kommentare im allgemeinen Chat (s. ChatComments.h) ----
     void initChatComments();

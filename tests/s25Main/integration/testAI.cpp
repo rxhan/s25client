@@ -979,6 +979,57 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpCoalMineForIron, LargeWorldWithGCExecut
     BOOST_TEST(blds.GetBuildings(BuildingType::CoalMine).size() == numCoalMines - 1u);
 }
 
+// One mine each supplies a single smelter, but a large stock is worth another one
+BOOST_FIXTURE_TEST_CASE(AdvancedAISmeltsStoredIronOre, LargeWorldWithGCExecution)
+{
+    world.InitAfterLoad();
+    const auto addBuilding = [&](BuildingType type, Position offset) {
+        BuildingFactory::CreateBuilding(world, type, world.MakeMapPoint(hqPos + offset), curPlayer, Nation::Romans);
+    };
+    addBuilding(BuildingType::CoalMine, Position(4, -4));
+    addBuilding(BuildingType::IronMine, Position(4, 0));
+    addBuilding(BuildingType::Ironsmelter, Position(4, 4));
+    auto* hq = world.GetSpecObj<nobBaseWarehouse>(hqPos);
+    BOOST_TEST_REQUIRE(hq);
+    GoodsAndPeopleCounts goods;
+    goods.goods[GoodType::Boards] = 200;
+    goods.goods[GoodType::Stones] = 200;
+    goods.goods[GoodType::Coal] = 200;
+    goods.people[Job::Helper] = 50;
+    goods.people[Job::Builder] = 10;
+    goods.people[Job::Planer] = 10;
+    goods.people[Job::Miner] = 2;
+    goods.people[Job::IronFounder] = 4;
+    hq->AddToInventory(goods, true);
+
+    const BuildingRegister& blds = world.GetPlayer(curPlayer).GetBuildingRegister();
+    const auto countSmelters = [&] {
+        const auto& sites = blds.GetBuildingSites();
+        return blds.GetBuildings(BuildingType::Ironsmelter).size()
+               + std::count_if(sites.begin(), sites.end(), [](const noBuildingSite* site) {
+                     return site->GetBuildingType() == BuildingType::Ironsmelter;
+                 });
+    };
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    const auto run = [&](unsigned numGFs) {
+        for(unsigned gf = 0; gf < numGFs && countSmelters() == 1u; gf++)
+        {
+            em.ExecuteNextGF();
+            ai.RunGF(em.GetCurrentGF(), true);
+            for(gc::GameCommandPtr& gc : ai.FetchGameCommands())
+                gc->Execute(world, curPlayer);
+        }
+    };
+    run(3000);
+    BOOST_TEST(countSmelters() == 1u);
+
+    GoodsAndPeopleCounts ore;
+    ore.goods[GoodType::IronOre] = 100;
+    hq->AddToInventory(ore, true);
+    run(3000);
+    BOOST_TEST(countSmelters() == 2u);
+}
+
 // Unused coal is worth less than the first coins: Without them soldiers never get promoted
 BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpCoalMineForGold, LargeWorldWithGCExecution)
 {
