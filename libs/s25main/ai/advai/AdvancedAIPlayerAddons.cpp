@@ -1,7 +1,9 @@
 // AdvancedAIPlayer – Leder- und Weinwirtschaft (Addons). Siehe AdvancedAIPlayer.h.
 //
-// Leder: Schwein -> Fell -> Leder -> Rüstung. Eine Rüstung fängt den ersten Treffer ab und kostet nur ein Getreide,
-// ein Wasser und ein Brett. Soldaten legen sie wie bei der Beförderung im Militärgebäude an und verlieren sie im Kampf.
+// Leder: Fell -> Leder -> Rüstung. Eine Rüstung fängt den ersten Treffer ab. Die Felle stammen von erlegtem Wild:
+// Schweine fressen Getreide, das dann für Brot und Bier fehlt, das kostet mehr Waffen, als die Rüstungen nützen.
+// Soldaten legen sie wie bei der Beförderung im Militärgebäude an und verlieren sie im Kampf.
+//
 // Wein: Trauben -> Wein -> Tempel, s. Temple.h.
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
@@ -75,8 +77,10 @@ int AdvancedAIPlayer::wantedLeatherChains() const
     if(!usesLeather() || countBuildings(BuildingType::Armory) == 0 || total(BuildingType::Farm) < 2
        || total(BuildingType::Well) == 0)
         return 0;
+    if(AIParams::get().leatherPigs == 0 && countBuildings(BuildingType::Hunter) == 0)
+        return 0; // Woher sollten die Felle kommen?
     if(total(BuildingType::Skinner) == 0 && (minersStarving() || numEconomy() < AIParams::get().leatherFromEconomy))
-        return 0; // Das Getreide fehlt für Brot
+        return 0;
     const int perChain = std::max(1, AIParams::get().armoriesPerLeatherChain);
     return std::max(1, (countBuildings(BuildingType::Armory) + perChain - 1) / perChain);
 }

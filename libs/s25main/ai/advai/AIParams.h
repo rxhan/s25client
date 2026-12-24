@@ -199,9 +199,9 @@ struct AIParams
     int wine = 1;
     std::array<int, MAX_PLAYERS> playerLeather = make_filled(1);
     std::array<int, MAX_PLAYERS> playerWine = make_filled(1);
-    int armoriesPerLeatherChain = 3; // je so viele Schmieden eine Kette vom Schwein bis zur Rüstung
+    int armoriesPerLeatherChain = 3; // je so viele Schmieden eine Kette vom Fell bis zur Rüstung
     int leatherFromEconomy = 45;     // ... und erst ab so vielen Betrieben
-    int leatherPigs = 1;             // 1 = mit eigener Schweinezucht, 0 = nur Felle von erlegtem Wild
+    int leatherPigs = 0;             // 1 = mit eigener Schweinezucht, 0 = nur Felle von erlegtem Wild
     int armorLimit = 30;             // ab so vielen Rüstungen im Lager pausiert die Kette, 0 = nie
     int templeFromEconomy = 60;      // Tempel erst ab so vielen Betrieben
     unsigned templeWaitGF = 36000;   // ... und wenn das Erz schon so lange fehlt

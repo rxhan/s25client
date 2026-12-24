@@ -430,7 +430,7 @@ private:
     // ---- Leder- und Weinwirtschaft (Addons, AdvancedAIPlayerAddons.cpp) ----
     bool usesLeather() const;
     bool usesWine() const;
-    /// So viele Ketten vom Schwein bis zur Rüstung
+    /// So viele Ketten vom Fell bis zur Rüstung
     int wantedLeatherChains() const;
     /// Schweinezuchten für diese Ketten
     int wantedLeatherPigFarms() const;

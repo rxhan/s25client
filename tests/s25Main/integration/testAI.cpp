@@ -1826,12 +1826,17 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsLeatherWorksOnlyWithAddon, AddonBuilding
 {
     addWares();
     addBuildings(BuildingType::Armory, 1);
-    // Pig farms are built close to farms
-    for(const int xOffset : {-6, 6})
+    addBuildings(BuildingType::Farm, 2);
+    // Without a forest the hunter would be given up
+    for(const MapPoint pt : world.getPointsInRadius(world.makeMapPoint(hqPos + Position(-15, 0)), 3))
     {
-        const MapPoint pos = world.makeMapPoint(hqPos + Position(xOffset, 0));
-        BOOST_TEST_REQUIRE(BuildingFactory::createBuilding(world, BuildingType::Farm, pos, curPlayer, Nation::Romans));
+        if(!world.getNode(pt).obj)
+            world.setNO(pt, new noTree(pt, 0, 3));
     }
+    // The skinner is built close to the hunter
+    const MapPoint hunterPos = world.makeMapPoint(hqPos + Position(-6, 0));
+    BOOST_TEST_REQUIRE(
+      BuildingFactory::createBuilding(world, BuildingType::Hunter, hunterPos, curPlayer, Nation::Romans));
     addBuildings(BuildingType::Well, 50);
     BOOST_TEST(!builds(BuildingType::Skinner, 8000));
     ggs.setSelection(AddonId::LEATHER, 1);

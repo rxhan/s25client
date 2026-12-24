@@ -1698,10 +1698,10 @@ std::vector<BuildingType> AdvancedAIPlayer::supplierTypes(BuildingType bt) const
         case B::PigFarm:       // Schwein<- Getreide
         case B::DonkeyBreeder: // Esel   <- Getreide
             return {B::Farm};
-        case B::Bakery: return {B::Mill};            // Brot   <- Mehl
-        case B::Mint: return {B::GoldMine};          // MÃ¼nzen <- Gold
-        case B::Slaughterhouse: return {B::PigFarm}; // Fleisch<- Schwein
-        case B::Skinner: return {B::PigFarm};
+        case B::Bakery: return {B::Mill};                // Brot   <- Mehl
+        case B::Mint: return {B::GoldMine};              // MÃ¼nzen <- Gold
+        case B::Slaughterhouse: return {B::PigFarm};     // Fleisch<- Schwein
+        case B::Skinner: return {B::PigFarm, B::Hunter}; // Felle <- Schwein, erlegtes Wild
         case B::Tannery: return {B::Skinner};
         case B::LeatherWorks: return {B::Tannery};
         case B::Winery: return {B::Vineyard};
