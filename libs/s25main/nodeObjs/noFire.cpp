@@ -84,7 +84,9 @@ void noFire::handleEvent(const unsigned /*id*/)
 {
     // End event: Remove from map and destroy
     RTTR_Assert(world->getNode(pos).obj == this);
-    world->setNO(pos, nullptr);
+    // Replays before 8.4 may have been recorded with the removal at the end of the GF, see destroy
+    if(world->getReplayCompatVersion() >= 4)
+        world->setNO(pos, nullptr);
     dead_event = nullptr;
     getEvMgr().addToKillList(this);
 }

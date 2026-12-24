@@ -1450,8 +1450,10 @@ unsigned nobBaseWarehouse::getAvailableFiguresForTrading(const Job job) const
 
     if(job == Job::Helper)
         return (inventory[Job::Helper] - 1) / 2; // need one as leader
-    else
-        return inventory[job];
+    // Replays before 8.4 may have been recorded with the number of helpers as an additional limit
+    if(world->getReplayCompatVersion() < 4)
+        return std::min(inventory[job], inventory[Job::Helper] - 1);
+    return inventory[job];
 }
 
 void nobBaseWarehouse::startTradeCaravane(const boost_variant2<GoodType, Job>& what, const unsigned count,

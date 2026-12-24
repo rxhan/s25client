@@ -34,10 +34,12 @@ EconomyModeHandler::EconomyModeHandler(unsigned endFrame) : endFrame(endFrame), 
       GoodType::Fish,  GoodType::Bread, GoodType::Wood,    GoodType::Boards, GoodType::Stones, GoodType::Grain,
       GoodType::Coins, GoodType::Gold,  GoodType::IronOre, GoodType::Coal,   GoodType::Meat,   GoodType::Ham};
 
-    if(leatheraddon::isAddonActive(*world))
+    // Replays before 8.4 may have been recorded without the goods of the addons
+    const bool useAddonGoods = world->getReplayCompatVersion() >= 4;
+    if(useAddonGoods && leatheraddon::isAddonActive(*world))
         commonGoodPool.insert(commonGoodPool.end(), {GoodType::Armor, GoodType::Skins, GoodType::Leather});
 
-    if(wineaddon::isAddonActive(*world))
+    if(useAddonGoods && wineaddon::isAddonActive(*world))
         commonGoodPool.insert(commonGoodPool.end(), {GoodType::Grapes, GoodType::Wine});
 
     constexpr unsigned numGoodTypesToCollect = 7;

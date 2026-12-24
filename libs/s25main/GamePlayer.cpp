@@ -2140,8 +2140,9 @@ void GamePlayer::testForEmergencyProgramm()
             sendPostMessage(std::make_unique<PostMsg>(
               world.getEvMgr().getCurrentGF(), _("The emergency program has been activated."), PostCategory::Economy));
 
-            // Handle wares already ordered
-            cancelWaresForEmergencyProtocol();
+            // Handle wares already ordered. Replays before 8.4 may have been recorded without this
+            if(world.getReplayCompatVersion() >= 4)
+                cancelWaresForEmergencyProtocol();
         }
     } else
     {
@@ -2319,7 +2320,8 @@ void GamePlayer::trade(nobBaseWarehouse* goalWh, const boost_variant2<GoodType, 
             tradePathCache.addEntry(tr.getTradePath(), getPlayerId());
 
             wh->startTradeCaravane(what, actualCount, tr, goalWh);
-            count -= actualCount;
+            // Replays before 8.4 may have been recorded with an underflow here
+            count -= (world.getReplayCompatVersion() >= 4) ? actualCount : available;
             if(count == 0)
                 return;
         }

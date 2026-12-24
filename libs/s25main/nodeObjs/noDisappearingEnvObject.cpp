@@ -55,7 +55,9 @@ void noDisappearingEnvObject::handleEvent(const unsigned /*id*/)
     if(disappearing)
     {
         RTTR_Assert(world->getNode(pos).obj == this);
-        world->setNO(pos, nullptr);
+        // Replays before 8.4 may have been recorded with the removal at the end of the GF, see destroy
+        if(world->getReplayCompatVersion() >= 4)
+            world->setNO(pos, nullptr);
         getEvMgr().addToKillList(this);
         dead_event = nullptr;
     } else

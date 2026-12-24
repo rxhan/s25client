@@ -31,6 +31,12 @@ struct PathConditionReachableWithStaticBlockers : PathConditionReachable
 bool doesReachablePathExist(const GameWorldBase& world, const MapPoint startPt, const MapPoint endPt, unsigned maxLen)
 {
     RTTR_Assert(startPt != endPt);
+    // Replays before 8.4 may have been recorded without considering static blockers
+    if(world.getReplayCompatVersion() < 4)
+    {
+        return world.getFreePathFinder().findPath(startPt, endPt, false, maxLen, nullptr, nullptr, nullptr,
+                                                  PathConditionReachable(world));
+    }
     return world.getFreePathFinder().findPath(startPt, endPt, false, maxLen, nullptr, nullptr, nullptr,
                                               PathConditionReachableWithStaticBlockers(world));
 }
