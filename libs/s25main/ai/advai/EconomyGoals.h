@@ -23,6 +23,8 @@ struct EconomyGoals
     helpers::EnumArray<bool, BuildingType> paused{};
     /// Münzen behalten, statt Soldaten damit zu befördern
     bool keepCoins = false;
+    /// Rüstungen behalten, statt sie Soldaten zu geben
+    bool keepArmor = false;
     /// Bretter und Steine behalten, statt damit zu bauen
     bool stopBuilding = false;
     /// Die Schlosserei stellt nur noch gesuchte Werkzeuge her
