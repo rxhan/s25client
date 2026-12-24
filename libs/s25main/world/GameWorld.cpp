@@ -420,7 +420,9 @@ void GameWorld::RecalcTerritory(const noBaseBuilding& building, TerritoryChangeR
     for(const MapPoint& curMapPt : ptsToHandle)
     {
         // Do not destroy the triggering building or its flag
-        DestroyPlayerRests(curMapPt, GetNode(curMapPt).owner, &building);
+        // A new harbor is not on the map yet, so its flag would look like the rest of an old building at the border
+        if(reason != TerritoryChangeReason::Build || curMapPt != building.GetFlagPos())
+            DestroyPlayerRests(curMapPt, GetNode(curMapPt).owner, &building);
 
         if(gi)
             gi->GI_UpdateMinimap(curMapPt);

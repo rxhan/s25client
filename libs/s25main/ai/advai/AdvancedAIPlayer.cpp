@@ -1611,6 +1611,7 @@ bool AdvancedAIPlayer::placeNear(BuildingType bt, const std::vector<MapPoint>& c
         return false;
 
     const ChainInfo& ci = chainOf(bt);
+    const bool canSupplyOverseas = BuildingProperties::IsMilitary(bt) || !hasEnoughSitesOverseas();
 
     // Alle geeigneten BauplÃ¤tze sammeln (nicht nur den besten), nach Score
     // sortieren und der Reihe nach versuchen, bis die StraÃŸenanbindung klappt.
@@ -1648,6 +1649,8 @@ bool AdvancedAIPlayer::placeNear(BuildingType bt, const std::vector<MapPoint>& c
     {
         const MapPoint pt = spot.pt;
         if(!canUseBq(aii.GetBuildingQuality(pt), ci.size) || isCutOff(gwb.GetNeighbour(pt, Direction::SouthEast)))
+            continue;
+        if(!canSupplyOverseas && !onSameLand(pt, startPositions_[playerId]))
             continue;
         if(isNearPendingSite(pt) || isReservedForHarbor(bt, pt) || !placementAllowed(bt, pt)
            || (!BuildingProperties::IsMilitary(bt) && isVacatedForMilitary(pt))
@@ -2894,7 +2897,7 @@ std::set<const noRoadNode*> AdvancedAIPlayer::connectedNodes(const std::vector<c
     std::set<const noRoadNode*> connected;
     std::vector<const noRoadNode*> open;
     const auto visit = [&](const noRoadNode* node) {
-        if(connected.insert(node).second)
+        if(node && connected.insert(node).second)
             open.push_back(node);
     };
     for(const noRoadNode* start : starts)
@@ -3004,7 +3007,8 @@ void AdvancedAIPlayer::adjustMidGarrisons()
 void AdvancedAIPlayer::buildLookoutTower()
 {
     constexpr int kMaxSites = 3;
-    if(AIParams::get().lookoutTowers == 0 || hasEnemyOnlyBySea() || !openingPlaced_ || !preparesAttacks()
+    if(AIParams::get().lookoutTowers == 0 || (hasEnemyOnlyBySea() && !hasBridgeheadHarbor()) || !openingPlaced_
+       || !preparesAttacks()
        || !aii.CanBuildBuildingtype(BuildingType::LookoutTower)
        || countSites(BuildingType::LookoutTower) + countPendingSites(BuildingType::LookoutTower) >= kMaxSites
        || !canAfford(BuildingType::LookoutTower))
