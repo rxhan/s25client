@@ -243,6 +243,8 @@ private:
     /// Ob Gold auf Inseln zurücksteht, weil Eisenerz ohne Kohle liegen bleibt: Ohne Waffen kommen keine
     /// Soldaten nach, die Münzen befördern könnten
     bool goldYieldsToCoal() const;
+    /// Tools and further workplaces pay off more than weapons at the start
+    bool growsEconomyFirst(int numWorkplaces) const;
     /// Land, das ohne dieses Gebäude verloren ginge. Leer: Es stehen eigene Gebäude darauf
     /// oder andere hängen an einem Weg, der dort entlangführt.
     boost::optional<int> landLostWithout(const nobMilitary& building) const;

@@ -1071,15 +1071,18 @@ int AdvancedAIPlayer::wantedCount(BuildingType bt) const
             pct += b->GetProductivity();
         return pct;
     };
+    const bool tooEarly = growsEconomyFirst(AIParams::get().weaponsFromEconomy);
+    if(tooEarly && (bt == BuildingType::Armory || bt == BuildingType::Brewery || bt == BuildingType::DonkeyBreeder))
+        return total(bt);
     auto plannedBreweries = [&]() {
-        if(total(BuildingType::Armory) == 0)
+        if(total(BuildingType::Armory) == 0 || tooEarly)
             return 0;
         const int armoryProductivity = productivePct(BuildingType::Armory);
         return std::max(1, armoryProductivity / 400);
     };
     auto plannedDonkeyBreeders = [&]() {
         int n = total(BuildingType::DonkeyBreeder);
-        if(total(BuildingType::Mill) == 0 || total(BuildingType::Bakery) == 0)
+        if(total(BuildingType::Mill) == 0 || total(BuildingType::Bakery) == 0 || tooEarly)
             return n;
         if(ggs.isEnabled(AddonId::MANUAL_ROAD_ENLARGEMENT))
             n = std::max(n, mil >= 16 ? 2 : 1);
@@ -2902,6 +2905,20 @@ void AdvancedAIPlayer::relocateSoldiers()
     nextRelocationGF_ = currentGF_ + kWaitGF;
 }
 
+bool AdvancedAIPlayer::growsEconomyFirst(int numWorkplaces) const
+{
+    // Mit sehr wenigen Startwaren fehlen Soldaten, um überhaupt Land für weitere Betriebe zu nehmen
+    if(numEconomy() >= numWorkplaces || ggs.startWares == StartWares::VLow
+       || currentGF_ >= static_cast<unsigned>(AIParams::get().economyFirstUntilGF))
+        return false;
+    const boost::optional<unsigned> strength = strengthPercent();
+    if(strength && static_cast<int>(*strength) < AIParams::get().economyFirstStrength)
+        return false;
+    // Mit einem Gegner in Reichweite zählen Waffen mehr als der Ausbau
+    constexpr unsigned kContactGF = 6000;
+    return lastContactGF_ == 0 || currentGF_ - lastContactGF_ >= kContactGF;
+}
+
 bool AdvancedAIPlayer::spreadsSoldiersTooThin() const
 {
     const AIParams& P = AIParams::get();
@@ -3714,7 +3731,8 @@ void AdvancedAIPlayer::adjustToolProduction()
 
     const bool canProduceToolsSoon = total(BuildingType::Metalworks) > 0 || desiredCount(BuildingType::Metalworks) > 0;
     const bool toolsBeforeWeapons =
-      P.toolPlan != 0 ? crucibleFirst || (demand[Tool::PickAxe] > 0 && staffableMiners < P.minersBeforeWeapons) :
+      P.toolPlan != 0 ? crucibleFirst || (demand[Tool::PickAxe] > 0 && staffableMiners < P.minersBeforeWeapons)
+                          || (toolPressure > 0 && growsEconomyFirst(P.economyBeforeWeapons)) :
                         toolPressure >= 8 && basicToolPressure >= 4;
     const bool pauseArmoriesForTools = canProduceToolsSoon && toolsBeforeWeapons && stock(GoodType::Iron) < 8;
     for(const nobUsual* armory : aii.GetBuildings(BuildingType::Armory))

@@ -280,20 +280,28 @@ void ReplayBattle::TrackMilitaryBuildings()
 void ReplayBattle::WriteWeaponChain(std::ostream& os, const GamePlayer& player)
 {
     // For each building: finished, under construction, sum of the productivity in percent
-    constexpr std::array<std::pair<BuildingType, const char*>, 14> chain = {{{BuildingType::Farm, "farm"},
-                                                                             {BuildingType::Mill, "mill"},
-                                                                             {BuildingType::Bakery, "bakery"},
-                                                                             {BuildingType::Fishery, "fishery"},
-                                                                             {BuildingType::Hunter, "hunter"},
-                                                                             {BuildingType::Brewery, "brewery"},
-                                                                             {BuildingType::CoalMine, "coal_mine"},
-                                                                             {BuildingType::IronMine, "iron_mine"},
-                                                                             {BuildingType::GoldMine, "gold_mine"},
-                                                                             {BuildingType::Ironsmelter, "smelter"},
-                                                                             {BuildingType::Mint, "mint"},
-                                                                             {BuildingType::Metalworks, "metalworks"},
-                                                                             {BuildingType::Armory, "armory"},
-                                                                             {BuildingType::Sawmill, "sawmill"}}};
+    constexpr std::array<std::pair<BuildingType, const char*>, 21> chain = {
+      {{BuildingType::Farm, "farm"},
+       {BuildingType::Mill, "mill"},
+       {BuildingType::Bakery, "bakery"},
+       {BuildingType::Fishery, "fishery"},
+       {BuildingType::Hunter, "hunter"},
+       {BuildingType::Brewery, "brewery"},
+       {BuildingType::CoalMine, "coal_mine"},
+       {BuildingType::IronMine, "iron_mine"},
+       {BuildingType::GoldMine, "gold_mine"},
+       {BuildingType::Ironsmelter, "smelter"},
+       {BuildingType::Mint, "mint"},
+       {BuildingType::Metalworks, "metalworks"},
+       {BuildingType::Armory, "armory"},
+       {BuildingType::Sawmill, "sawmill"},
+       {BuildingType::Woodcutter, "woodcutter"},
+       {BuildingType::Forester, "forester"},
+       {BuildingType::Quarry, "quarry"},
+       {BuildingType::Well, "well"},
+       {BuildingType::PigFarm, "pig_farm"},
+       {BuildingType::Slaughterhouse, "slaughterhouse"},
+       {BuildingType::DonkeyBreeder, "donkey_breeder"}}};
     const BuildingRegister& buildings = player.GetBuildingRegister();
     os << "\"chain\":{";
     for(const auto& entry : chain)
@@ -342,7 +350,10 @@ void ReplayBattle::TakeSnapshot()
            << people[Job::Officer] << "," << people[Job::General]
            << "],\"produced\":" << std::accumulate(produced.begin(), produced.end(), 0u)
            << ",\"boards\":" << produced[MERCHANDISE_BOARDS] << ",\"weapons\":" << produced[MERCHANDISE_WEAPONS]
-           << ",\"coins\":" << produced[MERCHANDISE_COINS] << ",\"captured\":[";
+           << ",\"coins\":" << produced[MERCHANDISE_COINS] << ",\"goods\":[";
+        for(unsigned i = 0; i < produced.size(); ++i)
+            ss << (i ? "," : "") << produced[i];
+        ss << "],\"sites\":" << player.GetBuildingRegister().GetBuildingSites().size() << ",\"captured\":[";
         for(unsigned i = 0; i < captured_[playerId].size(); ++i)
             ss << (i ? "," : "") << captured_[playerId][i];
         ss << "],";

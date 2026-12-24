@@ -446,6 +446,7 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIStopsMetalworksWithoutToolDemand, BiggerWorldW
 // Without miners there is neither iron nor gold, so the first iron is used for pickaxes
 BOOST_FIXTURE_TEST_CASE(AdvancedAIPausesArmoryForFirstMiners, BiggerWorldWithGCExecution)
 {
+    ggs.startWares = StartWares::VLow; // Otherwise the armory also waits for other tools
     auto* hq = world.GetSpecObj<nobBaseWarehouse>(hqPos);
     BOOST_TEST_REQUIRE(hq);
     const MapPoint armoryPos = world.MakeMapPoint(hqPos + Position(4, 0));
@@ -478,6 +479,40 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIPausesArmoryForFirstMiners, BiggerWorldWithGCE
     miners.people[Job::Miner] = 10;
     hq->AddToInventory(miners, true);
     BOOST_TEST(runUntilDisabledIs(false));
+}
+
+// More workplaces first yield more weapons later, unless soldiers are needed for the first land
+BOOST_FIXTURE_TEST_CASE(AdvancedAIGrowsEconomyBeforeWeapons, BiggerWorldWithGCExecution)
+{
+    GoodsAndPeopleCounts goods;
+    goods.goods[GoodType::Boards] = 200;
+    goods.goods[GoodType::Stones] = 200;
+    for(const Tool tool : helpers::enumRange<Tool>())
+        goods.goods[TOOL_TO_GOOD[tool]] = 20;
+    goods.people[Job::Helper] = 100;
+    world.GetSpecObj<nobBaseWarehouse>(hqPos)->AddToInventory(goods, true);
+    BOOST_TEST_REQUIRE(BuildingFactory::CreateBuilding(
+      world, BuildingType::Ironsmelter, world.MakeMapPoint(hqPos + Position(4, 0)), curPlayer, Nation::Romans));
+
+    const BuildingRegister& blds = world.GetPlayer(curPlayer).GetBuildingRegister();
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    const auto buildsArmory = [&]() {
+        for(unsigned gf = 0; gf < 3000; gf++)
+        {
+            em.ExecuteNextGF();
+            ai.RunGF(em.GetCurrentGF(), true);
+            for(gc::GameCommandPtr& gc : ai.FetchGameCommands())
+                gc->Execute(world, curPlayer);
+            if(containsBldType(blds.GetBuildingSites(), BuildingType::Armory))
+                return true;
+        }
+        return false;
+    };
+    ggs.startWares = StartWares::Low;
+    BOOST_TEST(!buildsArmory());
+    BOOST_TEST(!blds.GetBuildingSites().empty());
+    ggs.startWares = StartWares::VLow;
+    BOOST_TEST(buildsArmory());
 }
 
 // Iron ore is useless without coal, so the food goes to the coal mines if ore is piling up
