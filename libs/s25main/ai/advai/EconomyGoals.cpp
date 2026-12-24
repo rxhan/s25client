@@ -111,7 +111,7 @@ namespace {
     }
 } // namespace
 
-EconomyGoals planEconomyGoals(const std::vector<GoodType>& goodsToCollect, boost::optional<unsigned> minutesLeft,
+EconomyGoals planEconomyGoals(const std::vector<GoodType>& goodsToCollect, std::optional<unsigned> minutesLeft,
                               unsigned stopMinutes)
 {
     EconomyGoals goals;

@@ -6,28 +6,29 @@
 
 FramesInfo::FramesInfo()
 {
-    Clear();
+    clear();
 }
 
-void FramesInfo::Clear()
+void FramesInfo::clear()
 {
-    // Default GF len of 20
-    gf_length = milliseconds32_t(20);
+    using namespace std::chrono_literals;
+    // Default GF len
+    gf_length = 20ms;
     gfLengthReq = gf_length;
     nwf_length = 0;
-    frameTime = milliseconds32_t::zero();
+    frameTime = frameTime.zero();
     lastTime = UsedClock::time_point();
     isPaused = false;
 }
 
 FramesInfoClient::FramesInfoClient()
 {
-    Clear();
+    clear();
 }
 
-void FramesInfoClient::Clear()
+void FramesInfoClient::clear()
 {
-    FramesInfo::Clear();
+    FramesInfo::clear();
     forcePauseStart = UsedClock::time_point();
-    forcePauseLen = milliseconds32_t::zero();
+    forcePauseLen = forcePauseLen.zero();
 }

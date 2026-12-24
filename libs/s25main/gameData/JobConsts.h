@@ -10,8 +10,8 @@
 #include "gameTypes/GoodTypes.h"
 #include "gameTypes/JobTypes.h"
 #include "gameTypes/Nation.h"
-#include <boost/optional/optional.hpp>
 #include <array>
+#include <optional>
 
 extern const helpers::EnumArray<std::string, Job> JOB_NAMES;
 
@@ -19,7 +19,7 @@ extern const helpers::EnumArray<std::string, Job> JOB_NAMES;
 struct JobConst
 {
     /// Tool required to recruit this job (helper + tool = new worker). Empty if recruiting is not possible
-    boost::optional<GoodType> tool;
+    std::optional<GoodType> tool;
     /// Duration of working and waiting (before and between work steps) in GFs
     unsigned short work_length, wait1_length, wait2_length;
 };
@@ -45,8 +45,14 @@ public:
 extern const helpers::EnumArray<JobConst, Job> JOB_CONSTS;
 extern const helpers::EnumArray<JobSpriteData, Job> JOB_SPRITE_CONSTS;
 
-/// Katapultmann-Wartezeit
-const unsigned CATAPULT_WAIT1_LENGTH = 1300; // eigenlich 310 - aber hochgestellt wegen zu schneller Warenverteilung
+/// Distance in which miners use resources, also other "digging" jobs like wells
+constexpr unsigned MINER_RADIUS = 2;
+/// Maximum distance to a target the catapult can attack
+constexpr unsigned CATAPULT_MAX_TARGET_RANGE = 13;
+/// Search radius for animals (hunter, skinner)
+constexpr unsigned ANIMAL_RADIUS = 19;
+/// Time in GFs the catapult needs to wait before shooting (after aiming)
+const unsigned CATAPULT_WAIT1_LENGTH = 1300; // actually 310 - but increased due to too fast goods distribution
 
 /// Position of the ware on a donkey per direction and animation step
 const helpers::EnumArray<std::array<DrawPoint, 8>, Direction> WARE_POS_DONKEY = {{

@@ -1,10 +1,10 @@
-// Kommentare der AdvancedAI im allgemeinen Chat: wechselnde Begrüßung und Sprüche zu
+// Kommentare der AdvancedAI im allgemeinen chat: wechselnde Begrüßung und Sprüche zu
 // Wendepunkten der Partie. Ohne Zugriff auf die Spielwelt -> einzeln testbar.
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
-#include <boost/optional.hpp>
+#include <optional>
 #include <random>
 #include <string>
 #include <vector>
@@ -43,9 +43,9 @@ public:
     /// Eine andere KI hat etwas an alle geschrieben
     void onOtherAIMessage(const std::string& text);
     /// Militärstärke in Prozent des stärksten Gegners, leer = unbekannt
-    void updateStrength(boost::optional<unsigned> percent, unsigned gf);
+    void updateStrength(std::optional<unsigned> percent, unsigned gf);
     /// Liefert den Spruch, der jetzt fällig ist
-    boost::optional<std::string> poll(unsigned gf);
+    std::optional<std::string> poll(unsigned gf);
 
 private:
     struct Pending
@@ -63,8 +63,8 @@ private:
     std::vector<std::string> heardLines_; ///< schon gefallene Sprüche, um sie nicht zu wiederholen
     bool conquered_ = false, lost_ = false;
     /// 1 = zuletzt klar vorn, -1 = klar hinten, 0 = ausgeglichen, leer = noch nicht erfasst
-    boost::optional<int> balance_;
-    boost::optional<unsigned> lastMessageGF_;
+    std::optional<int> balance_;
+    std::optional<unsigned> lastMessageGF_;
 };
 
 } // namespace advai

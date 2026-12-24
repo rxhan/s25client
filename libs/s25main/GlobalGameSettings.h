@@ -24,8 +24,8 @@ public:
     GlobalGameSettings& operator=(GlobalGameSettings&&) noexcept;
 
     /// Serialisierung und Deserialisierung
-    void Serialize(Serializer& ser) const;
-    void Deserialize(Serializer& ser);
+    void serialize(Serializer& ser) const;
+    void deserialize(Serializer& ser);
 
     GameSpeed speed;
     GameObjective objective;
@@ -38,6 +38,8 @@ public:
     unsigned getNumAddons() const { return addons.size(); }
     const Addon* getAddon(unsigned idx, unsigned& status) const;
     const Addon* getAddon(unsigned idx) const;
+    const Addon* getAddon(AddonId id, unsigned& status) const;
+    const Addon* getAddon(AddonId id) const;
 
     void registerAllAddons();
 
@@ -47,17 +49,20 @@ public:
     bool isEnabled(AddonId id) const;
     unsigned getSelection(AddonId id) const;
     void setSelection(AddonId id, unsigned selection);
+    /// Apply the removed global INEXHAUSTIBLE_MINES addon: make every mine type that is still at its default behavior
+    /// inexhaustible. Used to migrate old settings, savegames and Lua scripts.
+    void applyLegacyInexhaustibleMines();
 
     /// loads the saved addon configuration from the SETTINGS.
-    void LoadSettings();
+    void loadSettings();
     /// saves the current addon configuration to the SETTINGS.
-    void SaveSettings() const;
+    void saveSettings() const;
 
     /// Get current maximum rank for soldiers
     /// 0 = Private, 1 = Private First Class, ...
-    unsigned GetMaxMilitaryRank() const;
+    unsigned getMaxMilitaryRank() const;
     /// Returns number of scouts required for exploration expeditions
-    unsigned GetNumScoutsExpedition() const;
+    unsigned getNumScoutsExpedition() const;
 
 private:
     struct AddonWithState
@@ -69,8 +74,8 @@ private:
     };
 
     void registerAddon(std::unique_ptr<Addon> addon);
-    const AddonWithState* getAddon(AddonId id) const;
-    AddonWithState* getAddon(AddonId id);
+    AddonWithState* findAddon(AddonId id);
+    const AddonWithState* findAddon(AddonId id) const;
 
     std::vector<AddonWithState> addons;
 };

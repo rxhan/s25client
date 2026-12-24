@@ -82,22 +82,22 @@ struct RttrExitException : std::exception
 };
 
 namespace {
-void WaitForEnter()
+void waitForEnter()
 {
     static bool waited = false;
     if(waited)
         return;
     waited = true;
-    bnw::cout << "\n\nPress ENTER to close this window . . ." << std::endl;
+    bnw::cerr << "\n\nPress ENTER to close this window . . .\n";
     bnw::cin.clear();
     bnw::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
     bnw::cin.get();
 }
 
-std::string GetProgramDescription()
+std::string getProgramDescription()
 {
     std::stringstream s;
-    s << rttr::version::GetTitle() << " v" << rttr::version::GetVersion() << "-" << rttr::version::GetRevision() << "\n"
+    s << rttr::version::getTitle() << " v" << rttr::version::getVersion() << "-" << rttr::version::getRevision() << "\n"
       << "Compiled with " << System::getCompilerName() << " for " << System::getOSName();
     return s.str();
 }
@@ -112,7 +112,7 @@ std::string GetProgramDescription()
  *  @param[in] exception_type    Typ der Exception (siehe GetExceptionCode)
  *  @param[in] exception_pointer Genaue Beschreibung der Exception (siehe GetExceptionInformation)
  */
-void CExceptionHandler(unsigned exception_type, _EXCEPTION_POINTERS* exception_pointer)
+void cExceptionHandler(unsigned exception_type, _EXCEPTION_POINTERS* exception_pointer)
 {
     fatal_error("C-Exception caught\n");
 }
@@ -173,7 +173,7 @@ void showCrashMessage()
 
 void handleException(void* pCtx = nullptr) noexcept
 {
-    const auto stacktrace = DebugInfo::GetStackTrace(pCtx);
+    const auto stacktrace = DebugInfo::getStackTrace(pCtx);
     try
     {
         LogTarget target = (LOG.getFileWriter()) ? LogTarget::FileAndStderr : LogTarget::Stderr;
@@ -186,8 +186,8 @@ void handleException(void* pCtx = nullptr) noexcept
         if(shouldSendDebugData())
         {
             DebugInfo di;
-            di.SendReplay();
-            di.SendStackTrace(stacktrace);
+            di.sendReplay();
+            di.sendStackTrace(stacktrace);
         }
     } catch(...)
     { //-V565
@@ -198,27 +198,27 @@ void handleException(void* pCtx = nullptr) noexcept
 }
 
 #ifdef _MSC_VER
-LONG WINAPI ExceptionHandler(LPEXCEPTION_POINTERS info)
+LONG WINAPI exceptionHandler(LPEXCEPTION_POINTERS info)
 {
     handleException(info->ContextRecord);
     terminateProgramm();
     return EXCEPTION_EXECUTE_HANDLER;
 }
 #else
-[[noreturn]] void ExceptionHandler(int /*sig*/)
+[[noreturn]] void exceptionHandler(int /*sig*/)
 {
     handleException();
     terminateProgramm();
 }
 #endif
 
-void InstallSignalHandlers()
+void installSignalHandlers()
 {
 #ifdef _WIN32
-    SetConsoleCtrlHandler(ConsoleSignalHandler, TRUE);
+    SetConsoleCtrlHandler(consoleSignalHandler, TRUE);
 #else
     struct sigaction sa;
-    sa.sa_handler = ConsoleSignalHandler;
+    sa.sa_handler = consoleSignalHandler;
     sa.sa_flags = 0; // SA_RESTART would not allow to interrupt connect call;
     sigemptyset(&sa.sa_mask);
 
@@ -228,10 +228,10 @@ void InstallSignalHandlers()
 #endif
 
 #ifdef _MSC_VER
-    SetUnhandledExceptionFilter(ExceptionHandler);
+    SetUnhandledExceptionFilter(exceptionHandler);
 #    ifdef _DEBUG
 #        ifdef RTTR_HWETRANS
-    _set_se_translator(CExceptionHandler);
+    _set_se_translator(cExceptionHandler);
 #        endif // RTTR_HWETRANS
 #        ifdef RTTR_CRTDBG
     // Enable Memory-Leak-Detection
@@ -240,46 +240,19 @@ void InstallSignalHandlers()
 #    endif     // _DEBUG
 
 #else
-    signal(SIGSEGV, ExceptionHandler);
+    signal(SIGSEGV, exceptionHandler);
 #endif // _MSC_VER
-}
-
-void UninstallSignalHandlers()
-{
-#ifdef _WIN32
-    SetConsoleCtrlHandler(ConsoleSignalHandler, FALSE);
-#else
-    struct sigaction sa;
-    sa.sa_handler = SIG_DFL;
-    sa.sa_flags = 0; // SA_RESTART would not allow to interrupt connect call;
-    sigemptyset(&sa.sa_mask);
-
-    sigaction(SIGINT, &sa, nullptr);
-    sigaction(SIGPIPE, &sa, nullptr);
-    sigaction(SIGALRM, &sa, nullptr);
-#endif // _WIN32
-
-#ifdef _MSC_VER
-    SetUnhandledExceptionFilter(nullptr);
-#else
-    signal(SIGSEGV, SIG_DFL);
-#endif
 }
 
 /**
  *  Exit-Handler, wird bei @p exit ausgeführt.
  */
-void ExitHandler()
+void exitHandler()
 {
-    Socket::Shutdown();
-    UninstallSignalHandlers();
-
-#ifdef _DEBUG
-    WaitForEnter();
-#endif
+    Socket::shutdown();
 }
 
-void SetAppSymbol()
+void setAppSymbol()
 {
 #ifdef _WIN32
     // set console window icon
@@ -290,7 +263,7 @@ void SetAppSymbol()
 #endif // _WIN32
 }
 
-bool MigrateFilesAndDirectories()
+bool migrateFilesAndDirectories()
 {
     struct MigrationEntry
     {
@@ -323,7 +296,7 @@ bool MigrateFilesAndDirectories()
     {
         for(const MigrationEntry& entry : migrations)
         {
-            const bfs::path oldName = RTTRCONFIG.ExpandPath(entry.oldName);
+            const bfs::path oldName = RTTRCONFIG.expandPath(entry.oldName);
             if(!exists(oldName))
                 continue;
             if(entry.isFolder && !is_directory(oldName))
@@ -338,7 +311,7 @@ bool MigrateFilesAndDirectories()
                     throw std::runtime_error(helpers::format("Failed to delete %1%: %2%", oldName, ec.message()));
             } else
             {
-                const bfs::path newName = RTTRCONFIG.ExpandPath(entry.newName);
+                const bfs::path newName = RTTRCONFIG.expandPath(entry.newName);
                 if(exists(newName))
                 {
                     throw std::runtime_error(helpers::format(
@@ -364,23 +337,24 @@ bool MigrateFilesAndDirectories()
     return true;
 }
 
-bool InitDirectories()
+bool initDirectories()
 {
     // Note: Do not use logger yet. Filepath may not exist
     const auto curPath = bfs::current_path();
     LOG.write("Starting in %1%\n", LogTarget::Stdout) % curPath;
 
-    if(!MigrateFilesAndDirectories())
+    if(!migrateFilesAndDirectories())
         return false;
 
     // Create all required/useful folders
-    const std::array<std::string, 10> dirs = {
-      {s25::folders::config, s25::folders::logs, s25::folders::mapsOwn, s25::folders::mapsPlayed, s25::folders::replays,
-       s25::folders::save, s25::folders::assetsUserOverrides, s25::folders::screenshots, s25::folders::playlists}};
+    const std::array<std::string, 10> dirs = {{s25::folders::config, s25::folders::logs, s25::folders::mapsOwn,
+                                               s25::folders::mapsPlayed, s25::folders::replays, s25::folders::save,
+                                               s25::folders::assetsUserOverrides, s25::folders::screenshots,
+                                               s25::folders::playlists, s25::folders::addonPresets}};
 
     for(const std::string& rawDir : dirs)
     {
-        const bfs::path dir = RTTRCONFIG.ExpandPath(rawDir);
+        const bfs::path dir = RTTRCONFIG.expandPath(rawDir);
         boost::system::error_code ec;
         bfs::create_directories(dir, ec);
         if(ec != boost::system::errc::success)
@@ -399,14 +373,14 @@ bool InitDirectories()
         }
     }
     LOG.write("Directory for user data (config etc.): %1%\n", LogTarget::Stdout)
-      % RTTRCONFIG.ExpandPath(s25::folders::config);
+      % RTTRCONFIG.expandPath(s25::folders::config);
 
     // Write this to file too, after folders are created
-    LOG.setLogFilepath(RTTRCONFIG.ExpandPath(s25::folders::logs));
+    LOG.setLogFilepath(RTTRCONFIG.expandPath(s25::folders::logs));
     try
     {
         LOG.open();
-        LOG.write("%1%\n\n", LogTarget::File) % GetProgramDescription();
+        LOG.write("%1%\n\n", LogTarget::File) % getProgramDescription();
         LOG.write("Starting in %1%\n", LogTarget::File) % curPath;
     } catch(const std::exception& e)
     {
@@ -417,12 +391,12 @@ bool InitDirectories()
     return true;
 }
 
-bool InitGame(GameManager& gameManager)
+bool initGame(GameManager& gameManager)
 {
     libsiedler2::setAllocator(new GlAllocator());
 
     // Socketzeug initialisieren
-    if(!Socket::Initialize())
+    if(!Socket::initialize())
     {
         s25util::error("Could not init sockets!");
         s25util::error("Failed to start the game");
@@ -430,7 +404,7 @@ bool InitGame(GameManager& gameManager)
     }
 
     // Spiel starten
-    if(!gameManager.Start())
+    if(!gameManager.start())
     {
         s25util::error("Failed to start the game");
         return false;
@@ -438,18 +412,18 @@ bool InitGame(GameManager& gameManager)
     return true;
 }
 
-int RunProgram(po::variables_map& options)
+int runProgram(po::variables_map& options)
 {
-    LOG.write("%1%\n\n", LogTarget::Stdout) % GetProgramDescription();
+    LOG.write("%1%\n\n", LogTarget::Stdout) % getProgramDescription();
     if(!LocaleHelper::init())
         return 1;
-    if(!RTTRCONFIG.Init())
+    if(!RTTRCONFIG.init())
         return 1;
-    SetAppSymbol();
-    InstallSignalHandlers();
+    setAppSymbol();
+    installSignalHandlers();
     // Exit-Handler initialisieren
-    atexit(&ExitHandler);
-    if(!InitDirectories())
+    atexit(&exitHandler);
+    if(!initDirectories())
         return 1;
 
     // Zufallsgenerator initialisieren (Achtung: nur für Animations-Offsets interessant, für alles andere
@@ -460,7 +434,7 @@ int RunProgram(po::variables_map& options)
     {
         try
         {
-            convertAndSaveSounds(RTTRCONFIG, RTTRCONFIG.ExpandPath("<RTTR_USERDATA>/convertedSoundeffects"));
+            convertAndSaveSounds(RTTRCONFIG, RTTRCONFIG.expandPath("<RTTR_USERDATA>/convertedSoundeffects"));
             return 0;
         } catch(const std::runtime_error& e)
         {
@@ -473,7 +447,7 @@ int RunProgram(po::variables_map& options)
                                                       WINDOWMANAGER);
     try
     {
-        if(!InitGame(gameManager))
+        if(!initGame(gameManager))
             return 2;
 
         if(options.count("map"))
@@ -482,13 +456,13 @@ int RunProgram(po::variables_map& options)
             if(options.count("ai"))
                 aiPlayers = options["ai"].as<std::vector<std::string>>();
 
-            if(!QuickStartGame(options["map"].as<std::string>(), aiPlayers))
+            if(!quickStartGame(options["map"].as<std::string>(), aiPlayers))
                 return 1;
         }
 
         // Hauptschleife
 
-        while(gameManager.Run())
+        while(gameManager.run())
         {
 #ifndef _WIN32
             killme = false;
@@ -496,7 +470,7 @@ int RunProgram(po::variables_map& options)
         }
 
         // Spiel beenden
-        gameManager.Stop();
+        gameManager.stop();
         libsiedler2::setAllocator(nullptr);
     } catch(const RTTR_AssertError& error)
     {
@@ -560,14 +534,14 @@ int main(int argc, char** argv)
     }
     if(options.count("version"))
     {
-        bnw::cout << GetProgramDescription() << std::endl;
+        bnw::cout << getProgramDescription() << std::endl;
         return 0;
     }
 
     int result;
     try
     {
-        result = RunProgram(options);
+        result = runProgram(options);
     } catch(const RttrExitException& e)
     {
         result = e.code;
@@ -583,7 +557,7 @@ int main(int argc, char** argv)
         result = 1;
     }
     if(result)
-        WaitForEnter();
+        waitForEnter();
 
     return result;
 }

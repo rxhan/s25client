@@ -9,7 +9,7 @@
 #include "gameTypes/AIInfo.h"
 #include <cstdlib>
 
-std::unique_ptr<AIPlayer> AIFactory::Create(const AI::Info& aiInfo, unsigned playerId, const GameWorldBase& world)
+std::unique_ptr<AIPlayer> AIFactory::create(const AI::Info& aiInfo, unsigned playerId, const GameWorldBase& world)
 {
     switch(aiInfo.type)
     {

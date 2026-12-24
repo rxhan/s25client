@@ -29,26 +29,26 @@ namespace advai {
 
 bool AdvancedAIPlayer::isBuildableWithoutObstacles(MapPoint pt) const
 {
-    for(const DescIdx<TerrainDesc> terrain : gwb.GetTerrainsAround(pt))
-        if(!gwb.GetDescription().get(terrain).Is(ETerrain::Buildable))
+    for(const DescIdx<TerrainDesc> terrain : gwb.getTerrainsAround(pt))
+        if(!gwb.getDescription().get(terrain).is(ETerrain::Buildable))
             return false;
     // Wie in BQCalculator: Die Flagge darf kaum höher liegen, die Nachbarn nicht zu steil sein
-    const int altitude = gwb.GetNode(pt).altitude;
-    if(gwb.GetNode(gwb.GetNeighbour(pt, Direction::SouthEast)).altitude > altitude + 1)
+    const int altitude = gwb.getNode(pt).altitude;
+    if(gwb.getNode(gwb.getNeighbour(pt, Direction::SouthEast)).altitude > altitude + 1)
         return false;
-    const auto neighbours = gwb.GetNeighbours(pt);
+    const auto neighbours = gwb.getNeighbours(pt);
     return std::all_of(neighbours.begin(), neighbours.end(),
-                       [&](MapPoint n) { return std::abs(gwb.GetNode(n).altitude - altitude) <= 3; });
+                       [&](MapPoint n) { return std::abs(gwb.getNode(n).altitude - altitude) <= 3; });
 }
 
 std::vector<MapPoint> AdvancedAIPlayer::positionsOf(BuildingType bt) const
 {
     std::vector<MapPoint> result;
-    for(const nobUsual* bld : aii.GetBuildings(bt))
-        result.push_back(bld->GetPos());
-    for(const noBuildingSite* site : aii.GetBuildingSites())
-        if(site->GetBuildingType() == bt)
-            result.push_back(site->GetPos());
+    for(const nobUsual* bld : aii.getBuildings(bt))
+        result.push_back(bld->getPos());
+    for(const noBuildingSite* site : aii.getBuildingSites())
+        if(site->getBuildingType() == bt)
+            result.push_back(site->getPos());
     for(const PendingSite& site : pendingSites_)
         if(site.type == bt)
             result.push_back(site.pos);
@@ -60,33 +60,33 @@ std::vector<MapPoint> AdvancedAIPlayer::possibleMilitarySites() const
     constexpr unsigned kClaimRadius = 8; // Baracke
     constexpr unsigned kFrontDepth = 4;
     std::vector<MapPoint> military;
-    if(const nobHQ* hq = aii.GetHeadquarter())
-        military.push_back(hq->GetPos());
-    for(const nobMilitary* mb : aii.GetMilitaryBuildings())
-        military.push_back(mb->GetPos());
-    for(const noBuildingSite* site : aii.GetBuildingSites())
-        if(BuildingProperties::IsMilitary(site->GetBuildingType()))
-            military.push_back(site->GetPos());
+    if(const nobHQ* hq = aii.getHeadquarter())
+        military.push_back(hq->getPos());
+    for(const nobMilitary* mb : aii.getMilitaryBuildings())
+        military.push_back(mb->getPos());
+    for(const noBuildingSite* site : aii.getBuildingSites())
+        if(BuildingProperties::isMilitary(site->getBuildingType()))
+            military.push_back(site->getPos());
     for(const PendingSite& site : pendingSites_)
-        if(BuildingProperties::IsMilitary(site.type))
+        if(BuildingProperties::isMilitary(site.type))
             military.push_back(site.pos);
     const unsigned spacing = militarySpacing();
 
     std::vector<MapPoint> result;
-    RTTR_FOREACH_PT(MapPoint, gwb.GetSize())
+    RTTR_FOREACH_PT(MapPoint, gwb.getSize())
     {
-        if(!aii.IsOwnTerritory(pt) || !isBuildableWithoutObstacles(pt)
-           || !aii.IsOwnTerritory(gwb.GetNeighbour(pt, Direction::SouthEast)))
+        if(!aii.isOwnTerritory(pt) || !isBuildableWithoutObstacles(pt)
+           || !aii.isOwnTerritory(gwb.getNeighbour(pt, Direction::SouthEast)))
             continue;
         const std::vector<MapPoint> nearby = collectPoints(pt, kFrontDepth);
-        if(std::all_of(nearby.begin(), nearby.end(), [&](MapPoint n) { return aii.IsOwnTerritory(n); })
+        if(std::all_of(nearby.begin(), nearby.end(), [&](MapPoint n) { return aii.isOwnTerritory(n); })
            || std::any_of(military.begin(), military.end(),
-                          [&](MapPoint other) { return gwb.CalcDistance(pt, other) < spacing; })
-           || gwb.IsMilitaryBuildingNearNode(pt, playerId))
+                          [&](MapPoint other) { return gwb.calcDistance(pt, other) < spacing; })
+           || gwb.isMilitaryBuildingNearNode(pt, playerId))
             continue;
         const std::vector<MapPoint> area = collectPoints(pt, kClaimRadius);
         const auto landGain = std::count_if(area.begin(), area.end(), [&](MapPoint n) {
-            return gwb.GetNode(n).owner == 0 && isBuildableWithoutObstacles(n);
+            return gwb.getNode(n).owner == 0 && isBuildableWithoutObstacles(n);
         });
         if(landGain >= AIParams::get().minExpansionLandGain)
             result.push_back(pt);
@@ -107,21 +107,21 @@ void AdvancedAIPlayer::clearMilitarySites(bool foundMilitarySite)
         return;
     nextSiteClearingGF_ = currentGF_ + kInterval;
 
-    const auto isTree = [&](MapPoint pt) { return gwb.GetNO(pt)->GetType() == NodalObjectType::Tree; };
-    const auto isGranite = [&](MapPoint pt) { return gwb.GetNO(pt)->GetType() == NodalObjectType::Granite; };
+    const auto isTree = [&](MapPoint pt) { return gwb.getNO(pt)->getType() == NodalObjectType::Tree; };
+    const auto isGranite = [&](MapPoint pt) { return gwb.getNO(pt)->getType() == NodalObjectType::Granite; };
     // Je Hindernis: so viele Plätze für Militärgebäude versperrt es
-    const std::size_t numNodes = static_cast<std::size_t>(gwb.GetWidth()) * gwb.GetHeight();
+    const std::size_t numNodes = static_cast<std::size_t>(gwb.getWidth()) * gwb.getHeight();
     std::vector<int> blockedByTree(numNodes, 0), blockedByGranite(numNodes, 0);
     std::vector<MapPoint> trees, granite;
     const auto add = [&](std::vector<int>& numBlocked, std::vector<MapPoint>& obstacles, MapPoint pt) {
-        if(numBlocked[gwb.GetIdx(pt)]++ == 0)
+        if(numBlocked[gwb.getIdx(pt)]++ == 0)
             obstacles.push_back(pt);
     };
     const std::vector<MapPoint> sites = possibleMilitarySites();
     for(const MapPoint pt : sites)
     {
-        const MapPoint flag = gwb.GetNeighbour(pt, Direction::SouthEast);
-        if(canUseBq(aii.GetBuildingQuality(pt), BuildingQuality::Hut))
+        const MapPoint flag = gwb.getNeighbour(pt, Direction::SouthEast);
+        if(canUseBq(aii.getBuildingQuality(pt), BuildingQuality::Hut))
         {
             if(!isKnownUnreachable(pt))
                 return; // Hier lässt sich noch bauen
@@ -160,26 +160,26 @@ void AdvancedAIPlayer::giveUpBlockingBuilding(const std::vector<MapPoint>& sites
         // Das einzige seiner Art hält die Versorgung am Laufen
         if(countBuildings(bt) < 2)
             continue;
-        for(const nobUsual* bld : aii.GetBuildings(bt))
-            if(helpers::contains(sites, bld->GetPos()) && (!best || cost(bt) < cost(best->GetBuildingType())))
+        for(const nobUsual* bld : aii.getBuildings(bt))
+            if(helpers::contains(sites, bld->getPos()) && (!best || cost(bt) < cost(best->getBuildingType())))
                 best = bld;
     }
     if(!best)
         return;
     nextGiveUpGF_ = currentGF_ + kInterval;
-    vacatedSite_ = best->GetPos();
+    vacatedSite_ = best->getPos();
     aii.DestroyBuilding(best);
 }
 
 bool AdvancedAIPlayer::isVacatedForMilitary(MapPoint pt) const
 {
-    return vacatedSite_.isValid() && currentGF_ < nextGiveUpGF_ && gwb.CalcDistance(pt, vacatedSite_) <= 2;
+    return vacatedSite_.isValid() && currentGF_ < nextGiveUpGF_ && gwb.calcDistance(pt, vacatedSite_) <= 2;
 }
 
 void AdvancedAIPlayer::clearObstacles(BuildingType bt, std::vector<MapPoint> obstacles,
                                       const std::vector<int>& numBlockedSites, int maxHuts)
 {
-    if(obstacles.empty() || !aii.CanBuildBuildingtype(bt) || !canAfford(bt) || total(bt) >= staffableCount(bt))
+    if(obstacles.empty() || !aii.canBuildBuildingtype(bt) || !canAfford(bt) || total(bt) >= staffableCount(bt))
         return;
     constexpr unsigned kWorkRadius = 6;
     constexpr unsigned kMinSpacing = 4;
@@ -189,13 +189,13 @@ void AdvancedAIPlayer::clearObstacles(BuildingType bt, std::vector<MapPoint> obs
 
     // Was vorhandene Hütten schon wegräumen
     const std::vector<MapPoint> huts = positionsOf(bt);
-    const auto covers = [&](MapPoint hut, MapPoint obstacle) { return gwb.CalcDistance(hut, obstacle) <= kWorkRadius; };
+    const auto covers = [&](MapPoint hut, MapPoint obstacle) { return gwb.calcDistance(hut, obstacle) <= kWorkRadius; };
     const auto numClearing = std::count_if(huts.begin(), huts.end(), [&](MapPoint hut) {
         return std::any_of(obstacles.begin(), obstacles.end(), [&](MapPoint pt) { return covers(hut, pt); });
     });
     if(numClearing >= maxHuts)
         return;
-    helpers::erase_if(obstacles, [&](MapPoint pt) {
+    helpers::eraseIf(obstacles, [&](MapPoint pt) {
         return std::any_of(huts.begin(), huts.end(), [&](MapPoint hut) { return covers(hut, pt); });
     });
 
@@ -205,24 +205,24 @@ void AdvancedAIPlayer::clearObstacles(BuildingType bt, std::vector<MapPoint> obs
     {
         for(const MapPoint pt : collectPoints(obstacle, kWorkRadius))
         {
-            char& alreadySeen = seen[gwb.GetIdx(pt)];
+            char& alreadySeen = seen[gwb.getIdx(pt)];
             if(alreadySeen)
                 continue;
             alreadySeen = 1;
-            if(!aii.IsOwnTerritory(pt) || !canUseBq(aii.GetBuildingQuality(pt), BuildingQuality::Hut)
+            if(!aii.isOwnTerritory(pt) || !canUseBq(aii.getBuildingQuality(pt), BuildingQuality::Hut)
                || isKnownUnreachable(pt) || isNearPendingSite(pt) || isReservedForHarbor(bt, pt)
-               || isCutOff(gwb.GetNeighbour(pt, Direction::SouthEast)) || !placementAllowed(bt, pt)
+               || isCutOff(gwb.getNeighbour(pt, Direction::SouthEast)) || !placementAllowed(bt, pt)
                || std::any_of(huts.begin(), huts.end(),
-                              [&](MapPoint hut) { return gwb.CalcDistance(pt, hut) < kMinSpacing; }))
+                              [&](MapPoint hut) { return gwb.calcDistance(pt, hut) < kMinSpacing; }))
                 continue;
             const std::vector<MapPoint> area = collectPoints(pt, kWorkRadius);
             const int value = std::accumulate(
-              area.begin(), area.end(), 0, [&](int sum, MapPoint n) { return sum + numBlockedSites[gwb.GetIdx(n)]; });
+              area.begin(), area.end(), 0, [&](int sum, MapPoint n) { return sum + numBlockedSites[gwb.getIdx(n)]; });
             if(value < kMinValue)
                 continue;
             // Je weniger sonst noch herumsteht, desto schneller ist der Platz frei
             const auto numObstacles = static_cast<int>(
-              std::count_if(area.begin(), area.end(), [&](MapPoint n) { return gwb.GetNO(n)->GetType() == type; }));
+              std::count_if(area.begin(), area.end(), [&](MapPoint n) { return gwb.getNO(n)->getType() == type; }));
             spots.emplace_back(value * 100 / (numObstacles + 5), pt);
         }
     }
@@ -232,7 +232,7 @@ void AdvancedAIPlayer::clearObstacles(BuildingType bt, std::vector<MapPoint> obs
     {
         if(placeAt(bt, spot.second))
             return;
-        unreachableSites_[gwb.GetIdx(spot.second)] = currentGF_;
+        unreachableSites_[gwb.getIdx(spot.second)] = currentGF_;
         if(++tries >= kMaxTries)
             return;
     }
@@ -242,7 +242,7 @@ bool AdvancedAIPlayer::isNearBlockingTree(MapPoint pt) const
 {
     constexpr unsigned kForesterRadius = 7;
     return std::any_of(blockingTrees_.begin(), blockingTrees_.end(),
-                       [&](MapPoint tree) { return gwb.CalcDistance(pt, tree) <= kForesterRadius; });
+                       [&](MapPoint tree) { return gwb.calcDistance(pt, tree) <= kForesterRadius; });
 }
 
 } // namespace advai

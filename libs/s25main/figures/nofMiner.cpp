@@ -10,7 +10,90 @@
 #include "buildings/nobUsual.h"
 #include "network/GameClient.h"
 #include "ogl/glArchivItem_Bitmap_Player.h"
+#include "random/Random.h"
 #include "world/GameWorld.h"
+#include "gameTypes/MineNoOutputFallback.h"
+#include "gameTypes/MineResourceBehavior.h"
+#include "gameTypes/Resource.h"
+#include "gameData/JobConsts.h"
+#include <algorithm>
+#include <vector>
+
+namespace {
+constexpr unsigned MAX_PRODUCTION_PERCENT = 100;
+constexpr unsigned GRANITE_FALLBACK_25_PERCENT = 25;
+constexpr unsigned GRANITE_FALLBACK_50_PERCENT = 50;
+constexpr unsigned S4LIKE_MIN_RESOURCE_AMOUNT = 1;
+
+MineNoOutputFallback getConfiguredNoOutputFallback(const GlobalGameSettings& settings)
+{
+    const unsigned selection = settings.getSelection(AddonId::MINE_NO_OUTPUT_FALLBACK);
+    if(!helpers::isValidEnumValue<MineNoOutputFallback>(selection))
+        return MineNoOutputFallback::ProduceNothing;
+    return static_cast<MineNoOutputFallback>(selection);
+}
+
+unsigned getGraniteFallbackChance(const MineNoOutputFallback fallback)
+{
+    switch(fallback)
+    {
+        case MineNoOutputFallback::ProduceGranite25: return GRANITE_FALLBACK_25_PERCENT;
+        case MineNoOutputFallback::ProduceGranite50: return GRANITE_FALLBACK_50_PERCENT;
+        case MineNoOutputFallback::ProduceGranite100: return MAX_PRODUCTION_PERCENT;
+        default: return 0;
+    }
+}
+
+helpers::OptionalEnum<GoodType> getLowerGradeFallbackGood(const BuildingType buildingType)
+{
+    switch(buildingType)
+    {
+        case BuildingType::GoldMine: return GoodType::IronOre;
+        case BuildingType::IronMine: return GoodType::Coal;
+        case BuildingType::CoalMine: return GoodType::Stones;
+        default: return {};
+    }
+}
+
+helpers::OptionalEnum<GoodType> getNoOutputFallbackGood(const GlobalGameSettings& settings,
+                                                        const BuildingType buildingType, const unsigned objId)
+{
+    const MineNoOutputFallback fallback = getConfiguredNoOutputFallback(settings);
+    const unsigned graniteFallbackChance = getGraniteFallbackChance(fallback);
+    if(graniteFallbackChance > 0)
+    {
+        if(graniteFallbackChance == MAX_PRODUCTION_PERCENT
+           || static_cast<unsigned>(RANDOM.rand(RANDOM_CONTEXT2(objId), MAX_PRODUCTION_PERCENT))
+                < graniteFallbackChance)
+            return GoodType::Stones;
+
+        return {};
+    }
+
+    if(fallback == MineNoOutputFallback::ProduceLowerGradeResource)
+        return getLowerGradeFallbackGood(buildingType);
+
+    return {};
+}
+
+std::vector<MapPoint> getPointsWithResource(const GameWorld& world, const MapPoint pos, const ResourceType type)
+{
+    return world.getMatchingPointsInRadius(
+      pos, MINER_RADIUS, [&world, type](const MapPoint pt) { return world.getNode(pt).resources.has(type); }, true);
+}
+
+void reduceS4LikeResource(GameWorld& world, const std::vector<MapPoint>& resourcePts)
+{
+    for(const MapPoint pt : resourcePts)
+    {
+        if(world.getNode(pt).resources.getAmount() > S4LIKE_MIN_RESOURCE_AMOUNT)
+        {
+            world.reduceResource(pt);
+            return;
+        }
+    }
+}
+} // namespace
 
 nofMiner::nofMiner(const MapPoint pos, const unsigned char player, nobUsual* workplace)
     : nofWorkman(Job::Miner, pos, player, workplace)
@@ -18,7 +101,7 @@ nofMiner::nofMiner(const MapPoint pos, const unsigned char player, nobUsual* wor
 
 nofMiner::nofMiner(SerializedGameData& sgd, const unsigned obj_id) : nofWorkman(sgd, obj_id) {}
 
-void nofMiner::DrawWorking(DrawPoint drawPt)
+void nofMiner::drawWorking(DrawPoint drawPt)
 {
     constexpr helpers::EnumArray<std::array<DrawPoint, 4>, Nation>
       offsets = // work animation offset per nation and (granite, coal, iron, gold)
@@ -29,27 +112,27 @@ void nofMiner::DrawWorking(DrawPoint drawPt)
         {{{10, 3}, {10, 3}, {10, 3}, {10, 3}}}, // vikings
         {{{8, 3}, {8, 3}, {8, 3}, {8, 3}}}      // babylonians
       }};
-    const unsigned mineIdx = rttr::enum_cast(workplace->GetBuildingType()) - rttr::enum_cast(BuildingType::GraniteMine);
+    const unsigned mineIdx = rttr::enumCast(workplace->getBuildingType()) - rttr::enumCast(BuildingType::GraniteMine);
     RTTR_Assert(mineIdx < offsets.size());
 
-    unsigned now_id = GAMECLIENT.Interpolate(160, current_ev);
+    unsigned nowId = GAMECLIENT.interpolate(160, current_ev);
     unsigned texture;
-    if(workplace->GetNation() == Nation::Romans)
-        texture = 92 + now_id % 8;
+    if(workplace->getNation() == Nation::Romans)
+        texture = 92 + nowId % 8;
     else
-        texture = 1799 + now_id % 4;
-    LOADER.GetPlayerImage("rom_bobs", texture)->DrawFull(drawPt + offsets[workplace->GetNation()][mineIdx]);
+        texture = 1799 + nowId % 4;
+    LOADER.getPlayerImage("rom_bobs", texture)->drawFull(drawPt + offsets[workplace->getNation()][mineIdx]);
 
-    if(now_id % 8 == 3)
+    if(nowId % 8 == 3)
     {
-        world->GetSoundMgr().playNOSound(59, *this, now_id);
+        world->getSoundMgr().playNOSound(59, *this, nowId);
         was_sounding = true;
     }
 }
 
-unsigned short nofMiner::GetCarryID() const
+unsigned short nofMiner::getCarryID() const
 {
-    switch(workplace->GetBuildingType())
+    switch(workplace->getBuildingType())
     {
         case BuildingType::GoldMine: return 65;
         case BuildingType::IronMine: return 66;
@@ -58,43 +141,65 @@ unsigned short nofMiner::GetCarryID() const
     }
 }
 
-helpers::OptionalEnum<GoodType> nofMiner::ProduceWare()
+helpers::OptionalEnum<GoodType> nofMiner::produceWare()
 {
-    switch(workplace->GetBuildingType())
+    const GlobalGameSettings& settings = world->getGGS();
+    const MineResourceBehavior behavior = getMineResourceBehavior(settings, workplace->getBuildingType());
+
+    if(behavior == MineResourceBehavior::S4LikeExhaustion)
     {
-        case BuildingType::GoldMine: return GoodType::Gold;
-        case BuildingType::IronMine: return GoodType::IronOre;
-        case BuildingType::CoalMine: return GoodType::Coal;
-        default: return GoodType::Stones;
+        const std::vector<MapPoint> resourcePts = getPointsWithResource(*world, pos, getRequiredResType());
+        const auto productionRoll = static_cast<unsigned>(RANDOM_RAND(MAX_PRODUCTION_PERCENT));
+        const bool produceNothingThisCycle = resourcePts.empty()
+                                             || productionRoll >= getS4LikeMineProductionChance(
+                                                  getRemainingMineResources(*world, pos, getRequiredResType()));
+        if(produceNothingThisCycle)
+            return getNoOutputFallbackGood(settings, workplace->getBuildingType(), getObjId());
+
+        // S4-like exhaustion always depletes, but only down to the minimum amount
+        reduceS4LikeResource(*world, resourcePts);
     }
+
+    return getMineOutput(workplace->getBuildingType());
 }
 
-bool nofMiner::AreWaresAvailable() const
+bool nofMiner::areWaresAvailable() const
 {
-    return nofWorkman::AreWaresAvailable() && FindPointWithResource(GetRequiredResType()).isValid();
-}
-
-bool nofMiner::StartWorking()
-{
-    MapPoint resPt = FindPointWithResource(GetRequiredResType());
-    if(!resPt.isValid())
+    if(!nofWorkman::areWaresAvailable())
         return false;
-    const GlobalGameSettings& settings = world->GetGGS();
-    bool inexhaustibleRes = settings.isEnabled(AddonId::INEXHAUSTIBLE_MINES)
-                            || (workplace->GetBuildingType() == BuildingType::GraniteMine
-                                && settings.isEnabled(AddonId::INEXHAUSTIBLE_GRANITEMINES));
-    if(!inexhaustibleRes)
-        world->ReduceResource(resPt);
-    return nofWorkman::StartWorking();
+
+    const MineResourceBehavior behavior = getMineResourceBehavior(world->getGGS(), workplace->getBuildingType());
+    if(behavior == MineResourceBehavior::WorkEverywhere)
+        return true;
+
+    const bool hasResources = findPointWithResource(getRequiredResType()).isValid();
+    if(!hasResources)
+        workplace->onOutOfResources();
+    return hasResources;
 }
 
-ResourceType nofMiner::GetRequiredResType() const
+bool nofMiner::startWorking()
 {
-    switch(workplace->GetBuildingType())
+    const GlobalGameSettings& settings = world->getGGS();
+    const MineResourceBehavior behavior = getMineResourceBehavior(settings, workplace->getBuildingType());
+    if(behavior == MineResourceBehavior::WorkEverywhere)
+        return nofWorkman::startWorking();
+
+    const MapPoint resPt = findPointWithResource(getRequiredResType());
+    if(!resPt.isValid())
     {
-        case BuildingType::GoldMine: return ResourceType::Gold;
-        case BuildingType::IronMine: return ResourceType::Iron;
-        case BuildingType::CoalMine: return ResourceType::Coal;
-        default: return ResourceType::Granite;
+        workplace->onOutOfResources();
+        return false;
     }
+
+    if(behavior != MineResourceBehavior::S4LikeExhaustion
+       && isMineResourceDepletable(settings, workplace->getBuildingType()))
+        world->reduceResource(resPt);
+
+    return nofWorkman::startWorking();
+}
+
+ResourceType nofMiner::getRequiredResType() const
+{
+    return getMineResourceType(workplace->getBuildingType());
 }

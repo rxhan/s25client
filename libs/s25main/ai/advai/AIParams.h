@@ -2,7 +2,7 @@
 //
 // Werden einmalig aus der Datei im Umgebungs­variablen-Pfad RTTR_AI_PARAMS
 // geladen (Format: key=value je Zeile, '#'=Kommentar). Fehlt die Datei, gelten
-// die Defaults. So kann der Self-Play-Optimierer (siehe harness/) die KI
+// die Defaults. So kann der Self-play-Optimierer (siehe harness/) die KI
 // tunen, ohne neu zu kompilieren.
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
@@ -21,7 +21,7 @@ namespace advai {
 struct AIParams
 {
     // Takte der deliberativen Planer (Game-Frames)
-    // HINWEIS: Diese Defaults stammen aus der automatischen Self-Play-Optimierung
+    // HINWEIS: Diese Defaults stammen aus der automatischen Self-play-Optimierung
     // (harness/optimize_selfplay.py), BALANCIERTER Lauf (Kampf + Wirtschaft).
     // Ergebnis ggü. Ausgangsstand (~-7 Kampf / -64 ALASKA40k): Kampf ~-3,5 UND
     // ALASKA40k ~-22,6 (großer Wirtschaftsgewinn bei kleinem Kampf-Verlust).
@@ -85,9 +85,9 @@ struct AIParams
     unsigned milSpacingSurplus = 2;
 
     // Spiel nach der ersten Stunde, je 1 = an (Default), 0 = altes Verhalten (für A/B-Messung).
-    int miningPlan = 1;        // Bergwerke nach Erzvorrat im Umkreis setzen, doppelt so viel Kohle wie Eisen
-    int soldierBudget = 1;     // Militärgebäude nur, wenn sie sich besetzen lassen, dann nach Landgewinn
-    int attackPlan = 1;        // Angriffsziel nach Kräfteverhältnis wählen statt das erstbeste
+    int miningPlan = 1;    // Bergwerke nach Erzvorrat im Umkreis setzen, doppelt so viel Kohle wie Eisen
+    int soldierBudget = 1; // Militärgebäude nur, wenn sie sich besetzen lassen, dann nach Landgewinn
+    int attackPlan = 1;    // Angriffsziel nach Kräfteverhältnis wählen statt das erstbeste
     // Angriffe im Wirtschaftsmodus: 0 = wenn sie dem Sammeln helfen (Default, s. EconomyAttack.h), -1 = nie
     // und nur aufbauen, 1 = angreifen wie bei der Eroberung (beides für A/B-Messung).
     // "economyAttack0", "economyAttack1", ... legen es für einen einzelnen Spieler fest.
@@ -110,20 +110,20 @@ struct AIParams
     int idleArmyGF = 6000;     // erreicht eine starke Armee so lange keinen Gegner, rückt sie trotzdem vor, 0 = aus
     int idleGeneralsPct = 100; // stark heißt: so viele Generäle je 100 Militärgebäude
     int idleSoldiers = 10;     // ab so vielen untätigen Soldaten in den Lagern rückt die Armee vor, 0 = aus
-    int advanceStrengthPct = 130;  // und nur, wenn sie im Vergleich zum stärksten Gegner so stark ist
-    int concentrateSoldiers = 1;   // bei Übermacht entbehrliche Gebäude an der Front aufgeben
+    int advanceStrengthPct = 130; // und nur, wenn sie im Vergleich zum stärksten Gegner so stark ist
+    int concentrateSoldiers = 1;  // bei Übermacht entbehrliche Gebäude an der Front aufgeben
     int freeHinterland = 40; // ... und bei Übermacht im Hinterland, wenn höchstens so viel Land verloren geht, 0 = aus
     int dominantStrengthPct = 300; // ab dieser Übermacht genügt für Angriffe dominantAttackPct, 0 = aus
     int dominantAttackPct = 90;
-    int fillMidGarrisons = 1;     // dann auch Gebäude in Angriffsreichweite des Gegners voll besetzen
-    int connectFront = 1;         // dann auch eroberte Gebäude an der Front ans Wegenetz anschließen
-    int advanceToEnemy = 1;       // dann neue Militärgebäude in Richtung des Gegners bauen
-    int lookoutTowers = 1;        // Spähturm, wenn nahe Ziele nicht zu sehen sind
-    int joinRoadNetworks = 1;     // getrennte Wegenetze der Lager wieder verbinden
-    int reliefRoads = 1;          // Wege an vollen Fahnen vorbei bauen
-    int surplusLimit = 250;       // ab so vielen ungenutzten Waren im Lager halten ihre Erzeuger an, 0 = aus
+    int fillMidGarrisons = 1;        // dann auch Gebäude in Angriffsreichweite des Gegners voll besetzen
+    int connectFront = 1;            // dann auch eroberte Gebäude an der Front ans Wegenetz anschließen
+    int advanceToEnemy = 1;          // dann neue Militärgebäude in Richtung des Gegners bauen
+    int lookoutTowers = 1;           // Spähturm, wenn nahe Ziele nicht zu sehen sind
+    int joinRoadNetworks = 1;        // getrennte Wegenetze der Lager wieder verbinden
+    int reliefRoads = 1;             // Wege an vollen Fahnen vorbei bauen
+    int surplusLimit = 250;          // ab so vielen ungenutzten Waren im Lager halten ihre Erzeuger an, 0 = aus
     int buildingsPerStorehouse = 35; // ein Lager je so viele Gebäude, 0 = höchstens drei zusätzliche
-    int donkeysPerBreeder = 15;   // eine Eselzucht je so viele Straßen, denen ein Esel fehlt, 0 = aus
+    int donkeysPerBreeder = 15;      // eine Eselzucht je so viele Straßen, denen ein Esel fehlt, 0 = aus
     int joinCutOffLand = 2; // Land ohne Verbindung zum Wegenetz anschließen, 2 = auch hinter dichtem Wald, 0 = aus
     int earlyGoldMine = 1;  // einen Bergmann für das erste Goldbergwerk freihalten
     int claimFirstGold = 1; // mit Kohle und Eisen, aber ohne Gold im eigenen Land, zuerst dorthin ausbreiten
@@ -134,41 +134,41 @@ struct AIParams
     int giveUpForMilitary = 1;     // ... und Betriebe weichen, wenn sonst nirgends Platz ist
     int hubMinPrivates = 10;       // so viele Gefreite braucht es, damit sich eine Kaserne lohnt
     int privatesPerGoldMine = 40;  // je so viele unbeförderte Soldaten ein Goldbergwerk mehr, 0 = aus
-    int goldLandWeight = 3;       // Zuschlag je Goldfeld beim Expandieren, solange ein Goldbergwerk fehlt
-    int inlandReserve = 0;        // Besatzung im Hinterland ohne Kaserne (0 = je ein Soldat), -1 = Regler mil4
-    int duelStrength = 1;         // Kampfstärke nach Zweikampf-Chancen statt nach Trefferpunkten
-    int wellPlan = 1;             // ein Brunnen je Bäckerei, Brauerei und Eselzucht statt einer für zwei
-    int mineBalance = 1;          // Bergleute zwischen Kohle und Eisen umverteilen, wenn eines davon liegen bleibt
-    int relocateSoldiers = 1;     // ohne Waffen Soldaten aus dem Hinterland an die Grenze umziehen lassen
-    int replaceUnmanned = 1;      // dann auch unbesetzte Militärgebäude durch welche an besseren Stellen ersetzen
-    int oreLandWeight = 8;        // Zuschlag je Feld mit Kohle oder Eisen, solange dafür Bergwerke fehlen
-    int toolPlan = 1;             // Werkzeug nach Dringlichkeit, Schlosserei ohne Bedarf aus, Schmieden laufen weiter
-    int ordersPerMetalworks = 3;  // so viele offene Werkzeugbestellungen je Schlosserei (nur mit Addon)
-    int scarceIronOre = 60;       // liegt weniger Eisenerz im eigenen Land, geht das Eisen zuerst in Waffen, 0 = aus
-    int onlyStoredCoal = 1;       // als Vorrat zählt nur Kohle im Lager, nicht die auf den Straßen
-    int longRoadsForLand = 1;     // ohne Kohle oder Eisen im Land Militärgebäude auch mit langer Straße bauen
-    int minersBeforeWeapons = 5;  // bis zu so vielen Bergleuten geht das Eisen zuerst in Spitzhacken, 0 = aus
+    int goldLandWeight = 3;        // Zuschlag je Goldfeld beim Expandieren, solange ein Goldbergwerk fehlt
+    int inlandReserve = 0;         // Besatzung im Hinterland ohne Kaserne (0 = je ein Soldat), -1 = Regler mil4
+    int duelStrength = 1;          // Kampfstärke nach Zweikampf-Chancen statt nach Trefferpunkten
+    int wellPlan = 1;              // ein Brunnen je Bäckerei, Brauerei und Eselzucht statt einer für zwei
+    int mineBalance = 1;           // Bergleute zwischen Kohle und Eisen umverteilen, wenn eines davon liegen bleibt
+    int relocateSoldiers = 1;      // ohne Waffen Soldaten aus dem Hinterland an die Grenze umziehen lassen
+    int replaceUnmanned = 1;       // dann auch unbesetzte Militärgebäude durch welche an besseren Stellen ersetzen
+    int oreLandWeight = 8;         // Zuschlag je Feld mit Kohle oder Eisen, solange dafür Bergwerke fehlen
+    int toolPlan = 1;              // Werkzeug nach Dringlichkeit, Schlosserei ohne Bedarf aus, Schmieden laufen weiter
+    int ordersPerMetalworks = 3;   // so viele offene Werkzeugbestellungen je Schlosserei (nur mit Addon)
+    int scarceIronOre = 60;        // liegt weniger Eisenerz im eigenen Land, geht das Eisen zuerst in Waffen, 0 = aus
+    int onlyStoredCoal = 1;        // als Vorrat zählt nur Kohle im Lager, nicht die auf den Straßen
+    int longRoadsForLand = 1;      // ohne Kohle oder Eisen im Land Militärgebäude auch mit langer Straße bauen
+    int minersBeforeWeapons = 5;   // bis zu so vielen Bergleuten geht das Eisen zuerst in Spitzhacken, 0 = aus
     int economyBeforeWeapons = 60; // bis zu so vielen Betrieben geht Eisen zuerst in fehlendes Werkzeug, 0 = aus
     int weaponsFromEconomy = 40;   // ab so vielen Betrieben Schmiede, Brauerei und Eselzucht bauen, 0 = sofort
     int economyFirstUntilGF = 72000; // spätestens dann enden beide Regeln, auf kleinen Karten ist der Platz begrenzt
     int economyFirstStrength = 70; // ... und sobald die eigene Stärke unter so viel Prozent des stärksten Gegners liegt
     int armoryPctPerBrewery = 400; // eine Brauerei je so viel Prozent Auslastung aller Schmieden zusammen
     int swordsPerBrewery = 6;      // eine Brauerei mehr je so viele Schwerter, für die kein Bier da ist, 0 = aus
-    int mintBeforeWeapons = 1;    // Tiegel für eine unbesetzte Münzprägerei vor den Waffen
-    int toolTransport = 1;        // Werkzeuge vor den Massenwaren tragen, sonst bleiben sie auf vollen Straßen liegen
-    int extraHunters = 2;         // so viele Jäger mehr als einer je hunterMilDiv Militärgebäude
-    int hunterMilDiv = 3;         // ein Jäger je so viele Militärgebäude
-    int bowsFirst = 1;            // Bögen gleich nach den Spitzhacken, Jäger brauchen keine weiteren Betriebe
-    int foodPlan = 1;             // Nahrung an die Bergwerke verteilen, deren Erz gerade fehlt
-    int minMineProductivity = 60; // darunter fehlt Nahrung: erst Werkzeug für Nahrung, dann Spitzhacken, 0 = aus
-    int toolIronShare = 10;       // Anteil der Schlossereien am Eisen (Schmieden: 8), 0 = Voreinstellung des Spiels
-    int maxMetalworks = 2;        // so viele Schlossereien, solange mehrere Werkzeuge fehlen
-    int quarriesBeforeMines = 4;  // ab so vielen Steinbrüchen gehen Spitzhacken zuerst an Bergleute, 0 = aus
-    int armoryIronPlan = 1;       // Schmieden nach dem Eisen, das sie wirklich brauchen (halbe Kosten per Addon)
-    int hunterMinTrees = 20;      // ab so vielen Bäumen kommt stets neues Wild, 0 = Jäger ohne Wild gleich abreißen
+    int mintBeforeWeapons = 1;     // Tiegel für eine unbesetzte Münzprägerei vor den Waffen
+    int toolTransport = 1;         // Werkzeuge vor den Massenwaren tragen, sonst bleiben sie auf vollen Straßen liegen
+    int extraHunters = 2;          // so viele Jäger mehr als einer je hunterMilDiv Militärgebäude
+    int hunterMilDiv = 3;          // ein Jäger je so viele Militärgebäude
+    int bowsFirst = 1;             // Bögen gleich nach den Spitzhacken, Jäger brauchen keine weiteren Betriebe
+    int foodPlan = 1;              // Nahrung an die Bergwerke verteilen, deren Erz gerade fehlt
+    int minMineProductivity = 60;  // darunter fehlt Nahrung: erst Werkzeug für Nahrung, dann Spitzhacken, 0 = aus
+    int toolIronShare = 10;        // Anteil der Schlossereien am Eisen (Schmieden: 8), 0 = Voreinstellung des Spiels
+    int maxMetalworks = 2;         // so viele Schlossereien, solange mehrere Werkzeuge fehlen
+    int quarriesBeforeMines = 4;   // ab so vielen Steinbrüchen gehen Spitzhacken zuerst an Bergleute, 0 = aus
+    int armoryIronPlan = 1;        // Schmieden nach dem Eisen, das sie wirklich brauchen (halbe Kosten per Addon)
+    int hunterMinTrees = 20;       // ab so vielen Bäumen kommt stets neues Wild, 0 = Jäger ohne Wild gleich abreißen
     unsigned hunterMaxIdleGF = 12000; // mit weniger Bäumen so lange auf Wild warten
-    int graniteMines = 1;         // Granitbergwerke, wenn die Steinbrüche nicht mehr reichen
-    int attackStrengthPct = 130;  // so stark müssen die Angreifer im Vergleich zu den Verteidigern sein
+    int graniteMines = 1;             // Granitbergwerke, wenn die Steinbrüche nicht mehr reichen
+    int attackStrengthPct = 130;      // so stark müssen die Angreifer im Vergleich zu den Verteidigern sein
 
     // Militärgebäude nur dort beauftragen, wo die Spielregeln sie zulassen (Abstand auch zu Baustellen).
     // 1 = überall, 0 = nur in Kolonien
@@ -176,8 +176,8 @@ struct AIParams
 
     // Zusammenspiel mit Verbündeten, je 1 = an (Default), 0 = aus (für A/B-Messung)
     // "teamTrade0", "teamAttack0", ... gelten für einen einzelnen Spieler.
-    int teamTrade = 1;       // Waren und Soldaten schicken und erbitten (nur mit Addon Handel)
-    int teamAttack = 1;      // Angriffe absprechen und um Hilfe rufen
+    int teamTrade = 1;  // Waren und Soldaten schicken und erbitten (nur mit Addon Handel)
+    int teamAttack = 1; // Angriffe absprechen und um Hilfe rufen
     std::array<int, MAX_PLAYERS> playerTeamTrade = {};
     std::array<int, MAX_PLAYERS> playerTeamAttack = {};
     int teamFocusPct = 150;  // Ziele beim gemeinsamen Gegner zählen so viel Prozent
@@ -190,10 +190,10 @@ struct AIParams
     int harborSpotWeight = 80;   // Zuschlag für Militärgebäude, die den ersten Hafenplatz einnehmen
     int colonyWeight = 60;       // Zuschlag für Militärgebäude in Kolonien, sonst bleiben sie beim Hafen stehen
     int maxShips = 6;
-    int maxShipsBySea = 12;   // ... wenn der Gegner nur per Schiff erreichbar ist
-    int harborGarrison = 24;  // so viele Soldaten sollen am Hafen für Seeangriffe Platz haben
+    int maxShipsBySea = 12;     // ... wenn der Gegner nur per Schiff erreichbar ist
+    int harborGarrison = 24;    // so viele Soldaten sollen am Hafen für Seeangriffe Platz haben
     int maxHarborGarrison = 80; // ... und bis zu so viele, wenn im Lager Soldaten ohne Platz warten
-    int maxSitesOverseas = 8;     // Betriebe, die jenseits des Meeres gleichzeitig im Bau sein dürfen (0 = beliebig viele)
+    int maxSitesOverseas = 8; // Betriebe, die jenseits des Meeres gleichzeitig im Bau sein dürfen (0 = beliebig viele)
     int seaMinAttackers = 5;  // kleinere Landungen lohnen die Überfahrt nicht
     int coalLandWeight = 3;   // Zuschlag je freiem Kohlefeld, wenn der Gegner nur per Schiff kommt, 0 = aus
     int coalSpotsWanted = 25; // ... solange Kohlebergwerke und freie Plätze dafür zusammen weniger sind

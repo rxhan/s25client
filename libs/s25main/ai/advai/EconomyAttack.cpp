@@ -23,7 +23,10 @@ namespace {
     /// Kleinere Vorteile sind die Unruhe an der Grenze nicht wert
     constexpr int kMinBenefit = 10;
 
-    void raise(unsigned& value, unsigned newValue) { value = std::max(value, newValue); }
+    void raise(unsigned& value, unsigned newValue)
+    {
+        value = std::max(value, newValue);
+    }
 
     bool isTool(GoodType good)
     {

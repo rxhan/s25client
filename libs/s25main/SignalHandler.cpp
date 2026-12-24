@@ -15,7 +15,7 @@
  *  Signal-Handler
  */
 #ifdef _WIN32
-BOOL WINAPI ConsoleSignalHandler(DWORD dwCtrlType)
+BOOL WINAPI consoleSignalHandler(DWORD dwCtrlType)
 {
     switch(dwCtrlType)
     {
@@ -32,14 +32,14 @@ BOOL WINAPI ConsoleSignalHandler(DWORD dwCtrlType)
 }
 #else
 bool killme = false;
-void ConsoleSignalHandler(int sig)
+void consoleSignalHandler(int sig)
 {
     if(sig == SIGINT)
     {
         if(!killme)
-            boost::nowide::cout << "Do you really want to terminate the program (y/n) : " << std::flush;
+            boost::nowide::cerr << "Do you really want to terminate the program (y/n) : ";
         else
-            boost::nowide::cout << "Do you really want to kill the program (y/n) : " << std::flush;
+            boost::nowide::cerr << "Do you really want to kill the program (y/n) : ";
 
         int c = getchar();
         if(c == 'j' || c == 'y' || c == 1079565930)

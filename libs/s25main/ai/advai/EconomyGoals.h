@@ -8,7 +8,7 @@
 #include "helpers/EnumArray.h"
 #include "gameTypes/BuildingType.h"
 #include "gameTypes/GoodTypes.h"
-#include <boost/optional.hpp>
+#include <optional>
 #include <vector>
 
 namespace advai {
@@ -31,7 +31,7 @@ struct EconomyGoals
 
 /// minutesLeft: Restzeit bis zur Wertung, leer ohne Zeitlimit.
 /// stopMinutes: So lange vor der Wertung enden Verbrauch und Ausbau, die dem Ziel nicht mehr dienen.
-EconomyGoals planEconomyGoals(const std::vector<GoodType>& goodsToCollect, boost::optional<unsigned> minutesLeft,
+EconomyGoals planEconomyGoals(const std::vector<GoodType>& goodsToCollect, std::optional<unsigned> minutesLeft,
                               unsigned stopMinutes);
 
 } // namespace advai

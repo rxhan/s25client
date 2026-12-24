@@ -34,10 +34,10 @@ namespace {
 
     const noFlag* otherFlag(const noFlag& flag, Direction dir)
     {
-        const RoadSegment* road = flag.GetRoute(dir);
+        const RoadSegment* road = flag.getRoute(dir);
         if(!road)
             return nullptr;
-        return dynamic_cast<const noFlag*>(road->GetF1() == &flag ? road->GetF2() : road->GetF1());
+        return dynamic_cast<const noFlag*>(road->getF1() == &flag ? road->getF2() : road->getF1());
     }
 
     /// Richtung, in die die meisten Waren warten
@@ -47,7 +47,7 @@ namespace {
         unsigned maxWares = 0;
         for(const Direction dir : helpers::enumRange<Direction>())
         {
-            const unsigned wares = flag.GetNumWaresForRoad(dir);
+            const unsigned wares = flag.getNumWaresForRoad(dir);
             if(wares > maxWares)
             {
                 maxWares = wares;
@@ -62,17 +62,17 @@ void AdvancedAIPlayer::surveyTraffic()
 {
     jammedFlags_.clear();
     missingDonkeys_ = 0;
-    RTTR_FOREACH_PT(MapPoint, gwb.GetSize())
+    RTTR_FOREACH_PT(MapPoint, gwb.getSize())
     {
-        const auto* flag = gwb.GetSpecObj<noFlag>(pt);
-        if(!flag || flag->GetPlayer() != playerId)
+        const auto* flag = gwb.getSpecObj<noFlag>(pt);
+        if(!flag || flag->getPlayer() != playerId)
             continue;
-        if(flag->GetNumWares() >= kJammedWares)
+        if(flag->getNumWares() >= kJammedWares)
             jammedFlags_.push_back(pt);
         for(const Direction dir : helpers::enumRange<Direction>())
         {
-            const RoadSegment* road = flag->GetRoute(dir);
-            if(road && road->GetF1() == flag && road->NeedDonkey())
+            const RoadSegment* road = flag->getRoute(dir);
+            if(road && road->getF1() == flag && road->needDonkey())
                 ++missingDonkeys_;
         }
     }
@@ -81,7 +81,7 @@ void AdvancedAIPlayer::surveyTraffic()
 int AdvancedAIPlayer::countJammedFlags(MapPoint pt, unsigned radius) const
 {
     return static_cast<int>(
-      helpers::count_if(jammedFlags_, [&](const MapPoint flagPos) { return gwb.CalcDistance(pt, flagPos) <= radius; }));
+      helpers::countIf(jammedFlags_, [&](const MapPoint flagPos) { return gwb.calcDistance(pt, flagPos) <= radius; }));
 }
 
 int AdvancedAIPlayer::unusedStock(BuildingType bt) const
@@ -89,10 +89,10 @@ int AdvancedAIPlayer::unusedStock(BuildingType bt) const
     // Nur was im Lager liegt, zählt: Bergwerke und andere Betriebe haben selbst einen großen Vorrat
     const auto stored = [this](std::initializer_list<GoodType> goods) {
         int sum = 0;
-        for(const nobBaseWarehouse* wh : aii.GetStorehouses())
+        for(const nobBaseWarehouse* wh : aii.getStorehouses())
         {
             for(const GoodType good : goods)
-                sum += static_cast<int>(wh->GetNumRealWares(good));
+                sum += static_cast<int>(wh->getNumRealWares(good));
         }
         return sum;
     };
@@ -121,7 +121,7 @@ void AdvancedAIPlayer::limitSurplus()
     const EconomyModeHandler* economyMode = gwb.getEconHandler();
     GoodImportance importance{};
     if(ggs.objective == GameObjective::EconomyMode && economyMode)
-        importance = rateGoods(economyMode->GetGoodTypesToCollect());
+        importance = rateGoods(economyMode->getGoodTypesToCollect());
     for(const BuildingType bt : {BuildingType::Quarry, BuildingType::GraniteMine, BuildingType::Well,
                                  BuildingType::Farm, BuildingType::Mill, BuildingType::Bakery, BuildingType::Fishery,
                                  BuildingType::Hunter, BuildingType::IronMine, BuildingType::GoldMine})
@@ -138,10 +138,10 @@ void AdvancedAIPlayer::limitSurplus()
         if(hasSurplus_[bt] != hadSurplus && std::getenv("RTTR_AI_DEBUG"))
             std::cerr << "[traffic] p=" << static_cast<int>(playerId) << " gf=" << currentGF_ << " building type "
                       << static_cast<int>(bt) << (hadSurplus ? " continues, " : " pauses, ") << unused << " unused\n";
-        for(const nobUsual* building : aii.GetBuildings(bt))
+        for(const nobUsual* building : aii.getBuildings(bt))
         {
-            if(building->IsProductionDisabled() != hasSurplus_[bt])
-                aii.SetProductionEnabled(building->GetPos(), !hasSurplus_[bt]);
+            if(building->isProductionDisabled() != hasSurplus_[bt])
+                aii.SetProductionEnabled(building->getPos(), !hasSurplus_[bt]);
         }
     }
 }
@@ -155,7 +155,7 @@ int AdvancedAIPlayer::wantedDonkeyBreeders() const
 
 bool AdvancedAIPlayer::buildReliefRoad(MapPoint fromFlag)
 {
-    const noFlag* from = gwb.GetSpecObj<noFlag>(fromFlag);
+    const noFlag* from = gwb.getSpecObj<noFlag>(fromFlag);
     if(!from)
         return false;
     const Direction jamDir = busiestDirection(*from);
@@ -163,7 +163,7 @@ bool AdvancedAIPlayer::buildReliefRoad(MapPoint fromFlag)
     // Dem Stau bis zu seinem Ende folgen
     constexpr std::size_t kMaxJamLength = 15;
     std::vector<const noFlag*> jam{from};
-    while(jam.size() < kMaxJamLength && (jam.size() == 1 || jam.back()->GetNumWares() >= kJammedWares / 2))
+    while(jam.size() < kMaxJamLength && (jam.size() == 1 || jam.back()->getNumWares() >= kJammedWares / 2))
     {
         const noFlag* next = otherFlag(*jam.back(), busiestDirection(*jam.back()));
         if(!next || helpers::contains(jam, next))
@@ -175,10 +175,10 @@ bool AdvancedAIPlayer::buildReliefRoad(MapPoint fromFlag)
     const noFlag& end = *jam.back();
 
     // Die Kosten im Warenmodus steigen mit den wartenden Waren. Genau danach wählen die Waren ihren Weg
-    RoadPathFinder& pathFinder = gwb.GetRoadPathFinder();
+    RoadPathFinder& pathFinder = gwb.getRoadPathFinder();
     constexpr unsigned kNoLimit = std::numeric_limits<unsigned>::max();
     unsigned jamCost = 0;
-    if(!pathFinder.FindPath(*from, end, true, kNoLimit, nullptr, &jamCost))
+    if(!pathFinder.findPath(*from, end, true, kNoLimit, nullptr, &jamCost))
         return false;
 
     constexpr unsigned kMaxRoadLength = 12;
@@ -187,21 +187,21 @@ bool AdvancedAIPlayer::buildReliefRoad(MapPoint fromFlag)
     std::vector<Direction> bestRoute;
     for(const MapPoint pt : collectPoints(fromFlag, kMaxRoadLength))
     {
-        const noFlag* to = gwb.GetSpecObj<noFlag>(pt);
-        if(!to || to == from || to->GetPlayer() != playerId || (to != &end && to->GetNumWares() >= kJammedWares)
-           || gwb.IsMilitaryBuildingOnNode(gwb.GetNeighbour(pt, Direction::NorthWest), true))
+        const noFlag* to = gwb.getSpecObj<noFlag>(pt);
+        if(!to || to == from || to->getPlayer() != playerId || (to != &end && to->getNumWares() >= kJammedWares)
+           || gwb.isMilitaryBuildingOnNode(gwb.getNeighbour(pt, Direction::NorthWest), true))
             continue;
-        const unsigned minLength = gwb.CalcDistance(fromFlag, pt);
+        const unsigned minLength = gwb.calcDistance(fromFlag, pt);
         if(minLength + kMinSaving >= bestCost)
             break; // Die Punkte sind nach Entfernung sortiert
         unsigned restCost = 0;
-        if(to != &end && !pathFinder.FindPath(*to, end, true, bestCost - minLength, from->GetRoute(jamDir), &restCost))
+        if(to != &end && !pathFinder.findPath(*to, end, true, bestCost - minLength, from->getRoute(jamDir), &restCost))
             continue;
         if(minLength + restCost + kMinSaving >= bestCost)
             continue;
         std::vector<Direction> route;
         unsigned length = 0;
-        if(!aii.FindFreePathForNewRoad(fromFlag, pt, &route, &length) || length < 2 || length > kMaxRoadLength
+        if(!aii.findFreePathForNewRoad(fromFlag, pt, &route, &length) || length < 2 || length > kMaxRoadLength
            || length + restCost + kMinSaving >= bestCost || blocksHarborSpot(fromFlag, route)
            || !canSetFlagsAlong(fromFlag, route))
             continue;
@@ -226,8 +226,8 @@ bool AdvancedAIPlayer::canSetFlagsAlong(MapPoint start, const std::vector<Direct
     unsigned numPoints = 0;
     for(const Direction dir : route)
     {
-        start = gwb.GetNeighbour(start, dir);
-        numPoints = aii.GetBuildingQuality(start) == BuildingQuality::Nothing ? numPoints + 1 : 0;
+        start = gwb.getNeighbour(start, dir);
+        numPoints = aii.getBuildingQuality(start) == BuildingQuality::Nothing ? numPoints + 1 : 0;
         if(numPoints > kMaxPointsWithoutFlag)
             return false;
     }
@@ -243,16 +243,16 @@ void AdvancedAIPlayer::relieveJams()
     constexpr unsigned kMinDistance = 6;
     constexpr unsigned kMaxRoadsPerRun = 3;
     constexpr unsigned kMaxTriesPerRun = 20;
-    helpers::erase_if(reliefRoads_, [this](const ReliefRoad& road) { return currentGF_ - road.gf > kWaitGF; });
+    helpers::eraseIf(reliefRoads_, [this](const ReliefRoad& road) { return currentGF_ - road.gf > kWaitGF; });
     std::vector<MapPoint> flags = jammedFlags_;
     std::stable_sort(flags.begin(), flags.end(), [this](const MapPoint a, const MapPoint b) {
-        return gwb.GetSpecObj<noFlag>(a)->GetNumWares() > gwb.GetSpecObj<noFlag>(b)->GetNumWares();
+        return gwb.getSpecObj<noFlag>(a)->getNumWares() > gwb.getSpecObj<noFlag>(b)->getNumWares();
     });
     unsigned numRoads = 0, numTries = 0;
     for(const MapPoint pt : flags)
     {
-        if(helpers::contains_if(reliefRoads_,
-                                [&](const ReliefRoad& road) { return gwb.CalcDistance(road.pos, pt) < kMinDistance; }))
+        if(helpers::containsIf(reliefRoads_,
+                               [&](const ReliefRoad& road) { return gwb.calcDistance(road.pos, pt) < kMinDistance; }))
             continue;
         if(buildReliefRoad(pt))
         {

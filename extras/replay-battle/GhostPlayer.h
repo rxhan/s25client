@@ -36,11 +36,11 @@ public:
     /// @param repair Adapt commands which cannot be executed. Otherwise they are executed exactly as recorded
     GhostPlayer(GameWorld& world, unsigned char playerId, bool repair);
 
-    void Execute(const gc::GameCommandPtr& cmd, unsigned gf);
+    void execute(const gc::GameCommandPtr& cmd, unsigned gf);
     /// To be called every GF
-    void RunGF(unsigned gf);
+    void runGF(unsigned gf);
 
-    const Stats& GetStats() const { return stats_; }
+    const Stats& getStats() const { return stats_; }
 
 private:
     struct PendingSite
@@ -65,27 +65,27 @@ private:
         unsigned firstTry;
     };
 
-    void PlaceSite(MapPoint pt, BuildingType type, unsigned gf);
-    void PlaceRoad(MapPoint pt, bool isBoatRoad, const std::vector<Direction>& route, unsigned gf);
+    void placeSite(MapPoint pt, BuildingType type, unsigned gf);
+    void placeRoad(MapPoint pt, bool isBoatRoad, const std::vector<Direction>& route, unsigned gf);
     void Attack(MapPoint pt, unsigned numSoldiers, bool strong, unsigned gf);
     /// Attack the building or the closest one that can be attacked
-    bool TryAttack(const PendingAttack& attack);
-    void RetryAttacks(unsigned gf);
-    bool TrySite(MapPoint pt, BuildingType type);
-    bool TryRoad(const PendingRoad& road);
+    bool tryAttack(const PendingAttack& attack);
+    void retryAttacks(unsigned gf);
+    bool trySite(MapPoint pt, BuildingType type);
+    bool tryRoad(const PendingRoad& road);
     /// Build a road between the same points on another way
-    bool TryDetour(const PendingRoad& road);
-    void BuildRoadWithFlags(MapPoint start, const std::vector<Direction>& route);
-    void RetrySites(unsigned gf);
-    void RetryRoads(unsigned gf);
-    /// Connect all buildings without access to a warehouse
-    void ConnectBuildings(unsigned gf);
-    bool IsConnected(const noFlag& flag) const;
-    bool Connect(MapPoint flagPt);
-    unsigned NumSoldiersForAttack(MapPoint target) const;
-    /// Execute all commands issued via the interface
-    void Flush();
-    MapPoint Translate(MapPoint pt) const;
+    bool tryDetour(const PendingRoad& road);
+    void buildRoadWithFlags(MapPoint start, const std::vector<Direction>& route);
+    void retrySites(unsigned gf);
+    void retryRoads(unsigned gf);
+    /// connect all buildings without access to a warehouse
+    void connectBuildings(unsigned gf);
+    bool isConnected(const noFlag& flag) const;
+    bool connect(MapPoint flagPt);
+    unsigned numSoldiersForAttack(MapPoint target) const;
+    /// execute all commands issued via the interface
+    void flush();
+    MapPoint translate(MapPoint pt) const;
 
     GameWorld& world_;
     const unsigned char playerId_;

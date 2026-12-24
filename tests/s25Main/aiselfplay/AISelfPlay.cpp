@@ -1,4 +1,4 @@
-// Headless Self-Play-Suite: AdvancedAIPlayer (Spieler 0) vs. AIPlayerJH (Rest)
+// Headless Self-play-Suite: AdvancedAIPlayer (Spieler 0) vs. AIPlayerJH (Rest)
 // auf MEHREREN echten Karten mit AUTO-erkannter Spielerzahl. Der betrachtete
 // Zeitraum (GF) skaliert mit der Distanz ~ sqrt(Flaeche / Spielerzahl).
 // Ausgabe je Partie: "RESULT {json}", am Ende "SUMMARY {json}".
@@ -8,13 +8,13 @@
 #include <rttr/test/Fixture.hpp>
 #include <boost/test/unit_test.hpp>
 
+#include "BuildingRegister.h"
 #include "Game.h"
 #include "GameCommand.h"
 #include "GamePlayer.h"
 #include "GlobalGameSettings.h"
-#include "addons/const_addons.h"
 #include "PlayerInfo.h"
-#include "BuildingRegister.h"
+#include "addons/const_addons.h"
 #include "ai/AIPlayer.h"
 #include "ai/advai/AdvancedAIPlayer.h"
 #include "buildings/noBuilding.h"
@@ -22,24 +22,24 @@
 #include "buildings/nobHQ.h"
 #include "buildings/nobMilitary.h"
 #include "buildings/nobUsual.h"
-#include "nodeObjs/noFlag.h"
 #include "factories/AIFactory.h"
 #include "ogl/glAllocator.h"
+#include "worldFixtures/TestEventManager.h"
 #include "world/GameWorld.h"
 #include "world/MapLoader.h"
-#include "worldFixtures/TestEventManager.h"
-#include "gameData/BuildingProperties.h"
+#include "nodeObjs/noFlag.h"
 #include "gameTypes/AIInfo.h"
 #include "gameTypes/BuildingType.h"
 #include "gameTypes/GoodTypes.h"
 #include "gameTypes/Inventory.h"
 #include "gameTypes/JobTypes.h"
+#include "gameData/BuildingProperties.h"
+#include "test/testConfig.h"
 #include "libsiedler2/Archiv.h"
 #include "libsiedler2/ArchivItem_Map.h"
 #include "libsiedler2/ArchivItem_Map_Header.h"
 #include "libsiedler2/libsiedler2.h"
 #include "libsiedler2/prototypen.h"
-#include "test/testConfig.h"
 
 #include <cmath>
 #include <cstdlib>
@@ -78,18 +78,18 @@ struct Stats
 Stats gather(const GamePlayer& p)
 {
     Stats s;
-    s.defeated = p.IsDefeated() ? 1 : 0;
-    const BuildingRegister& br = p.GetBuildingRegister();
-    s.mil = static_cast<unsigned>(br.GetMilitaryBuildings().size());
-    s.stores = static_cast<unsigned>(br.GetStorehouses().size());
+    s.defeated = p.isDefeated() ? 1 : 0;
+    const BuildingRegister& br = p.getBuildingRegister();
+    s.mil = static_cast<unsigned>(br.getMilitaryBuildings().size());
+    s.stores = static_cast<unsigned>(br.getStorehouses().size());
     for(unsigned i = 0; i < 40; ++i)
     {
         const BuildingType bt = BuildingType(i);
-        if(BuildingProperties::IsMilitary(bt) || BuildingProperties::IsWareHouse(bt))
+        if(BuildingProperties::isMilitary(bt) || BuildingProperties::isWareHouse(bt))
             continue;
-        s.econ += static_cast<unsigned>(br.GetBuildings(bt).size());
+        s.econ += static_cast<unsigned>(br.getBuildings(bt).size());
     }
-    const Inventory& inv = p.GetInventory();
+    const Inventory& inv = p.getInventory();
     s.soldiers = static_cast<unsigned>(inv[Job::Private] + inv[Job::PrivateFirstClass] + inv[Job::Sergeant]
                                        + inv[Job::Officer] + inv[Job::General]);
     s.iron = inv[GoodType::Iron];
@@ -98,11 +98,6 @@ Stats gather(const GamePlayer& p)
     s.boards = inv[GoodType::Boards];
     s.stones = inv[GoodType::Stones];
     return s;
-}
-
-double strength(const Stats& s)
-{
-    return s.mil * 3.0 + s.econ * 1.0 + s.soldiers * 0.3 + (s.defeated ? -1000.0 : 0.0);
 }
 
 void printStats(const char* key, const Stats& s, bool comma)
@@ -137,8 +132,8 @@ struct Quality
     int coins = 0, gold = 0; // Beförderungskapazität
     int builders = 0;        // Bauarbeiter -> Bau-Kapazität
     unsigned roadLen = 0;
-    int buildings = 0;       // fertige Gebäude gesamt (für Wege-Effizienz)
-    int congestion = 0;      // # stark überfüllter Güter (Stau/Verschwendung)
+    int buildings = 0;  // fertige Gebäude gesamt (für Wege-Effizienz)
+    int congestion = 0; // # stark überfüllter Güter (Stau/Verschwendung)
     bool defeated = false;
 
     double total() const
@@ -168,13 +163,13 @@ struct Quality
 Quality computeQuality(const GameWorldBase& w, const GamePlayer& p)
 {
     Quality q;
-    q.defeated = p.IsDefeated();
-    const BuildingRegister& br = p.GetBuildingRegister();
-    const unsigned char pid = static_cast<unsigned char>(p.GetPlayerId());
+    q.defeated = p.isDefeated();
+    const BuildingRegister& br = p.getBuildingRegister();
+    const unsigned char pid = static_cast<unsigned char>(p.getPlayerId());
 
     auto anyWorking = [&](BuildingType bt) {
-        for(const nobUsual* u : br.GetBuildings(bt))
-            if(u->GetProductivity() > 0)
+        for(const nobUsual* u : br.getBuildings(bt))
+            if(u->getProductivity() > 0)
                 return true;
         return false;
     };
@@ -184,13 +179,13 @@ Quality computeQuality(const GameWorldBase& w, const GamePlayer& p)
     for(unsigned i = 0; i < 40; ++i)
     {
         const BuildingType bt = BuildingType(i);
-        if(BuildingProperties::IsMilitary(bt) || BuildingProperties::IsWareHouse(bt))
+        if(BuildingProperties::isMilitary(bt) || BuildingProperties::isWareHouse(bt))
             continue;
-        for(const nobUsual* u : br.GetBuildings(bt))
+        for(const nobUsual* u : br.getBuildings(bt))
         {
             ++econBld;
-            q.prodCapacity += u->GetProductivity() / 100.0;
-            if(u->HasWorker() && u->GetProductivity() < 10)
+            q.prodCapacity += u->getProductivity() / 100.0;
+            if(u->hasWorker() && u->getProductivity() < 10)
                 ++q.idle;
         }
     }
@@ -212,38 +207,38 @@ Quality computeQuality(const GameWorldBase& w, const GamePlayer& p)
         ++q.selfSuff; // Münzen
 
     // --- Territorium + Wegelänge (ein Karten-Durchlauf) ---
-    const auto sz = w.GetSize();
+    const auto sz = w.getSize();
     for(unsigned y = 0; y < static_cast<unsigned>(sz.y); ++y)
         for(unsigned x = 0; x < static_cast<unsigned>(sz.x); ++x)
         {
             const MapPoint pt(x, y);
-            if(w.GetNode(pt).owner == pid + 1)
+            if(w.getNode(pt).owner == pid + 1)
                 ++q.territory;
-            const noFlag* f = w.GetSpecObj<noFlag>(pt);
-            if(f && f->GetPlayer() == pid)
+            const noFlag* f = w.getSpecObj<noFlag>(pt);
+            if(f && f->getPlayer() == pid)
                 for(const auto* rseg : f->getRoutes())
                     if(rseg)
-                        q.roadLen += rseg->GetLength();
+                        q.roadLen += rseg->getLength();
         }
     q.roadLen /= 2; // jedes Segment von beiden Enden gezählt
 
     // --- Militär-Bereitschaft ---
-    for(const nobMilitary* mb : br.GetMilitaryBuildings())
+    for(const nobMilitary* mb : br.getMilitaryBuildings())
     {
-        if(mb->GetNumTroops() > 0)
+        if(mb->getNumTroops() > 0)
             ++q.occupiedMil;
-        q.armyStrength += mb->GetSoldiersStrength(); // rang­gewichtete Stärke der Besatzung
+        q.armyStrength += mb->getSoldiersStrength(); // rang­gewichtete Stärke der Besatzung
     }
-    const Inventory& inv = p.GetInventory();
+    const Inventory& inv = p.getInventory();
     for(unsigned r = 0; r < NUM_SOLDIER_RANKS; ++r)
         q.armyStrength += inv[SOLDIER_JOBS[r]] * (r + 1);
     q.coins = inv[GoodType::Coins];
     q.gold = inv[GoodType::Gold];
     q.builders = inv[Job::Builder];
-    q.buildings = static_cast<int>(br.GetMilitaryBuildings().size() + br.GetStorehouses().size()) + econBld;
+    q.buildings = static_cast<int>(br.getMilitaryBuildings().size() + br.getStorehouses().size()) + econBld;
 
     // --- Lager-Stau (Verstopfung/Verschwendung) ---
-    const GoodType watch[] = {GoodType::Boards, GoodType::Stones, GoodType::Wood,  GoodType::Grain,
+    const GoodType watch[] = {GoodType::Boards, GoodType::Stones,  GoodType::Wood, GoodType::Grain,
                               GoodType::Coal,   GoodType::IronOre, GoodType::Beer, GoodType::Water};
     for(GoodType g : watch)
         if(inv[g] > 200)
@@ -254,25 +249,25 @@ Quality computeQuality(const GameWorldBase& w, const GamePlayer& p)
 
 void printQuality(const char* key, const Quality& q, bool comma)
 {
-    std::cout << "\"" << key << "\":{\"total\":" << q.total() << ",\"prod\":" << q.prodCapacity << ",\"idle\":" << q.idle
-              << ",\"selfSuff\":" << q.selfSuff << ",\"territory\":" << q.territory << ",\"occMil\":" << q.occupiedMil
-              << ",\"army\":" << q.armyStrength << ",\"coins\":" << q.coins << ",\"gold\":" << q.gold
-              << ",\"builders\":" << q.builders << ",\"roadLen\":" << q.roadLen << ",\"bld\":" << q.buildings
-              << ",\"congest\":" << q.congestion << "}" << (comma ? "," : "");
+    std::cout << "\"" << key << "\":{\"total\":" << q.total() << ",\"prod\":" << q.prodCapacity
+              << ",\"idle\":" << q.idle << ",\"selfSuff\":" << q.selfSuff << ",\"territory\":" << q.territory
+              << ",\"occMil\":" << q.occupiedMil << ",\"army\":" << q.armyStrength << ",\"coins\":" << q.coins
+              << ",\"gold\":" << q.gold << ",\"builders\":" << q.builders << ",\"roadLen\":" << q.roadLen
+              << ",\"bld\":" << q.buildings << ",\"congest\":" << q.congestion << "}" << (comma ? "," : "");
 }
 
 std::unique_ptr<AIPlayer> makeAI(bool advanced, unsigned char pid, const GameWorldBase& w)
 {
     if(advanced)
         return std::make_unique<advai::AdvancedAIPlayer>(pid, w, AI::Level::Hard);
-    return AIFactory::Create(AI::Info(AI::Type::Default, AI::Level::Hard), pid, w);
+    return AIFactory::create(AI::Info(AI::Type::Default, AI::Level::Hard), pid, w);
 }
 
 // Liefert die Spielerzahl einer Karte aus dem Header (0 bei Fehler).
 unsigned readNumPlayers(const boost::filesystem::path& path)
 {
     libsiedler2::Archiv hdr;
-    if(libsiedler2::loader::LoadMAP(path, hdr, true) != 0)
+    if(libsiedler2::loader::loadMAP(path, hdr, true) != 0)
         return 0;
     const auto* map = dynamic_cast<const libsiedler2::ArchivItem_Map*>(hdr[0]);
     return map ? map->getHeader().getNumPlayers() : 0;
@@ -282,7 +277,7 @@ unsigned readNumPlayers(const boost::filesystem::path& path)
 void printMapHeader(const std::string& rel, const boost::filesystem::path& path)
 {
     libsiedler2::Archiv hdr;
-    if(libsiedler2::loader::LoadMAP(path, hdr, true) != 0)
+    if(libsiedler2::loader::loadMAP(path, hdr, true) != 0)
     {
         std::cout << "MAPHDR {\"map\":\"" << rel << "\",\"error\":1}" << std::endl;
         return;
@@ -322,16 +317,16 @@ double runMatch(const std::string& mapRel, unsigned numPlayers, unsigned advSide
     TestEventManager& em = static_cast<TestEventManager&>(*game->em_);
 
     MapLoader loader(world);
-    if(!loader.Load(rttr::test::rttrBaseDir / mapRel))
+    if(!loader.load(rttr::test::rttrBaseDir / mapRel))
     {
         std::cout << "SKIP " << mapRel << " (load failed)" << std::endl;
         outParity = 0;
         return 0;
     }
-    world.InitAfterLoad();
+    world.initAfterLoad();
 
     // GF-Horizont ~ Distanz: sqrt(Flaeche / Spielerzahl). Override via RTTR_MATCH_MAXGF.
-    const auto size = world.GetSize();
+    const auto size = world.getSize();
     const double dist = std::sqrt(static_cast<double>(size.x) * size.y / std::max(1u, numPlayers));
     unsigned maxGF = envU("RTTR_MATCH_MAXGF", 0);
     if(maxGF == 0)
@@ -348,42 +343,42 @@ double runMatch(const std::string& mapRel, unsigned numPlayers, unsigned advSide
     constexpr unsigned nwfLen = 5;
     for(unsigned gf = 0; gf < maxGF; ++gf)
     {
-        em.ExecuteNextGF();
+        em.executeNextGF();
         const bool isNWF = (gf % nwfLen == 0);
         for(unsigned p = 0; p < numPlayers; ++p)
-            ais[p]->RunGF(gf, isNWF);
+            ais[p]->runGF(gf, isNWF);
         if(isNWF)
         {
             for(unsigned p = 0; p < numPlayers; ++p)
             {
-                auto cmds = ais[p]->FetchGameCommands();
+                auto cmds = ais[p]->fetchGameCommands();
                 for(auto& gc : cmds)
-                    gc->Execute(world, static_cast<unsigned char>(p));
+                    gc->execute(world, static_cast<unsigned char>(p));
             }
         }
         endGF = gf;
-        if(world.GetPlayer(advSide).IsDefeated())
+        if(world.getPlayer(advSide).isDefeated())
             break;
     }
 
     // --- Militär-Besetzungsdiagnose für unseren Spieler ---
     {
-        const GamePlayer& me = world.GetPlayer(advSide);
-        const BuildingRegister& br = me.GetBuildingRegister();
+        const GamePlayer& me = world.getPlayer(advSide);
+        const BuildingRegister& br = me.getBuildingRegister();
         unsigned milBld = 0, troops = 0, want = 0, newBuilt = 0, sites = 0;
-        for(const nobMilitary* mb : br.GetMilitaryBuildings())
+        for(const nobMilitary* mb : br.getMilitaryBuildings())
         {
             ++milBld;
-            troops += mb->GetNumTroops();
-            want += mb->CalcRequiredNumTroops();
-            if(mb->IsNewBuilt())
+            troops += mb->getNumTroops();
+            want += mb->calcRequiredNumTroops();
+            if(mb->isNewBuilt())
                 ++newBuilt;
         }
         unsigned allSites = 0;
-        for(const noBuildingSite* bs : br.GetBuildingSites())
+        for(const noBuildingSite* bs : br.getBuildingSites())
         {
             ++allSites;
-            if(BuildingProperties::IsMilitary(bs->GetBuildingType()))
+            if(BuildingProperties::isMilitary(bs->getBuildingType()))
                 ++sites;
         }
         std::cout << "MILDBG {\"map\":\"" << mapRel << "\",\"side\":" << advSide << ",\"milBld\":" << milBld
@@ -394,7 +389,7 @@ double runMatch(const std::string& mapRel, unsigned numPlayers, unsigned advSide
         // --- Wegenetz-Diagnose: Gebäude/​Baustellen OHNE jegliche Straße an der
         //     Fahne (= "Waisen": nicht angebunden). Sollte ~0 sein. ---
         auto flagHasNoRoad = [&](MapPoint bldPos) {
-            const noFlag* f = world.GetSpecObj<noFlag>(world.GetNeighbour(bldPos, Direction::SouthEast));
+            const noFlag* f = world.getSpecObj<noFlag>(world.getNeighbour(bldPos, Direction::SouthEast));
             if(!f)
                 return true;
             for(const auto* r : f->getRoutes())
@@ -406,29 +401,29 @@ double runMatch(const std::string& mapRel, unsigned numPlayers, unsigned advSide
         for(unsigned i = 0; i < 40; ++i)
         {
             const BuildingType bt = BuildingType(i);
-            if(BuildingProperties::IsMilitary(bt) || BuildingProperties::IsWareHouse(bt))
+            if(BuildingProperties::isMilitary(bt) || BuildingProperties::isWareHouse(bt))
                 continue;
-            for(const nobUsual* u : br.GetBuildings(bt))
-                if(flagHasNoRoad(u->GetPos()))
+            for(const nobUsual* u : br.getBuildings(bt))
+                if(flagHasNoRoad(u->getPos()))
                     ++orphanBld;
         }
-        for(const nobMilitary* mb : br.GetMilitaryBuildings())
-            if(flagHasNoRoad(mb->GetPos()))
+        for(const nobMilitary* mb : br.getMilitaryBuildings())
+            if(flagHasNoRoad(mb->getPos()))
                 ++orphanBld;
-        for(const noBuildingSite* bs : br.GetBuildingSites())
-            if(flagHasNoRoad(bs->GetPos()))
+        for(const noBuildingSite* bs : br.getBuildingSites())
+            if(flagHasNoRoad(bs->getPos()))
                 ++orphanSites;
         // Echte WAISENFLAGGEN: eigene Fahnen OHNE jegliche Straße (kein Nutzen),
         // die KEINEM Gebäude gehören (Gebäudefahnen oben separat gezählt).
         unsigned orphanFlags = 0;
         {
-            const auto sz = world.GetSize();
+            const auto sz = world.getSize();
             for(unsigned y = 0; y < static_cast<unsigned>(sz.y); ++y)
                 for(unsigned x = 0; x < static_cast<unsigned>(sz.x); ++x)
                 {
                     const MapPoint fp(x, y);
-                    const noFlag* f = world.GetSpecObj<noFlag>(fp);
-                    if(!f || f->GetPlayer() != static_cast<unsigned char>(advSide))
+                    const noFlag* f = world.getSpecObj<noFlag>(fp);
+                    if(!f || f->getPlayer() != static_cast<unsigned char>(advSide))
                         continue;
                     bool hasRoad = false;
                     for(const auto* r : f->getRoutes())
@@ -442,8 +437,8 @@ double runMatch(const std::string& mapRel, unsigned numPlayers, unsigned advSide
                     // Fahne ohne Straße. Gehört sie zu einem Gebäude (NW)? Dann ist
                     // es eine (separat gezählte) Gebäudewaise, sonst eine reine
                     // nutzlose Fahne.
-                    const MapPoint nw = world.GetNeighbour(fp, Direction::NorthWest);
-                    if(!world.GetSpecObj<noBuilding>(nw) && !world.GetSpecObj<noBuildingSite>(nw))
+                    const MapPoint nw = world.getNeighbour(fp, Direction::NorthWest);
+                    if(!world.getSpecObj<noBuilding>(nw) && !world.getSpecObj<noBuildingSite>(nw))
                         ++orphanFlags;
                 }
         }
@@ -452,31 +447,32 @@ double runMatch(const std::string& mapRel, unsigned numPlayers, unsigned advSide
 
         // --- Minen-Diagnose (skaliert die Minenzahl mit Nahrung/Vorkommen?) ---
         std::cout << "MINES {\"map\":\"" << mapRel << "\",\"side\":" << advSide
-                  << ",\"coal\":" << br.GetBuildings(BuildingType::CoalMine).size()
-                  << ",\"iron\":" << br.GetBuildings(BuildingType::IronMine).size()
-                  << ",\"gold\":" << br.GetBuildings(BuildingType::GoldMine).size()
-                  << ",\"granite\":" << br.GetBuildings(BuildingType::GraniteMine).size()
-                  << ",\"mint\":" << br.GetBuildings(BuildingType::Mint).size()
-                  << ",\"donkey\":" << br.GetBuildings(BuildingType::DonkeyBreeder).size()
-                  << ",\"wood\":" << br.GetBuildings(BuildingType::Woodcutter).size()
-                  << ",\"forester\":" << br.GetBuildings(BuildingType::Forester).size()
-                  << ",\"farm\":" << br.GetBuildings(BuildingType::Farm).size()
-                  << ",\"mintProd\":" << (br.GetBuildings(BuildingType::Mint).empty() ? -1 :
-                                          br.GetBuildings(BuildingType::Mint).front()->GetProductivity())
+                  << ",\"coal\":" << br.getBuildings(BuildingType::CoalMine).size()
+                  << ",\"iron\":" << br.getBuildings(BuildingType::IronMine).size()
+                  << ",\"gold\":" << br.getBuildings(BuildingType::GoldMine).size()
+                  << ",\"granite\":" << br.getBuildings(BuildingType::GraniteMine).size()
+                  << ",\"mint\":" << br.getBuildings(BuildingType::Mint).size()
+                  << ",\"donkey\":" << br.getBuildings(BuildingType::DonkeyBreeder).size()
+                  << ",\"wood\":" << br.getBuildings(BuildingType::Woodcutter).size()
+                  << ",\"forester\":" << br.getBuildings(BuildingType::Forester).size()
+                  << ",\"farm\":" << br.getBuildings(BuildingType::Farm).size() << ",\"mintProd\":"
+                  << (br.getBuildings(BuildingType::Mint).empty() ?
+                        -1 :
+                        br.getBuildings(BuildingType::Mint).front()->getProductivity())
                   << "}" << std::endl;
 
         // --- Richtungs-Verteilung der Militärgebäude (8 Sektoren um HQ) ---
         // Deckt Expansions-Bias auf (z.B. nur links/oben).
         {
-            const auto sz = world.GetSize();
+            const auto sz = world.getSize();
             // Sektor 0=W,1=NW,2=N,3=NE,4=E,5=SE,6=S,7=SW (atan2 + pi, 8 Bins).
             auto sectorsFor = [&](const char* who, unsigned pid) {
-                const GamePlayer& pl = world.GetPlayer(pid);
-                const MapPoint hq = pl.GetHQPos();
+                const GamePlayer& pl = world.getPlayer(pid);
+                const MapPoint hq = pl.getHQPos();
                 int sec[8] = {0, 0, 0, 0, 0, 0, 0, 0};
-                for(const nobMilitary* mb : pl.GetBuildingRegister().GetMilitaryBuildings())
+                for(const nobMilitary* mb : pl.getBuildingRegister().getMilitaryBuildings())
                 {
-                    int dx = int(mb->GetPos().x) - int(hq.x), dy = int(mb->GetPos().y) - int(hq.y);
+                    int dx = int(mb->getPos().x) - int(hq.x), dy = int(mb->getPos().y) - int(hq.y);
                     if(dx > sz.x / 2)
                         dx -= sz.x;
                     else if(dx < -sz.x / 2)
@@ -503,25 +499,25 @@ double runMatch(const std::string& mapRel, unsigned numPlayers, unsigned advSide
         //     JH). Niedriger bei gleicher Gebäudezahl = effizienteres Netz. ---
         auto totalRoadLen = [&](unsigned char pid) {
             unsigned len = 0;
-            const auto sz = world.GetSize();
+            const auto sz = world.getSize();
             for(unsigned y = 0; y < static_cast<unsigned>(sz.y); ++y)
                 for(unsigned x = 0; x < static_cast<unsigned>(sz.x); ++x)
                 {
-                    const noFlag* f = world.GetSpecObj<noFlag>(MapPoint(x, y));
-                    if(!f || f->GetPlayer() != pid)
+                    const noFlag* f = world.getSpecObj<noFlag>(MapPoint(x, y));
+                    if(!f || f->getPlayer() != pid)
                         continue;
                     for(const auto* r : f->getRoutes())
                         if(r)
-                            len += r->GetLength();
+                            len += r->getLength();
                 }
             return len / 2; // jedes Segment von beiden Enden gezählt
         };
         const unsigned advRoad = totalRoadLen(static_cast<unsigned char>(advSide));
-        const Stats advS = gather(world.GetPlayer(advSide));
+        const Stats advS = gather(world.getPlayer(advSide));
         const unsigned advBld = advS.mil + advS.econ + advS.stores;
         const unsigned char oppId = advSide == 0 ? 1 : 0;
         const unsigned oppRoad = totalRoadLen(oppId);
-        const Stats oppS = gather(world.GetPlayer(oppId));
+        const Stats oppS = gather(world.getPlayer(oppId));
         const unsigned oppBld = oppS.mil + oppS.econ + oppS.stores;
         std::cout << "ROADLEN {\"map\":\"" << mapRel << "\",\"side\":" << advSide << ",\"advRoad\":" << advRoad
                   << ",\"advBld\":" << advBld << ",\"advPerBld\":" << (advBld ? double(advRoad) / advBld : 0)
@@ -529,8 +525,8 @@ double runMatch(const std::string& mapRel, unsigned numPlayers, unsigned advSide
                   << ",\"oppPerBld\":" << (oppBld ? double(oppRoad) / oppBld : 0) << "}" << std::endl;
     }
 
-    const Stats adv = gather(world.GetPlayer(advSide));
-    const Quality advQ = computeQuality(world, world.GetPlayer(advSide));
+    const Stats adv = gather(world.getPlayer(advSide));
+    const Quality advQ = computeQuality(world, world.getPlayer(advSide));
 
     // Bester Gegner – nach AUSBAU-QUALITÄT (nicht mehr nur Gebäudezahl).
     Stats bestOpp;
@@ -540,12 +536,12 @@ double runMatch(const std::string& mapRel, unsigned numPlayers, unsigned advSide
     {
         if(p == advSide)
             continue;
-        const Quality oq = computeQuality(world, world.GetPlayer(p));
+        const Quality oq = computeQuality(world, world.getPlayer(p));
         if(oq.total() > bestOppTotal)
         {
             bestOppTotal = oq.total();
             bestOppQ = oq;
-            bestOpp = gather(world.GetPlayer(p));
+            bestOpp = gather(world.getPlayer(p));
         }
     }
 

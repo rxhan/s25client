@@ -7,9 +7,9 @@
 
 #include "helpers/EnumArray.h"
 #include "gameTypes/GameSettingTypes.h"
-#include <boost/optional.hpp>
 #include <array>
 #include <map>
+#include <optional>
 #include <string>
 
 namespace advai {
@@ -38,7 +38,7 @@ struct Situation
 
     // --- Karte ---
     /// Laufweg zum nächsten angreifbaren Gegner. Leer: keiner zu Fuß erreichbar.
-    boost::optional<unsigned> enemyDistance;
+    std::optional<unsigned> enemyDistance;
     /// Gegner, den nur Schiffe erreichen, bei erlaubten Seeangriffen
     bool enemyBySea = false;
     /// Nutzbare Felder, die noch niemandem gehören und näher am eigenen Startplatz als an anderen liegen
@@ -49,7 +49,7 @@ struct Situation
     // --- Spielverlauf ---
     unsigned minutes = 0;
     /// Eigene Militärstärke in Prozent des stärksten erreichbaren Gegners. Leer: unbekannt.
-    boost::optional<unsigned> strengthPercent;
+    std::optional<unsigned> strengthPercent;
 };
 
 /// Eignung jeder Taktik in Punkten. Negativ: in dieser Lage nicht wählbar.
@@ -64,10 +64,10 @@ public:
     bool update(const Situation& situation);
     /// Legt die Taktik unabhängig von der Lage fest.
     void force(Tactic tactic) { current_ = tactic; }
-    const boost::optional<Tactic>& current() const { return current_; }
+    const std::optional<Tactic>& current() const { return current_; }
 
 private:
-    boost::optional<Tactic> current_;
+    std::optional<Tactic> current_;
     unsigned chosenAtMinute_ = 0;
 };
 

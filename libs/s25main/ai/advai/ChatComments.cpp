@@ -240,7 +240,7 @@ void ChatComments::onOtherAIMessage(const std::string& text)
         ++pending.numHeard;
 }
 
-void ChatComments::updateStrength(boost::optional<unsigned> percent, unsigned gf)
+void ChatComments::updateStrength(std::optional<unsigned> percent, unsigned gf)
 {
     if(!percent)
         return;
@@ -259,19 +259,19 @@ void ChatComments::updateStrength(boost::optional<unsigned> percent, unsigned gf
         add(balance > 0 ? ChatEvent::TakesLead : ChatEvent::FallsBehind, gf);
 }
 
-boost::optional<std::string> ChatComments::poll(unsigned gf)
+std::optional<std::string> ChatComments::poll(unsigned gf)
 {
     const auto it = std::find_if(pending_.begin(), pending_.end(), [gf](const Pending& p) { return p.dueGF <= gf; });
     if(it == pending_.end())
-        return boost::none;
+        return std::nullopt;
     const Pending pending = *it;
     pending_.erase(it);
     if(isSharedEvent(pending.event) && pending.numHeard > 0)
-        return boost::none;
+        return std::nullopt;
     if(pending.event == ChatEvent::Greeting && pending.numHeard >= kMaxGreetings)
-        return boost::none;
+        return std::nullopt;
     if(isMinorEvent(pending.event) && lastMessageGF_ && gf < *lastMessageGF_ + kMinGap)
-        return boost::none;
+        return std::nullopt;
     lastMessageGF_ = gf;
     return chooseLine(pending.event, pending.name);
 }
