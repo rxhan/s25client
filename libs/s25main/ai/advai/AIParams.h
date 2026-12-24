@@ -227,8 +227,6 @@ struct AIParams
     int coalPerUser =
       15; // ... und so viel Kohle je Schmelze und Schmiede als Vorrat, bevor kein Bergwerk mehr dazukommt
     int goldYieldsToCoal = 1; // ... und Goldbergwerke geben Bergleute ab, wenn Erz ohne Kohle liegen bleibt, 0 = aus
-    int seaFillTarget = 6; // bis zu so viele Soldaten je Gruppe, damit ein erobertes Gebäude gleich voll ist und weiter
-                           // angreifen kann, 0 = aus
     int seaWaves = 1;         // 1 = mehrere Ziele nacheinander mit passenden Gruppen angreifen, 0 = alle auf eins
     int seaStrengthPct = 150; // wie attackStrengthPct, mit Reserve: Nachschub kommt nur per Schiff
     int bridgeheadHarbor = 1; // 1 = Hafen auf erobertem Land jenseits des Meers bauen, für Nachschub (Default), 0 = aus
@@ -481,7 +479,6 @@ private:
         getI("coalSpotsWanted", p.coalSpotsWanted);
         getI("coalPerUser", p.coalPerUser);
         getI("goldYieldsToCoal", p.goldYieldsToCoal);
-        getI("seaFillTarget", p.seaFillTarget);
         getI("seaWaves", p.seaWaves);
         getI("seaStrengthPct", p.seaStrengthPct);
         getI("bridgeheadHarbor", p.bridgeheadHarbor);

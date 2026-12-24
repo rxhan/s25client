@@ -542,8 +542,6 @@ private:
     bool isGarrisonAtHarbor(MapPoint pt) const;
     /// Für so viele Soldaten fehlt an den Häfen Platz, negativ bei zu viel Platz
     int missingHarborGarrison() const;
-    /// So viele Soldaten können höchstens von den Häfen aus angreifen
-    int harborGarrisonPlaces() const;
     /// Startet Expeditionen, solange sich eine Kolonie lohnt, und bricht vergebliche ab
     void manageExpeditions();
     /// Schickt wartende Expeditionsschiffe zum besten freien Hafenplatz

@@ -471,18 +471,6 @@ bool AdvancedAIPlayer::isGarrisonAtHarbor(MapPoint pt) const
     });
 }
 
-int AdvancedAIPlayer::harborGarrisonPlaces() const
-{
-    int places = 0;
-    for(const nobMilitary* building : aii.getMilitaryBuildings())
-    {
-        // Einer bleibt immer zurück
-        if(isGarrisonAtHarbor(building->getPos()))
-            places += static_cast<int>(building->getMaxTroopsCt()) - 1;
-    }
-    return places;
-}
-
 int AdvancedAIPlayer::missingHarborGarrison() const
 {
     // Soldaten im Lager können nicht mitfahren. Sollen sie von den Häfen aus angreifen, bekommen auch sie Platz
@@ -490,7 +478,13 @@ int AdvancedAIPlayer::missingHarborGarrison() const
     int wanted = P.harborGarrison;
     if(P.maxHarborGarrison > wanted && fightsFromHarbors())
         wanted = std::min(wanted + static_cast<int>(numStoredSoldiers()), P.maxHarborGarrison);
-    return wanted - harborGarrisonPlaces();
+    for(const nobMilitary* building : aii.getMilitaryBuildings())
+    {
+        // Einer bleibt immer zurück
+        if(isGarrisonAtHarbor(building->getPos()))
+            wanted -= static_cast<int>(building->getMaxTroopsCt()) - 1;
+    }
+    return wanted;
 }
 
 bool AdvancedAIPlayer::buildHarborGarrison()
@@ -872,7 +866,6 @@ bool AdvancedAIPlayer::trySeaAttack()
     const nobBaseMilitary* best = nullptr;
     unsigned bestRatio = 0;
     unsigned bestAttackers = 0;
-    const int maxGroupSize = std::min(P.seaFillTarget, harborGarrisonPlaces());
     for(const nobBaseMilitary* target : targets)
     {
         const auto attackers = gwb.getSoldiersForSeaAttack(playerId, target->getPos());
@@ -883,11 +876,6 @@ bool AdvancedAIPlayer::trySeaAttack()
         if(P.seaWaves != 0 && isMilitary)
             minAttackers = std::min(minAttackers, static_cast<const nobMilitary*>(target)->getNumTroops() + 2u);
         if(attackers.empty() || (defended && attackers.size() < minAttackers))
-            continue;
-        // Ohne Hafen dort kommt kein Nachschub. Sitzt in jedem Gebäude nur ein Soldat, endet der Vormarsch
-        if(isMilitary
-           && static_cast<int>(attackers.size()) < std::min(
-                maxGroupSize, static_cast<int>(static_cast<const nobMilitary*>(target)->getMaxTroopsCt()) + 1))
             continue;
         if(P.seaWaves != 0 && helpers::containsIf(seaTargets_, [&](const SeaTarget& previous) {
                return previous.pos == target->getPos() && currentGF_ < previous.gf + kSeaAttackWaitGF;
