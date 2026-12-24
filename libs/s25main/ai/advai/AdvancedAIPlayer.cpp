@@ -2691,8 +2691,10 @@ void AdvancedAIPlayer::concentrateSoldiers()
     constexpr unsigned kMaxCalmGF = 2400;
     constexpr unsigned kWaitGF = 400;
     constexpr int kMaxLoss = 40;
-    // Weit hinter der Front ist ein Gebäude auch während der Angriffe entbehrlich
-    const int maxHinterlandLoss = AIParams::get().freeHinterland;
+    // Weit hinter der Front ist ein Gebäude auch während der Angriffe entbehrlich, es sei denn, der Gegner
+    // kann dort mit Schiffen landen
+    const bool enemyCanLand = ggs.isEnabled(AddonId::SEA_ATTACK) && gwb.GetNumHarborPoints() > 0;
+    const int maxHinterlandLoss = enemyCanLand ? 0 : AIParams::get().freeHinterland;
     const bool isCalm = currentGF_ - lastAttackGF_ >= kMaxCalmGF;
     const bool freeHinterland = maxHinterlandLoss > 0;
     if(AIParams::get().concentrateSoldiers == 0 || currentGF_ < nextConcentrationGF_ || (!isCalm && !freeHinterland)

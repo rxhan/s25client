@@ -1152,6 +1152,37 @@ struct FrontFixture : LargeWorldWithGCExecution2P
 };
 } // namespace
 
+// Attacks need a visible target. If all of them are hidden, a lookout tower helps even if only one soldier can attack
+BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsLookoutTowerForHiddenTarget, FrontFixture)
+{
+    const MapPoint frontPos = world.MakeMapPoint(hqPos + Position(12, 0));
+    const MapPoint enemyPos = world.MakeMapPoint(frontPos + Position(14, 0));
+    addMilitary(BuildingType::Barracks, enemyPos, curPlayer + 1, 1, 0);
+    addMilitary(BuildingType::Barracks, frontPos, curPlayer, 2, 4);
+    BOOST_TEST_REQUIRE(world.CalcVisiblityWithAllies(enemyPos, curPlayer) != Visibility::Visible);
+    const BuildingRegister& blds = world.GetPlayer(curPlayer).GetBuildingRegister();
+    MapPoint towerPos = MapPoint::Invalid();
+    BOOST_TEST_REQUIRE(runUntil(30000, [&] {
+        for(const noBuildingSite* site : blds.GetBuildingSites())
+            if(site->GetBuildingType() == BuildingType::LookoutTower)
+                towerPos = site->GetPos();
+        return towerPos.isValid();
+    }));
+    BOOST_TEST(world.CalcDistance(towerPos, enemyPos) < VISUALRANGE_LOOKOUTTOWER);
+}
+
+// On crowded roads tools must not wait behind bulk goods
+BOOST_FIXTURE_TEST_CASE(AdvancedAICarriesToolsFirst, FrontFixture)
+{
+    BOOST_TEST_REQUIRE(runUntil(3000, [&] {
+        const GamePlayer& player = world.GetPlayer(curPlayer);
+        return player.GetTransportPriority(GoodType::PickAxe) < player.GetTransportPriority(GoodType::Boards);
+    }));
+    const GamePlayer& player = world.GetPlayer(curPlayer);
+    BOOST_TEST(player.GetTransportPriority(GoodType::Coins) < player.GetTransportPriority(GoodType::PickAxe));
+    BOOST_TEST(player.GetTransportPriority(GoodType::Sword) < player.GetTransportPriority(GoodType::PickAxe));
+}
+
 // The last soldier of a building never attacks: Buildings whose land is also held by others only tie down soldiers
 BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpNeedlessBuildingsInTheHinterland, FrontFixture)
 {
