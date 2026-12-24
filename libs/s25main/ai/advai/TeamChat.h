@@ -32,14 +32,16 @@ struct GoodAmount
 
 struct TeamMessage
 {
+    explicit TeamMessage(TeamMessageType type) : type(type) {}
+
     TeamMessageType type;
     /// Bei NeedGood steht Brot für jede Nahrung der Bergleute
     GoodType good = GoodType::Nothing;
     unsigned count = 0; ///< 0 = nicht angegeben
     MapPoint pos = MapPoint::invalid();
-    unsigned percent = 0;                   ///< vorhandener Anteil der für den Angriff nötigen Stärke
-    std::vector<GoodAmount> moreGoods = {}; ///< Bei NeedGood weitere fehlende Waren
-    std::string player = {};                ///< Empfänger oder Gegner, wird beim Lesen nicht gefüllt
+    unsigned percent = 0;              ///< vorhandener Anteil der für den Angriff nötigen Stärke
+    std::vector<GoodAmount> moreGoods; ///< Bei NeedGood weitere fehlende Waren
+    std::string player;                ///< Empfänger oder Gegner, wird beim Lesen nicht gefüllt
 };
 
 /// Spricht das Spiel gerade Deutsch? Sonst schreibt die KI Englisch.

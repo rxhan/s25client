@@ -260,9 +260,7 @@ std::string formatTeamMessage(const TeamMessage& msg, const bool german)
 std::optional<TeamMessage> parseTeamMessage(const std::string& text)
 {
     const std::string normalized = normalizeChatText(text);
-    TeamMessage msg{};
-    msg.good = GoodType::Nothing;
-    msg.pos = MapPoint::invalid();
+    TeamMessage msg(TeamMessageType::NeedGood);
 
     if(hasAnyWord(normalized, {"unterwegs", "on the way"}))
     {
