@@ -662,7 +662,7 @@ Situation AdvancedAIPlayer::assessSituation() const
     Situation s;
     s.startWares = ggs.startWares;
     s.maxRank = ggs.GetMaxMilitaryRank();
-    s.attacksUseful = !ggs.isEnabled(AddonId::PEACEFULMODE) && ggs.objective != GameObjective::EconomyMode;
+    s.attacksUseful = !ggs.isEnabled(AddonId::PEACEFULMODE) && allowsAttackTactics();
     s.minutes = currentGF_ / 1200;
 
     std::vector<MapPoint> rivals;
@@ -2882,7 +2882,7 @@ int AdvancedAIPlayer::idleSoldiers() const
 
 bool AdvancedAIPlayer::isSuperior() const
 {
-    if(!profile_.attack || !openingPlaced_)
+    if(!preparesAttacks() || !openingPlaced_)
         return false;
     if(const boost::optional<unsigned> strength = strengthPercent())
         return *strength >= static_cast<unsigned>(AIParams::get().advanceStrengthPct);
@@ -2948,7 +2948,7 @@ void AdvancedAIPlayer::adjustMidGarrisons()
 void AdvancedAIPlayer::buildLookoutTower()
 {
     constexpr int kMaxSites = 3;
-    if(AIParams::get().lookoutTowers == 0 || hasEnemyOnlyBySea() || !openingPlaced_ || !profile_.attack
+    if(AIParams::get().lookoutTowers == 0 || hasEnemyOnlyBySea() || !openingPlaced_ || !preparesAttacks()
        || !aii.CanBuildBuildingtype(BuildingType::LookoutTower)
        || countSites(BuildingType::LookoutTower) + countPendingSites(BuildingType::LookoutTower) >= kMaxSites
        || !canAfford(BuildingType::LookoutTower))
@@ -3556,7 +3556,10 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
 // ===========================================================================
 void AdvancedAIPlayer::runMilitary()
 {
-    tryAttack();
+    if(ggs.objective == GameObjective::EconomyMode && AIParams::get().playerEconomyAttack[playerId] <= 0)
+        attackForEconomy();
+    else
+        tryAttack();
 }
 
 bool AdvancedAIPlayer::tryAttack()
@@ -3594,9 +3597,8 @@ bool AdvancedAIPlayer::tryAttack()
     return false;
 }
 
-bool AdvancedAIPlayer::attackBestTarget()
+std::vector<const nobBaseMilitary*> AdvancedAIPlayer::findLandTargets() const
 {
-    const AIParams& P = AIParams::get();
     std::vector<const nobBaseMilitary*> targets;
     for(const nobMilitary* mb : aii.GetMilitaryBuildings())
     {
@@ -3611,6 +3613,29 @@ bool AdvancedAIPlayer::attackBestTarget()
                 targets.push_back(target);
         }
     }
+    return targets;
+}
+
+std::vector<unsigned> AdvancedAIPlayer::attackerStrengths(const nobBaseMilitary& target) const
+{
+    std::vector<unsigned> strengths;
+    for(const nobBaseMilitary* own : gwb.LookForMilitaryBuildings(target.GetPos(), 2))
+    {
+        if(own->GetPlayer() != playerId || !BuildingProperties::IsMilitary(own->GetBuildingType())
+           || own->IsUnderAttack())
+            continue;
+        const auto* ownMilitary = static_cast<const nobMilitary*>(own);
+        for(const nofPassiveSoldier* soldier : ownMilitary->GetSoldiersForAttack(target.GetPos()))
+            strengths.push_back(soldierStrength(soldier->GetRank()));
+    }
+    std::sort(strengths.begin(), strengths.end(), std::greater<>());
+    return strengths;
+}
+
+bool AdvancedAIPlayer::attackBestTarget()
+{
+    const AIParams& P = AIParams::get();
+    const std::vector<const nobBaseMilitary*> targets = findLandTargets();
 
     numLandTargets_ = targets.size();
     if(!targets.empty())
@@ -3626,23 +3651,13 @@ bool AdvancedAIPlayer::attackBestTarget()
                                                                * static_cast<int>(profile_.attackFractionPct) / 100));
     for(const nobBaseMilitary* target : targets)
     {
-        std::vector<unsigned> attackerStrengths;
-        for(const nobBaseMilitary* own : gwb.LookForMilitaryBuildings(target->GetPos(), 2))
-        {
-            if(own->GetPlayer() != playerId || !BuildingProperties::IsMilitary(own->GetBuildingType())
-               || own->IsUnderAttack())
-                continue;
-            const auto* ownMilitary = static_cast<const nobMilitary*>(own);
-            for(const nofPassiveSoldier* soldier : ownMilitary->GetSoldiersForAttack(target->GetPos()))
-                attackerStrengths.push_back(soldierStrength(soldier->GetRank()));
-        }
-        if(attackerStrengths.empty())
+        const std::vector<unsigned> strengths = attackerStrengths(*target);
+        if(strengths.empty())
             continue;
         lastContactGF_ = currentGF_;
         // Es ziehen die stärksten los, aber höchstens so viele, wie der Angriff umfassen darf
-        const unsigned attackers = std::min<unsigned>(attackerStrengths.size(), limit);
-        std::sort(attackerStrengths.begin(), attackerStrengths.end(), std::greater<>());
-        const unsigned strength = std::accumulate(attackerStrengths.begin(), attackerStrengths.begin() + attackers, 0u);
+        const unsigned attackers = std::min<unsigned>(strengths.size(), limit);
+        const unsigned strength = std::accumulate(strengths.begin(), strengths.begin() + attackers, 0u);
         // Hauptquartier und Hafen: Besatzung ist nicht sichtbar, nur ob jemand verteidigt.
         unsigned defence = 1;
         if(BuildingProperties::IsMilitary(target->GetBuildingType()))

@@ -88,6 +88,13 @@ struct AIParams
     int miningPlan = 1;        // Bergwerke nach Erzvorrat im Umkreis setzen, doppelt so viel Kohle wie Eisen
     int soldierBudget = 1;     // Militärgebäude nur, wenn sie sich besetzen lassen, dann nach Landgewinn
     int attackPlan = 1;        // Angriffsziel nach Kräfteverhältnis wählen statt das erstbeste
+    // Angriffe im Wirtschaftsmodus: 0 = wenn sie dem Sammeln helfen (Default, s. EconomyAttack.h), -1 = nie
+    // und nur aufbauen, 1 = angreifen wie bei der Eroberung (beides für A/B-Messung).
+    // "economyAttack0", "economyAttack1", ... legen es für einen einzelnen Spieler fest.
+    int economyAttack = 0;
+    std::array<int, MAX_PLAYERS> playerEconomyAttack = {};
+    // Kürzere Partien im Wirtschaftsmodus sind vorbei, bevor sich eine auf Angriffe ausgelegte Taktik auszahlt
+    int economyTacticMinutes = 90;
     int goldSpread = 1;        // ohne Kaserne: Münzen an alle Militärgebäude statt nur an ein Beförderungs-Gebäude
     int promotionHub = 1;      // Kaserne: Münzen dort bündeln, wo jede bis zu vier Soldaten befördert
     int hubSupply = 1;         // Fehlen der Kaserne Gefreite, schicken die übrigen Gebäude ihre dorthin
@@ -281,6 +288,11 @@ private:
         getI("miningPlan", p.miningPlan);
         getI("soldierBudget", p.soldierBudget);
         getI("attackPlan", p.attackPlan);
+        getI("economyAttack", p.economyAttack);
+        getI("economyTacticMinutes", p.economyTacticMinutes);
+        p.playerEconomyAttack.fill(p.economyAttack);
+        for(unsigned i = 0; i < p.playerEconomyAttack.size(); ++i)
+            getI(("economyAttack" + std::to_string(i)).c_str(), p.playerEconomyAttack[i]);
         getI("goldSpread", p.goldSpread);
         getI("wellPlan", p.wellPlan);
         getI("mineBalance", p.mineBalance);

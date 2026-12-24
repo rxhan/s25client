@@ -12,6 +12,7 @@
 #pragma once
 
 #include "ChatComments.h"
+#include "EconomyAttack.h"
 #include "OpeningPlan.h"
 #include "Tactics.h"
 #include "ai/AIEventManager.h"
@@ -37,6 +38,7 @@
 
 struct BuildingNote;
 class GameWorldBase;
+class nobBaseMilitary;
 class nobMilitary;
 class noFlag;
 class noRoadNode;
@@ -282,6 +284,22 @@ private:
     bool tryAttack();
     /// Greift das Ziel mit dem besten Kräfteverhältnis an, falls es eines gibt.
     bool attackBestTarget();
+    /// Sichtbare Gebäude, die Soldaten zu Fuß angreifen können
+    std::vector<const nobBaseMilitary*> findLandTargets() const;
+    /// Stärke jedes Soldaten, der dieses Ziel angreifen kann, die stärksten zuerst
+    std::vector<unsigned> attackerStrengths(const nobBaseMilitary& target) const;
+
+    // ---- Wirtschaftsmodus (AdvancedAIPlayerEconomyMode.cpp, s. EconomyAttack.h) ----
+    /// Greift nur an, wenn es dem Sammeln der verlangten Waren hilft
+    bool attackForEconomy();
+    /// Ob sich die Taktik nach dem Gegner richten soll oder nur aufgebaut wird
+    bool allowsAttackTactics() const;
+    /// Ob es sich lohnt, Truppen für Angriffe bereitzustellen. Im Wirtschaftsmodus nur mit genug Restzeit
+    bool preparesAttacks() const;
+    /// Seeangriffe dauern lange und bleiben ohne Nachschub. Im Wirtschaftsmodus nur bei Übermacht
+    bool allowsSeaAttacks() const;
+    /// Ermittelt, was ein Angriff auf dieses Ziel bringt und riskiert
+    EconomyAttack assessEconomyAttack(const nobBaseMilitary& target, const GoodImportance& importance) const;
     /// Wert eines Soldaten im Kampf. Ein General besiegt im Schnitt sechs Gefreite nacheinander,
     /// die Trefferpunkte (3 bis 7) unterschätzen das. Werte aus den Zweikampf-Regeln in noFighting
     /// berechnet: besiegte Gefreite je Dienstgrad, im Verhältnis zum Gefreiten.
