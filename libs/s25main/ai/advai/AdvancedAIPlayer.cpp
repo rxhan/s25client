@@ -884,6 +884,17 @@ void AdvancedAIPlayer::runEconomy()
 
     balanceMines();
 
+    // Alle Betriebe zusammen brauchen anfangs mehr Bretter, als da sind: Ohne Vorrang wartet das erste Eisen lange
+    mineBoardReserve_ = 0;
+    if(AIParams::get().firstMinesFirst != 0)
+    {
+        for(const BuildingType bt : {BuildingType::IronMine, BuildingType::CoalMine})
+        {
+            if(total(bt) == 0 && desiredCount(bt) > 0 && !(canAfford(bt) && buildBuilding(bt)))
+                mineBoardReserve_ += BUILDING_COSTS[bt].boards;
+        }
+    }
+
     // Bis zu mehreren Bauvorhaben pro Tick (Wirtschaft schneller hochfahren).
     int built = 0;
     for(BuildingType bt : order)
@@ -1025,6 +1036,8 @@ bool AdvancedAIPlayer::canAfford(BuildingType bt, bool isOpeningBuilding) const
         boards -= openingBoardReserve_;
         stones -= openingStoneReserve_;
     }
+    if(bt != BuildingType::IronMine && bt != BuildingType::CoalMine)
+        boards -= mineBoardReserve_;
     const BuildingCost& cost = BUILDING_COSTS[bt];
     return boards >= cost.boards && (cost.stones == 0 || stones >= cost.stones);
 }

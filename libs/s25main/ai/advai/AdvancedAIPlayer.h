@@ -655,6 +655,7 @@ private:
     OpeningPlan openingPlan_;
     helpers::EnumArray<int, BuildingType> openingFails_{}; ///< vergebliche Platzsuchen je Gebäudetyp
     bool openingPlaced_ = false; ///< alle Gebäude des Eröffnungsplans gesetzt (oder nicht setzbar)
+    int mineBoardReserve_ = 0;   // Bretter für das erste Eisen- und das erste Kohlebergwerk
     int openingBoardReserve_ = 0, openingStoneReserve_ = 0; ///< Material für noch nicht gesetzte Plangebäude
     // ---- Holz-Ressourcen-Survey (vor dem ersten Bau + jeden Ökonomie-Takt neu) ----
     bool smallMap_ = false;   ///< sehr kleine Karte -> genügsame Holzkette (Wege-Engpass)

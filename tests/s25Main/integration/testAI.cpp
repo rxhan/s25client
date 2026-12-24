@@ -1463,6 +1463,48 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpCoalMineForGold, LargeWorldWithGCExecut
     BOOST_TEST(blds.getBuildings(BuildingType::IronMine).size() == 1u);
 }
 
+// Without iron there are neither tools nor weapons, so the first iron mine gets scarce boards before anything else
+BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsFirstIronMineEarly, LargeWorldWithGCExecution)
+{
+    const auto mountain = world.getDescription().terrain.find(
+      [](const TerrainDesc& desc) { return desc.kind == TerrainKind::Mountain && desc.is(ETerrain::Mineable); });
+    BOOST_TEST_REQUIRE(!!mountain);
+    for(const MapPoint& pt : world.getPointsInRadiusWithCenter(world.makeMapPoint(hqPos - Position(6, 0)), 3))
+    {
+        world.getNodeWriteable(pt).t1 = world.getNodeWriteable(pt).t2 = mountain;
+        world.setResource(pt, Resource(ResourceType::Iron, 7));
+    }
+    world.initAfterLoad();
+    auto* hq = world.getSpecObj<nobBaseWarehouse>(hqPos);
+    BOOST_TEST_REQUIRE(hq);
+    GoodsAndPeopleCounts goods;
+    goods.goods[GoodType::Stones] = 100;
+    goods.people[Job::Helper] = 50;
+    goods.people[Job::Builder] = 10;
+    goods.people[Job::Planer] = 10;
+    goods.people[Job::Miner] = 2;
+    hq->addToInventory(goods, true);
+
+    const auto& sites = world.getPlayer(curPlayer).getBuildingRegister().getBuildingSites();
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    for(unsigned gf = 0; gf < 1000 && sites.empty(); gf++)
+    {
+        // Boards arrive one by one, so a cheaper building could always be started before there are enough for a mine
+        if(gf % 50 == 0)
+        {
+            GoodsAndPeopleCounts board;
+            board.goods[GoodType::Boards] = 1;
+            hq->addToInventory(board, true);
+        }
+        em.executeNextGF();
+        ai.runGF(em.getCurrentGF(), true);
+        for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+            gc->execute(world, curPlayer);
+    }
+    BOOST_TEST_REQUIRE(!sites.empty());
+    BOOST_TEST(sites.front()->getBuildingType() == BuildingType::IronMine);
+}
+
 struct GoldLandFixture : LargeWorldWithGCExecution
 {
     std::vector<MapPoint> goldFields;
