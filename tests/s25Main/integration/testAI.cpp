@@ -1746,6 +1746,25 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIStopsSpreadingItsSoldiers, ManyMilitaryBuildin
     BOOST_TEST(addsMilitary(3000));
 }
 
+// Without coal there won't be any new weapons, so more land is worth spreading the soldiers
+BOOST_FIXTURE_TEST_CASE(AdvancedAIReplacesUsedUpCoal, ManyMilitaryBuildingsFixture)
+{
+    const auto mountain = world.getDescription().terrain.find(
+      [](const TerrainDesc& desc) { return desc.kind == TerrainKind::Mountain && desc.is(ETerrain::Mineable); });
+    BOOST_TEST_REQUIRE(!!mountain);
+    for(const MapPoint& pt : world.getPointsInRadiusWithCenter(world.makeMapPoint(hqPos - Position(14, 0)), 3))
+    {
+        world.getNodeWriteable(pt).t1 = world.getNodeWriteable(pt).t2 = mountain;
+        world.setResource(pt, Resource(ResourceType::Coal, 7));
+    }
+    world.initAfterLoad();
+    addSoldiers(Job::Private, numBuildings + 4);
+    BOOST_TEST_REQUIRE(!addsMilitary(3000));
+    BuildingFactory::createBuilding(world, BuildingType::Ironsmelter, world.makeMapPoint(hqPos + Position(0, 5)),
+                                    curPlayer, Nation::Romans);
+    BOOST_TEST(addsMilitary(5000));
+}
+
 // If no enemy is in range even the strongest army needs new buildings first
 BOOST_FIXTURE_TEST_CASE(AdvancedAIAdvancesWithIdleArmy, ManyMilitaryBuildingsFixture)
 {
@@ -2004,6 +2023,24 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpNeedlessBuildingsInTheHinterland, Front
                                         curPlayer, Nation::Romans);
     connectEastwards(needlessPos, 3);
     BOOST_TEST(runUntil(30000, [&] { return world.getSpecObj<nobMilitary>(needlessPos) == nullptr; }));
+}
+
+// With overwhelming strength another attacker is worth more than some land and workplaces
+BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpHinterlandWhenDominant, FrontFixture)
+{
+    const MapPoint frontPos = world.makeMapPoint(hqPos + Position(12, 0));
+    addMilitary(BuildingType::Barracks, world.makeMapPoint(frontPos + Position(16, 0)), curPlayer + 1, 1, 0);
+    addMilitary(BuildingType::Fortress, frontPos, curPlayer, 1, 4);
+    const MapPoint rearPos = world.makeMapPoint(hqPos - Position(4, 0));
+    addMilitary(BuildingType::Guardhouse, rearPos, curPlayer, 1, 4);
+    connectEastwards(rearPos, 4);
+    // Stands on land only the guardhouse holds
+    BuildingFactory::createBuilding(world, BuildingType::Woodcutter, world.makeMapPoint(hqPos - Position(11, 0)),
+                                    curPlayer, Nation::Romans);
+    for(const auto& mine : {std::make_pair(BuildingType::CoalMine, -6), std::make_pair(BuildingType::IronMine, 6)})
+        BuildingFactory::createBuilding(world, mine.first, world.makeMapPoint(hqPos + Position(0, mine.second)),
+                                        curPlayer, Nation::Romans);
+    BOOST_TEST(runUntil(30000, [&] { return world.getSpecObj<nobMilitary>(rearPos) == nullptr; }));
 }
 
 namespace {
