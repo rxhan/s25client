@@ -499,7 +499,7 @@ struct HunterFixture : LargeWorldWithGCExecution
     /// GF at which the AI gave up the hunter or 0 if it is still there
     unsigned runUntilGivenUp(unsigned maxGFs)
     {
-        const auto sub = world.GetNotifications().subscribe<BuildingNote>([this](const BuildingNote& note) {
+        const auto sub = world.GetNotifications().subscribe<BuildingNote>([this](const BuildingNote& note) noexcept {
             if(note.type == BuildingNote::NoRessources && note.pos == hunterPos)
                 ++numFailedHunts;
         });
