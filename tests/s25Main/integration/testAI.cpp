@@ -751,7 +751,7 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIPausesProducersOfSurplus, BiggerWorldWithGCExe
     BOOST_TEST(runUntilDisabledIs(false));
 
     GoodsAndPeopleCounts goods;
-    goods.goods[GoodType::Flour] = 200;
+    goods.goods[GoodType::Flour] = 300;
     hq->AddToInventory(goods, true);
     BOOST_TEST(runUntilDisabledIs(true));
     BOOST_TEST(world.GetSpecObj<nobUsual>(millPos) == mill);

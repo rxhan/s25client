@@ -7,7 +7,10 @@
 
 #include "AIParams.h"
 #include "AdvancedAIPlayer.h"
+#include "EconomyAttack.h"
 
+#include "EconomyModeHandler.h"
+#include "GlobalGameSettings.h"
 #include "RoadSegment.h"
 #include "RttrForeachPt.h"
 #include "ai/AIInterface.h"
@@ -96,8 +99,7 @@ int AdvancedAIPlayer::unusedStock(BuildingType bt) const
     switch(bt)
     {
         case BuildingType::Quarry:
-        case BuildingType::GraniteMine:
-            return std::min(stored({GoodType::Stones}), uncommittedMaterial().stones);
+        case BuildingType::GraniteMine: return std::min(stored({GoodType::Stones}), uncommittedMaterial().stones);
         case BuildingType::Well: return stored({GoodType::Water});
         case BuildingType::Farm: return stored({GoodType::Grain});
         case BuildingType::Mill: return stored({GoodType::Flour});
@@ -115,6 +117,11 @@ void AdvancedAIPlayer::limitSurplus()
     const int limit = AIParams::get().surplusLimit;
     if(limit <= 0)
         return;
+    // Im Wirtschaftsmodus zählt jede gesammelte Ware, auch wenn sie nur im Lager liegt
+    const EconomyModeHandler* economyMode = gwb.getEconHandler();
+    GoodImportance importance{};
+    if(ggs.objective == GameObjective::EconomyMode && economyMode)
+        importance = rateGoods(economyMode->GetGoodTypesToCollect());
     for(const BuildingType bt : {BuildingType::Quarry, BuildingType::GraniteMine, BuildingType::Well,
                                  BuildingType::Farm, BuildingType::Mill, BuildingType::Bakery, BuildingType::Fishery,
                                  BuildingType::Hunter, BuildingType::IronMine, BuildingType::GoldMine})
@@ -122,7 +129,7 @@ void AdvancedAIPlayer::limitSurplus()
         // Erst deutlich unter der Grenze weiterarbeiten, sonst gehen die Betriebe ständig an und aus
         const int unused = unusedStock(bt);
         const bool hadSurplus = hasSurplus_[bt];
-        hasSurplus_[bt] = unused > (hadSurplus ? limit / 2 : limit);
+        hasSurplus_[bt] = rateWorkplace(bt, importance) == 0 && unused > (hadSurplus ? limit / 2 : limit);
         if(hasSurplus_[bt] != hadSurplus && std::getenv("RTTR_AI_DEBUG"))
             std::cerr << "[traffic] p=" << static_cast<int>(playerId) << " gf=" << currentGF_ << " building type "
                       << static_cast<int>(bt) << (hadSurplus ? " continues, " : " pauses, ") << unused << " unused\n";
