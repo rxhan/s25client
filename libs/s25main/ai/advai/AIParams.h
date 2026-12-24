@@ -204,6 +204,8 @@ struct AIParams
     int maxShips = 6;
     int maxShipsBySea = 12;     // ... wenn der Gegner nur per Schiff erreichbar ist
     int harborGarrison = 24;    // so viele Soldaten sollen am Hafen für Seeangriffe Platz haben
+    int harborArmy = 30;        // ab so vielen Soldaten ohne Aufgabe auch ohne Front an Land, 0 = nur, wenn der Gegner
+                                // allein per Schiff zu erreichen ist
     int maxHarborGarrison = 80; // ... und bis zu so viele, wenn im Lager Soldaten ohne Platz warten
     int maxSitesOverseas = 8; // Betriebe, die jenseits des Meeres gleichzeitig im Bau sein dürfen (0 = beliebig viele)
     int seaMinAttackers = 5;  // kleinere Landungen lohnen die Überfahrt nicht
@@ -446,6 +448,7 @@ private:
         getI("maxShipsBySea", p.maxShipsBySea);
         getI("harborGarrison", p.harborGarrison);
         getI("maxHarborGarrison", p.maxHarborGarrison);
+        getI("harborArmy", p.harborArmy);
         getI("maxSitesOverseas", p.maxSitesOverseas);
         getI("seaMinAttackers", p.seaMinAttackers);
         getI("coalLandWeight", p.coalLandWeight);

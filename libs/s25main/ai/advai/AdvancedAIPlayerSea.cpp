@@ -178,6 +178,19 @@ bool AdvancedAIPlayer::hasEnemyOnlyBySea() const
     return bySea;
 }
 
+bool AdvancedAIPlayer::fightsFromHarbors() const
+{
+    if(hasEnemyOnlyBySea())
+        return true;
+    // Ist der Landweg weit, wartet die Armee sonst stundenlang im Lager auf die erste Front
+    const int minIdle = AIParams::get().harborArmy;
+    return minIdle > 0 && allowsSeaAttacks() && ggs.isEnabled(AddonId::SEA_ATTACK) && !aii.getHarbors().empty()
+           && idleSoldiers() >= minIdle
+           && !helpers::containsIf(aii.getMilitaryBuildings(), [](const nobMilitary* building) {
+                  return building->getFrontierDistance() == FrontierDistance::Near;
+              });
+}
+
 bool AdvancedAIPlayer::isFreeHarborSpot(HarborId harborId) const
 {
     return !aii.isBuildingOnNode(gwb.getHarborPoint(harborId), BuildingType::HarborBuilding);
@@ -383,11 +396,32 @@ bool AdvancedAIPlayer::buildOnHarborSpot()
     return false;
 }
 
+namespace {
+    constexpr unsigned kShipyardRadius = 7;
+    constexpr unsigned kMaxShipyardRadius = 14;
+} // namespace
+
 bool AdvancedAIPlayer::isShipyardAtHarbor(MapPoint pt) const
 {
-    const auto& harbors = aii.getHarbors();
-    return std::any_of(harbors.begin(), harbors.end(),
-                       [&](const nobHarborBuilding* harbor) { return gwb.calcDistance(pt, harbor->getPos()) <= 7; });
+    return helpers::containsIf(aii.getHarbors(), [&](const nobHarborBuilding* harbor) {
+        const unsigned distance = gwb.calcDistance(pt, harbor->getPos());
+        if(distance <= kShipyardRadius)
+            return true;
+        if(distance > kMaxShipyardRadius)
+            return false;
+        // Weiter weg zählt nur, ob dort Schiffe für diesen Hafen entstehen können
+        constexpr unsigned kWorkRadius = 5;          // der Schiffsbauer sucht bis 8
+        constexpr unsigned kMaxWalkingDistance = 12; // und geht bis 15
+        const MapPoint flagPos = gwb.getNeighbour(pt, Direction::SouthEast);
+        return gwb.checkPointsInRadius(
+          flagPos, kWorkRadius,
+          [&](const MapPoint shipPos, unsigned) {
+              const SeaId seaId = gwb.getSeaFromCoastalPoint(shipPos);
+              return seaId && gwb.isHarborAtSea(harbor->getHarborPosID(), seaId)
+                     && gwb.findHumanPath(flagPos, shipPos, kMaxWalkingDistance);
+          },
+          false);
+    });
 }
 
 bool AdvancedAIPlayer::buildShipyardNearHarbor()
@@ -404,7 +438,9 @@ bool AdvancedAIPlayer::buildShipyardNearHarbor()
                         total(BuildingType::Shipyard) > 0;
     if(hasShipyard || !canAfford(BuildingType::Shipyard))
         return false;
-    return placeNear(BuildingType::Shipyard, centers, 7);
+    // Direkt am Hafen ist oft alles verbaut, ohne Werft fährt aber nie ein Schiff
+    return placeNear(BuildingType::Shipyard, centers, kShipyardRadius)
+           || placeNear(BuildingType::Shipyard, centers, kMaxShipyardRadius);
 }
 
 void AdvancedAIPlayer::manageShipyards()
@@ -428,36 +464,40 @@ void AdvancedAIPlayer::manageShipyards()
     }
 }
 
+bool AdvancedAIPlayer::isGarrisonAtHarbor(MapPoint pt) const
+{
+    return helpers::containsIf(aii.getHarbors(), [&](const nobHarborBuilding* harbor) {
+        return gwb.calcDistance(harbor->getPos(), pt) <= BASE_ATTACKING_DISTANCE && onSameLand(harbor->getPos(), pt);
+    });
+}
+
+int AdvancedAIPlayer::missingHarborGarrison() const
+{
+    // Soldaten im Lager können nicht mitfahren. Sollen sie von den Häfen aus angreifen, bekommen auch sie Platz
+    const AIParams& P = AIParams::get();
+    int wanted = P.harborGarrison;
+    if(P.maxHarborGarrison > wanted && fightsFromHarbors())
+        wanted = std::min(wanted + static_cast<int>(numStoredSoldiers()), P.maxHarborGarrison);
+    for(const nobMilitary* building : aii.getMilitaryBuildings())
+    {
+        // Einer bleibt immer zurück
+        if(isGarrisonAtHarbor(building->getPos()))
+            wanted -= static_cast<int>(building->getMaxTroopsCt()) - 1;
+    }
+    return wanted;
+}
+
 bool AdvancedAIPlayer::buildHarborGarrison()
 {
-    if(soldiersScarce())
+    if(soldiersScarce() || missingHarborGarrison() <= 0)
         return false;
     std::vector<MapPoint> centers;
     for(const nobHarborBuilding* harbor : aii.getHarbors())
         centers.push_back(harbor->getPos());
-    const auto isAtHarbor = [&](MapPoint pt) {
-        return std::any_of(centers.begin(), centers.end(), [&](MapPoint harbor) {
-            return gwb.calcDistance(harbor, pt) <= BASE_ATTACKING_DISTANCE && onSameLand(harbor, pt);
-        });
-    };
-    int places = 0;
-    for(const nobMilitary* building : aii.getMilitaryBuildings())
-    {
-        // Einer bleibt immer zurück
-        if(isAtHarbor(building->getPos()))
-            places += static_cast<int>(building->getMaxTroopsCt()) - 1;
-    }
-    // Soldaten im Lager können nicht mitfahren. Ist der Gegner nur per Schiff zu erreichen, bekommen auch sie Platz
-    const AIParams& P = AIParams::get();
-    int wanted = P.harborGarrison;
-    if(P.maxHarborGarrison > wanted && hasEnemyOnlyBySea())
-        wanted = std::min(wanted + static_cast<int>(numStoredSoldiers()), P.maxHarborGarrison);
-    if(places >= wanted)
-        return false;
     // Eins nach dem anderen, damit die Landnahme weitergeht
     for(const noBuildingSite* site : aii.getBuildingSites())
     {
-        if(BuildingProperties::isMilitary(site->getBuildingType()) && isAtHarbor(site->getPos()))
+        if(BuildingProperties::isMilitary(site->getBuildingType()) && isGarrisonAtHarbor(site->getPos()))
             return false;
     }
     for(const BuildingType bt : {BuildingType::Fortress, BuildingType::Watchtower})
