@@ -9,6 +9,7 @@
 #include "gameTypes/MapCoordinates.h"
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace advai {
 
@@ -23,6 +24,12 @@ enum class TeamMessageType
     Help           ///< Ich werde angegriffen
 };
 
+struct GoodAmount
+{
+    GoodType good;
+    unsigned count; ///< 0 = nicht angegeben
+};
+
 struct TeamMessage
 {
     explicit TeamMessage(TeamMessageType type) : type(type) {}
@@ -32,8 +39,9 @@ struct TeamMessage
     GoodType good = GoodType::Nothing;
     unsigned count = 0; ///< 0 = nicht angegeben
     MapPoint pos = MapPoint::invalid();
-    unsigned percent = 0; ///< vorhandener Anteil der für den Angriff nötigen Stärke
-    std::string player;   ///< Empfänger oder Gegner, wird beim Lesen nicht gefüllt
+    unsigned percent = 0;              ///< vorhandener Anteil der für den Angriff nötigen Stärke
+    std::vector<GoodAmount> moreGoods; ///< Bei NeedGood weitere fehlende Waren
+    std::string player;                ///< Empfänger oder Gegner, wird beim Lesen nicht gefüllt
 };
 
 /// Spricht das Spiel gerade Deutsch? Sonst schreibt die KI Englisch.

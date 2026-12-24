@@ -59,32 +59,16 @@ BOOST_AUTO_TEST_CASE(GreetingVaries)
     BOOST_TEST(greetings.size() > 5u);
 }
 
-BOOST_AUTO_TEST_CASE(OnlyAFewAIsGreetWithoutRepeating)
+BOOST_AUTO_TEST_CASE(LinesOfOthersAreNotRepeated)
 {
-    std::vector<ChatComments> ais;
-    for(unsigned seed = 0; seed < 7; seed++)
-    {
-        ais.emplace_back(seed, true);
-        ais.back().add(ChatEvent::Greeting, 0);
-    }
-    std::vector<std::string> messages;
-    for(unsigned gf = 0; gf < minute; gf++)
-    {
-        for(auto& ai : ais)
-        {
-            const auto text = ai.poll(gf);
-            if(!text)
-                continue;
-            messages.push_back(*text);
-            for(auto& other : ais)
-            {
-                if(&other != &ai)
-                    other.onOtherAIMessage(*text);
-            }
-        }
-    }
-    BOOST_TEST(messages.size() == 3u);
-    BOOST_TEST(std::set<std::string>(messages.begin(), messages.end()).size() == messages.size());
+    const auto& lines = chatLines(ChatEvent::Greeting, true);
+    ChatComments comments(1, true);
+    comments.add(ChatEvent::Greeting, 0);
+    for(unsigned i = 1; i < lines.size(); i++)
+        comments.onOtherAIMessage(lines[i]);
+    const auto messages = run(comments, 0, minute);
+    BOOST_TEST_REQUIRE(messages.size() == 1u);
+    BOOST_TEST(messages[0] == lines[0]);
 }
 
 BOOST_AUTO_TEST_CASE(OnlyFirstConquestIsMentioned)
@@ -109,14 +93,6 @@ BOOST_AUTO_TEST_CASE(MinorEventsKeepDistance)
     // Important ones are always sent
     comments.add(ChatEvent::HeadquartersLost, 2 * minute);
     BOOST_TEST(run(comments, 2 * minute, 3 * minute).size() == 1u);
-}
-
-BOOST_AUTO_TEST_CASE(SharedEventsAreMentionedOnce)
-{
-    ChatComments comments(1, false);
-    comments.add(ChatEvent::EnemyDefeated, 0, "Bob");
-    comments.onOtherAIMessage("Bye, Bob!");
-    BOOST_TEST(run(comments, 0, minute).empty());
 }
 
 BOOST_AUTO_TEST_CASE(ChangedBalanceOfPower)

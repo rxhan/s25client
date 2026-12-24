@@ -4,6 +4,7 @@
 #include "TeamChat.h"
 #include "mygettext/mygettext.h"
 #include <algorithm>
+#include <array>
 #include <initializer_list>
 #include <vector>
 
@@ -113,6 +114,35 @@ namespace {
         return result;
     }
 
+    /// Alle Waren einer Aufzählung wie "Kohle (12), Eisen und 3 Äxte"
+    std::vector<GoodAmount> findGoodAmounts(const std::string& text)
+    {
+        constexpr std::array<const char*, 5> separators = {{",", ";", " und ", " and ", " & "}};
+        std::vector<GoodAmount> result;
+        for(std::size_t start = 0; start < text.size();)
+        {
+            std::size_t end = text.size(), next = text.size();
+            for(const std::string separator : separators)
+            {
+                const std::size_t pos = text.find(separator, start);
+                if(pos < end)
+                {
+                    end = pos;
+                    next = pos + separator.size();
+                }
+            }
+            const std::string part = text.substr(start, end - start);
+            start = next;
+            const GoodType good = findGood(normalizeChatText(part));
+            const std::vector<Number> numbers = findNumbers(part);
+            if(good != GoodType::Nothing && std::none_of(result.begin(), result.end(), [good](const GoodAmount& other) {
+                   return other.good == good;
+               }))
+                result.push_back({good, numbers.empty() ? 0 : numbers.front().value});
+        }
+        return result;
+    }
+
     /// Zwei Zahlen mit nur Trennzeichen dazwischen
     MapPoint findPosition(const std::string& text)
     {
@@ -191,9 +221,13 @@ std::string formatTeamMessage(const TeamMessage& msg, const bool german)
     switch(msg.type)
     {
         case TeamMessageType::NeedGood:
-            return german ?
-                     "Ich brauche " + goodName(msg.good, german) + " (" + count + "). Kann jemand etwas abgeben?" :
-                     "I need " + goodName(msg.good, german) + " (" + count + "). Can anyone spare some?";
+        {
+            std::string goods = goodName(msg.good, german) + " (" + count + ")";
+            for(const GoodAmount& more : msg.moreGoods)
+                goods += ", " + goodName(more.good, german) + " (" + std::to_string(more.count) + ")";
+            return german ? "Ich brauche " + goods + ". Kann jemand etwas abgeben?" :
+                            "I need " + goods + ". Can anyone spare some?";
+        }
         case TeamMessageType::SendGood:
         {
             // Die Lieferung nennt die Ware, die wirklich kommt
@@ -248,13 +282,17 @@ std::optional<TeamMessage> parseTeamMessage(const std::string& text)
                                "needs", "schick mir", "schickt mir", "send me"}))
     {
         msg.type = TeamMessageType::NeedGood;
-        msg.good = findGood(normalized);
-        if(msg.good != GoodType::Nothing)
+        for(const GoodAmount& amount : findGoodAmounts(text))
         {
-            const std::vector<Number> numbers = findNumbers(text);
-            msg.count = numbers.empty() ? 0 : numbers.front().value;
-            return msg;
+            if(msg.good == GoodType::Nothing)
+            {
+                msg.good = amount.good;
+                msg.count = amount.count;
+            } else
+                msg.moreGoods.push_back(amount);
         }
+        if(msg.good != GoodType::Nothing)
+            return msg;
     }
 
     msg.pos = findPosition(text);
