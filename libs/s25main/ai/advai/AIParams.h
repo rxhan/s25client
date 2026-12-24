@@ -151,7 +151,6 @@ struct AIParams
     int ordersPerMetalworks = 3;  // so viele offene Werkzeugbestellungen je Schlosserei (nur mit Addon)
     int scarceIronOre = 60;       // liegt weniger Eisenerz im eigenen Land, geht das Eisen zuerst in Waffen, 0 = aus
     int onlyStoredCoal = 1;       // als Vorrat zählt nur Kohle im Lager, nicht die auf den Straßen
-    int smeltStoredOre = 20;      // ab so viel Erz und Kohle im Lager kommt eine weitere Schmelze dazu, 0 = aus
     int longRoadsForLand = 1;     // ohne Kohle oder Eisen im Land Militärgebäude auch mit langer Straße bauen
     int minersBeforeWeapons = 5;  // bis zu so vielen Bergleuten geht das Eisen zuerst in Spitzhacken, 0 = aus
     int economyBeforeWeapons = 60; // bis zu so vielen Betrieben geht Eisen zuerst in fehlendes Werkzeug, 0 = aus
@@ -395,7 +394,6 @@ private:
         getI("minersBeforeWeapons", p.minersBeforeWeapons);
         getI("scarceIronOre", p.scarceIronOre);
         getI("onlyStoredCoal", p.onlyStoredCoal);
-        getI("smeltStoredOre", p.smeltStoredOre);
         getI("longRoadsForLand", p.longRoadsForLand);
         getI("economyBeforeWeapons", p.economyBeforeWeapons);
         getI("weaponsFromEconomy", p.weaponsFromEconomy);

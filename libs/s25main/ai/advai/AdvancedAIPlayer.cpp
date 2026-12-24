@@ -1437,10 +1437,9 @@ int AdvancedAIPlayer::basicCount(BuildingType bt) const
         // Schmelze braucht Eisenerz UND Kohle -> durch das knappere begrenzt
         // (Mind. 1, solange Eisen da ist: lÃ¤uft notfalls auf HQ-Kohlevorrat).
         case BuildingType::Ironsmelter:
-            if(total(BuildingType::IronMine) == 0)
-                return 0;
-            return std::max({1, std::min(total(BuildingType::IronMine), total(BuildingType::CoalMine)),
-                             needsMoreSmelters() ? countBuildings(bt) + 1 : 0});
+            return total(BuildingType::IronMine) > 0 ?
+                     std::max(1, std::min(total(BuildingType::IronMine), total(BuildingType::CoalMine))) :
+                     0;
         // Eisenbarren-Verbraucher an die SCHMELZEN koppeln (nicht an mil!), aber
         // beide Linien (Werkzeug + Waffen) mit je mind. 1 vertreten, sobald Eisen
         // flieÃŸt. So bleibt es im VerhÃ¤ltnis (~1 Verbraucher je Schmelze) statt
@@ -4120,20 +4119,6 @@ int AdvancedAIPlayer::usableCoal() const
     for(const nobBaseWarehouse* wh : aii.GetStorehouses())
         coal += static_cast<int>(wh->GetNumRealWares(GoodType::Coal));
     return coal;
-}
-
-bool AdvancedAIPlayer::needsMoreSmelters() const
-{
-    const int limit = AIParams::get().smeltStoredOre;
-    if(limit <= 0 || countSites(BuildingType::Ironsmelter) > 0)
-        return false;
-    const auto& smelters = aii.GetBuildings(BuildingType::Ironsmelter);
-    if(!std::all_of(smelters.begin(), smelters.end(), [](const nobUsual* bld) { return bld->HasWorker(); }))
-        return false;
-    int ore = 0;
-    for(const nobBaseWarehouse* wh : aii.GetStorehouses())
-        ore += static_cast<int>(wh->GetNumRealWares(GoodType::IronOre));
-    return ore >= limit && usableCoal() >= limit;
 }
 
 bool AdvancedAIPlayer::isIronOreScarce() const
