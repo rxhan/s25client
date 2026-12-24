@@ -251,20 +251,26 @@ void EconomyModeHandler::HandleEvent(const unsigned)
         }
     }
 
+    world->MakeWholeMapVisibleForAllPlayers();
+
+    // Games without a user interface have nobody to tell
+    GameInterface* gameInterface = world->GetGameInterface();
+    if(!gameInterface)
+        return;
+
     // Let players know who won
     if(bestMask.count() > 1)
-        world->GetGameInterface()->GI_TeamWinner(bestMask.to_ulong());
+        gameInterface->GI_TeamWinner(bestMask.to_ulong());
     else
         for(unsigned i = 0; i < world->GetNumPlayers(); ++i)
         {
             if(bestMask[i])
             {
-                world->GetGameInterface()->GI_Winner(i);
+                gameInterface->GI_Winner(i);
             }
         }
 
-    world->MakeWholeMapVisibleForAllPlayers();
-    world->GetGameInterface()->GI_UpdateMapVisibility();
+    gameInterface->GI_UpdateMapVisibility();
 }
 
 bool EconomyModeHandler::isOver() const

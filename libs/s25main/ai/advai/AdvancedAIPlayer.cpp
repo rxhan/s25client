@@ -34,6 +34,7 @@
 #include "world/GameWorldBase.h"
 #include "nodeObjs/noFlag.h"
 #include "nodeObjs/noSign.h"
+#include "nodeObjs/noTree.h"
 #include "gameTypes/BuildingQuality.h"
 #include "gameTypes/Direction.h"
 #include "gameTypes/Inventory.h"
@@ -249,6 +250,7 @@ void AdvancedAIPlayer::RunGF(unsigned gf, bool gfisnwf)
     //     Ã¼berschneidenden Wege durch gleichzeitige AuftrÃ¤ge). ---
     if(gfisnwf)
         runConnect();
+    runTeam();
 
     if(gf % kChatInterval == 0)
         runChatComments();
@@ -261,6 +263,8 @@ void AdvancedAIPlayer::OnChatMessage(unsigned sendPlayerId, ChatDestination dest
 {
     if(destination == ChatDestination::All && sendPlayerId != playerId && !gwb.GetPlayer(sendPlayerId).isHuman())
         chatComments_.onOtherAIMessage(msg);
+    else if(destination == ChatDestination::Allies)
+        onTeamChat(sendPlayerId, msg);
 }
 
 void AdvancedAIPlayer::initChatComments()
@@ -355,6 +359,9 @@ void AdvancedAIPlayer::handleEvent(const AIEvent::Base& ev)
                 reactEconomy_ = true;
                 break;
             }
+            // Der Jäger meldet jede erfolglose Suche. Bäume bringen laufend neues Wild hervor.
+            if(bt == BuildingType::Hunter && !shouldDestroyIdleHunter(b.GetPos()))
+                break;
             // Leergefischten Ort MERKEN: Fische regenerieren sich nicht -> hier (und
             // in Arbeitsradius-NÃ¤he) keine neue FischerhÃ¼tte mehr bauen.
             if(bt == BuildingType::Fishery)
@@ -450,6 +457,48 @@ void AdvancedAIPlayer::forgetDepletedWoodcutter(MapPoint pos)
     depletedWoodcutters_.erase(std::remove_if(depletedWoodcutters_.begin(), depletedWoodcutters_.end(),
                                               [pos](const DepletedWoodcutter& entry) { return entry.pos == pos; }),
                                depletedWoodcutters_.end());
+}
+
+bool AdvancedAIPlayer::hasForestForGame(MapPoint pos) const
+{
+    constexpr unsigned kHuntingRadius = 19; // wie nofHunter::TryStartHunting
+    const int minTrees = AIParams::get().hunterMinTrees;
+    if(minTrees <= 0)
+        return true;
+    int trees = 0;
+    for(const MapPoint pt : collectPoints(pos, kHuntingRadius))
+    {
+        const auto* tree = gwb.GetSpecObj<noTree>(pt);
+        if(tree && tree->CanProduceAnimals() && ++trees >= minTrees)
+            return true;
+    }
+    return false;
+}
+
+bool AdvancedAIPlayer::shouldDestroyIdleHunter(MapPoint pos)
+{
+    // Solange er nichts findet, sucht er in diesem Takt weiter. Liegt mehr Zeit dazwischen, war er auf der Jagd.
+    const unsigned searchInterval = JOB_CONSTS[Job::Hunter].wait1_length;
+    const unsigned maxIdleGF = AIParams::get().hunterMaxIdleGF;
+
+    if(AIParams::get().hunterMinTrees <= 0)
+        return true;
+
+    auto it = std::find_if(idleHunters_.begin(), idleHunters_.end(),
+                           [pos](const IdleHunter& entry) { return entry.pos == pos; });
+    if(it == idleHunters_.end())
+    {
+        idleHunters_.push_back({pos, currentGF_, currentGF_});
+        return false;
+    }
+    if(currentGF_ - it->lastGF > searchInterval + 5)
+        it->firstGF = currentGF_;
+    it->lastGF = currentGF_;
+
+    if(currentGF_ - it->firstGF < maxIdleGF || hasForestForGame(pos))
+        return false;
+    idleHunters_.erase(it);
+    return true;
 }
 
 void AdvancedAIPlayer::runInit()
@@ -616,7 +665,7 @@ Situation AdvancedAIPlayer::assessSituation() const
     Situation s;
     s.startWares = ggs.startWares;
     s.maxRank = ggs.GetMaxMilitaryRank();
-    s.attacksUseful = !ggs.isEnabled(AddonId::PEACEFULMODE) && ggs.objective != GameObjective::EconomyMode;
+    s.attacksUseful = !ggs.isEnabled(AddonId::PEACEFULMODE) && allowsAttackTactics();
     s.minutes = currentGF_ / 1200;
 
     std::vector<MapPoint> rivals;
@@ -1200,6 +1249,9 @@ int AdvancedAIPlayer::wantedCount(BuildingType bt) const
     };
     auto plannedDonkeyBreeders = [&]() {
         int n = total(BuildingType::DonkeyBreeder);
+        // Ohne freien Esel kann ein Verbündeter nichts bekommen. Alle anderen tragen auf den Straßen
+        if(tradeNeedsDonkeys_)
+            n = std::max(n, 1);
         if(total(BuildingType::Mill) == 0 || total(BuildingType::Bakery) == 0 || tooEarly)
             return n;
         if(ggs.isEnabled(AddonId::MANUAL_ROAD_ENLARGEMENT))
@@ -1881,6 +1933,9 @@ bool AdvancedAIPlayer::placementAllowed(BuildingType bt, MapPoint pt) const
                     return false;
             return true;
         }
+        case BuildingType::Hunter:
+            // Ohne Wald kommt kein Wild nach
+            return hasForestForGame(pt);
         case BuildingType::Shipyard:
             // Der Schiffsbauer braucht Küste an einem Meer mit Häfen in Laufweite
             return !isKnownUnreachable(pt)
@@ -2485,7 +2540,7 @@ bool AdvancedAIPlayer::planConnection(MapPoint bldFlag, std::vector<Direction>& 
             // Fahne muss selbst ans Lager angebunden sein (sonst nutzlos).
             if(cand != whFlag && !aii.FindPathOnRoads(*cand, *whFlag, &distance))
                 continue;
-        } else if(isOwnRoadPoint(pt) && !gwb.IsFlagAround(pt))
+        } else if(isOwnRoadPoint(pt) && !gwb.IsFlagAround(pt) && !isNextToHarborFlag(pt))
         {
             // (b) Kreuzungsfahne mitten auf einer StraÃŸe -> Steiner-Punkt.
             // Die StraÃŸe ist Teil des Netzes (Restweg unbekannt -> 0, was kurze
@@ -2531,7 +2586,8 @@ void AdvancedAIPlayer::setFlagsAlongRoad(MapPoint startFlag, const std::vector<D
     for(unsigned i = 1; i + 2 < route.size(); ++i)
     {
         cur = gwb.GetNeighbour(cur, route[i]);
-        aii.SetFlag(cur);
+        if(!isNextToHarborFlag(cur))
+            aii.SetFlag(cur);
     }
 }
 
@@ -2834,7 +2890,7 @@ int AdvancedAIPlayer::idleSoldiers() const
 
 bool AdvancedAIPlayer::isSuperior() const
 {
-    if(!profile_.attack || !openingPlaced_)
+    if(!preparesAttacks() || !openingPlaced_)
         return false;
     if(const boost::optional<unsigned> strength = strengthPercent())
         return *strength >= static_cast<unsigned>(AIParams::get().advanceStrengthPct);
@@ -2900,7 +2956,7 @@ void AdvancedAIPlayer::adjustMidGarrisons()
 void AdvancedAIPlayer::buildLookoutTower()
 {
     constexpr int kMaxSites = 3;
-    if(AIParams::get().lookoutTowers == 0 || hasEnemyOnlyBySea() || !openingPlaced_ || !profile_.attack
+    if(AIParams::get().lookoutTowers == 0 || hasEnemyOnlyBySea() || !openingPlaced_ || !preparesAttacks()
        || !aii.CanBuildBuildingtype(BuildingType::LookoutTower)
        || countSites(BuildingType::LookoutTower) + countPendingSites(BuildingType::LookoutTower) >= kMaxSites
        || !canAfford(BuildingType::LookoutTower))
@@ -3508,7 +3564,10 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
 // ===========================================================================
 void AdvancedAIPlayer::runMilitary()
 {
-    tryAttack();
+    if(ggs.objective == GameObjective::EconomyMode && AIParams::get().playerEconomyAttack[playerId] <= 0)
+        attackForEconomy();
+    else
+        tryAttack();
 }
 
 bool AdvancedAIPlayer::tryAttack()
@@ -3546,9 +3605,8 @@ bool AdvancedAIPlayer::tryAttack()
     return false;
 }
 
-bool AdvancedAIPlayer::attackBestTarget()
+std::vector<const nobBaseMilitary*> AdvancedAIPlayer::findLandTargets() const
 {
-    const AIParams& P = AIParams::get();
     std::vector<const nobBaseMilitary*> targets;
     for(const nobMilitary* mb : aii.GetMilitaryBuildings())
     {
@@ -3563,60 +3621,99 @@ bool AdvancedAIPlayer::attackBestTarget()
                 targets.push_back(target);
         }
     }
+    return targets;
+}
+
+std::vector<unsigned> AdvancedAIPlayer::attackerStrengths(const nobBaseMilitary& target) const
+{
+    std::vector<unsigned> strengths;
+    for(const nobBaseMilitary* own : gwb.LookForMilitaryBuildings(target.GetPos(), 2))
+    {
+        if(own->GetPlayer() != playerId || !BuildingProperties::IsMilitary(own->GetBuildingType())
+           || own->IsUnderAttack())
+            continue;
+        const auto* ownMilitary = static_cast<const nobMilitary*>(own);
+        for(const nofPassiveSoldier* soldier : ownMilitary->GetSoldiersForAttack(target.GetPos()))
+            strengths.push_back(soldierStrength(soldier->GetRank()));
+    }
+    std::sort(strengths.begin(), strengths.end(), std::greater<>());
+    return strengths;
+}
+
+AdvancedAIPlayer::LandAttack AdvancedAIPlayer::rateLandAttack(const nobBaseMilitary& target) const
+{
+    const AIParams& P = AIParams::get();
+    const unsigned limit = static_cast<unsigned>(std::max(1, soldiersAvailable() * P.attackFractionPct / 100
+                                                               * static_cast<int>(profile_.attackFractionPct) / 100));
+    const std::vector<unsigned> strengths = attackerStrengths(target);
+    if(strengths.empty())
+        return {};
+    // Es ziehen die stärksten los, aber höchstens so viele, wie der Angriff umfassen darf
+    const unsigned attackers = std::min<unsigned>(strengths.size(), limit);
+    const unsigned strength = std::accumulate(strengths.begin(), strengths.begin() + attackers, 0u);
+    // Hauptquartier und Hafen: Besatzung ist nicht sichtbar, nur ob jemand verteidigt.
+    unsigned defence = 1;
+    if(BuildingProperties::IsMilitary(target.GetBuildingType()))
+    {
+        unsigned garrison = 0;
+        for(const nofPassiveSoldier& soldier : static_cast<const nobMilitary&>(target).GetTroops())
+            garrison += soldierStrength(soldier.GetRank());
+        defence = std::max(1u, garrison);
+    } else if(target.DefendersAvailable())
+        defence = std::max(1u, strength / 2);
+    return {strength * 100 / defence, attackers};
+}
+
+bool AdvancedAIPlayer::attackBestTarget()
+{
+    const AIParams& P = AIParams::get();
+    const std::vector<const nobBaseMilitary*> targets = findLandTargets();
 
     numLandTargets_ = targets.size();
     if(!targets.empty())
         lastLandTargetGF_ = currentGF_;
     const nobBaseMilitary* best = nullptr;
-    unsigned bestRatio = 0;
+    unsigned bestScore = 0;
     unsigned bestAttackers = 0;
+    // Bestes Ziel, für das die eigenen Soldaten allein nicht reichen
+    const nobBaseMilitary* shared = nullptr;
+    unsigned sharedRatio = 0;
     // Bei großer Übermacht lohnt sich auch ein ausgeglichener Kampf
     const bool isDominant =
       P.dominantStrengthPct > 0 && strengthPercent().value_or(0) >= static_cast<unsigned>(P.dominantStrengthPct);
-    const int minRatio = isDominant ? std::min(P.attackStrengthPct, P.dominantAttackPct) : P.attackStrengthPct;
-    const unsigned limit = static_cast<unsigned>(std::max(1, soldiersAvailable() * P.attackFractionPct / 100
-                                                               * static_cast<int>(profile_.attackFractionPct) / 100));
+    const unsigned minRatio = static_cast<unsigned>(
+      std::max(0, isDominant ? std::min(P.attackStrengthPct, P.dominantAttackPct) : P.attackStrengthPct));
+    const unsigned minSharedRatio = static_cast<unsigned>(std::max(0, P.attackStrengthPct * P.teamProposePct / 100));
+    const bool hasFocus = focusEnemy_ && currentGF_ < focusUntilGF_;
     for(const nobBaseMilitary* target : targets)
     {
-        std::vector<unsigned> attackerStrengths;
-        for(const nobBaseMilitary* own : gwb.LookForMilitaryBuildings(target->GetPos(), 2))
-        {
-            if(own->GetPlayer() != playerId || !BuildingProperties::IsMilitary(own->GetBuildingType())
-               || own->IsUnderAttack())
-                continue;
-            const auto* ownMilitary = static_cast<const nobMilitary*>(own);
-            for(const nofPassiveSoldier* soldier : ownMilitary->GetSoldiersForAttack(target->GetPos()))
-                attackerStrengths.push_back(soldierStrength(soldier->GetRank()));
-        }
-        if(attackerStrengths.empty())
+        const LandAttack attack = rateLandAttack(*target);
+        if(attack.attackers == 0)
             continue;
         lastContactGF_ = currentGF_;
-        // Es ziehen die stärksten los, aber höchstens so viele, wie der Angriff umfassen darf
-        const unsigned attackers = std::min<unsigned>(attackerStrengths.size(), limit);
-        std::sort(attackerStrengths.begin(), attackerStrengths.end(), std::greater<>());
-        const unsigned strength = std::accumulate(attackerStrengths.begin(), attackerStrengths.begin() + attackers, 0u);
-        // Hauptquartier und Hafen: Besatzung ist nicht sichtbar, nur ob jemand verteidigt.
-        unsigned defence = 1;
-        if(BuildingProperties::IsMilitary(target->GetBuildingType()))
-        {
-            unsigned garrison = 0;
-            for(const nofPassiveSoldier& soldier : static_cast<const nobMilitary*>(target)->GetTroops())
-                garrison += soldierStrength(soldier.GetRank());
-            defence = std::max(1u, garrison);
-        } else if(target->DefendersAvailable())
-            defence = std::max(1u, strength / 2);
-        const unsigned ratio = strength * 100 / defence;
-        if(ratio >= static_cast<unsigned>(std::max(0, minRatio)) && ratio > bestRatio)
+        const unsigned score = hasFocus && target->GetPlayer() == *focusEnemy_ ?
+                                 attack.ratio * static_cast<unsigned>(std::max(0, P.teamFocusPct)) / 100 :
+                                 attack.ratio;
+        if(attack.ratio >= minRatio && score > bestScore)
         {
             best = target;
-            bestRatio = ratio;
-            bestAttackers = attackers;
+            bestScore = score;
+            bestAttackers = attack.attackers;
+        } else if(attack.ratio < minRatio && attack.ratio >= minSharedRatio && attack.ratio > sharedRatio)
+        {
+            shared = target;
+            sharedRatio = attack.ratio;
         }
     }
     if(!best)
+    {
+        if(shared)
+            proposeAttack(*shared, sharedRatio);
         return false;
+    }
     if(!aii.Attack(best->GetPos(), bestAttackers, true))
         return false;
+    announceAttack(*best);
     lastAttackGF_ = currentGF_;
     return true;
 }

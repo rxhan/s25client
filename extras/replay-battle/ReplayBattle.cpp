@@ -4,6 +4,7 @@
 
 #include "ReplayBattle.h"
 #include "Cheats.h"
+#include "EconomyModeHandler.h"
 #include "EventManager.h"
 #include "GameInterface.h"
 #include "GamePlayer.h"
@@ -21,6 +22,7 @@
 #include "world/MapLoader.h"
 #include "gameTypes/Inventory.h"
 #include "gameTypes/MapInfo.h"
+#include "gameData/GoodConsts.h"
 #include "s25util/tmpFile.h"
 #include <boost/filesystem/operations.hpp>
 #include <boost/nowide/fstream.hpp>
@@ -402,7 +404,25 @@ void ReplayBattle::WriteResult(const bfs::path& path) const
     file << "],\"snapshots\":[";
     for(size_t i = 0; i < snapshots_.size(); ++i)
         file << (i ? "," : "") << snapshots_[i];
-    file << "]}\n";
+    file << "]";
+    if(EconomyModeHandler* economyMode = game_->world_.getEconHandler())
+    {
+        economyMode->UpdateAmounts();
+        const std::vector<GoodType>& goods = economyMode->GetGoodTypesToCollect();
+        file << ",\"economy\":{\"end_gf\":" << economyMode->GetEndFrame() << ",\"goods\":[";
+        for(size_t i = 0; i < goods.size(); ++i)
+            file << (i ? "," : "") << "\"" << WARE_NAMES[goods[i]] << "\"";
+        file << "],\"amounts\":[";
+        for(unsigned playerId = 0; playerId < ghosts_.size(); ++playerId)
+        {
+            file << (playerId ? ",[" : "[");
+            for(size_t i = 0; i < goods.size(); ++i)
+                file << (i ? "," : "") << economyMode->GetAmount(i, playerId);
+            file << "]";
+        }
+        file << "]}";
+    }
+    file << "}\n";
     if(!file.flush())
         throw std::runtime_error("Could not write result to " + path.string());
 }

@@ -12,8 +12,10 @@
 #pragma once
 
 #include "ChatComments.h"
+#include "EconomyAttack.h"
 #include "OpeningPlan.h"
 #include "Tactics.h"
+#include "TeamChat.h"
 #include "ai/AIEventManager.h"
 #include "ai/AIPlayer.h"
 #include "ai/AIResource.h"
@@ -30,6 +32,7 @@
 #include "gameTypes/ShipDirection.h"
 #include <boost/optional.hpp>
 #include <limits>
+#include <map>
 #include <set>
 #include <string>
 #include <unordered_map>
@@ -37,6 +40,7 @@
 
 struct BuildingNote;
 class GameWorldBase;
+class nobBaseMilitary;
 class nobMilitary;
 class noFlag;
 class noRoadNode;
@@ -125,6 +129,10 @@ private:
     bool shouldKeepDepletedWoodcutter(MapPoint pos) const;
     bool shouldDestroyDepletedWoodcutter(MapPoint pos);
     void forgetDepletedWoodcutter(MapPoint pos);
+    /// Genug Bäume im Jagdgebiet, dass regelmäßig neues Wild entsteht
+    bool hasForestForGame(MapPoint pos) const;
+    /// Jäger ohne Wild: nur abreißen, wenn er lange nichts findet und zu wenig Wald in der Nähe ist
+    bool shouldDestroyIdleHunter(MapPoint pos);
 
     // ---- Eröffnung aus dem Startbestand (s. OpeningPlan.h) ----
     /// Arbeitet den Eröffnungsplan in Reihenfolge ab. true, solange noch bezahlt
@@ -300,6 +308,28 @@ private:
     bool tryAttack();
     /// Greift das Ziel mit dem besten Kräfteverhältnis an, falls es eines gibt.
     bool attackBestTarget();
+    struct LandAttack
+    {
+        unsigned ratio = 0; ///< Stärke der Angreifer in Prozent der Verteidiger
+        unsigned attackers = 0;
+    };
+    LandAttack rateLandAttack(const nobBaseMilitary& target) const;
+    /// Sichtbare Gebäude, die Soldaten zu Fuß angreifen können
+    std::vector<const nobBaseMilitary*> findLandTargets() const;
+    /// Stärke jedes Soldaten, der dieses Ziel angreifen kann, die stärksten zuerst
+    std::vector<unsigned> attackerStrengths(const nobBaseMilitary& target) const;
+
+    // ---- Wirtschaftsmodus (AdvancedAIPlayerEconomyMode.cpp, s. EconomyAttack.h) ----
+    /// Greift nur an, wenn es dem Sammeln der verlangten Waren hilft
+    bool attackForEconomy();
+    /// Ob sich die Taktik nach dem Gegner richten soll oder nur aufgebaut wird
+    bool allowsAttackTactics() const;
+    /// Ob es sich lohnt, Truppen für Angriffe bereitzustellen. Im Wirtschaftsmodus nur mit genug Restzeit
+    bool preparesAttacks() const;
+    /// Seeangriffe dauern lange und bleiben ohne Nachschub. Im Wirtschaftsmodus nur bei Übermacht
+    bool allowsSeaAttacks() const;
+    /// Ermittelt, was ein Angriff auf dieses Ziel bringt und riskiert
+    EconomyAttack assessEconomyAttack(const nobBaseMilitary& target, const GoodImportance& importance) const;
     /// Wert eines Soldaten im Kampf. Ein General besiegt im Schnitt sechs Gefreite nacheinander,
     /// die Trefferpunkte (3 bis 7) unterschätzen das. Werte aus den Zweikampf-Regeln in noFighting
     /// berechnet: besiegte Gefreite je Dienstgrad, im Verhältnis zum Gefreiten.
@@ -318,6 +348,60 @@ private:
     void managePromotionHub();
     /// Am besten geeignetes Gebäude für die Kaserne oder nullptr, wenn sich keine lohnt.
     const nobMilitary* findPromotionHub() const;
+
+    // ---- Verbündete (AdvancedAIPlayerTeam.cpp) ----
+    struct TeamInboxEntry
+    {
+        unsigned sender;
+        TeamMessage msg;
+        boost::optional<unsigned> enemy; ///< im Text genannter Gegner
+        bool isForMe; ///< Der Text nennt den eigenen Namen
+        unsigned dueGF;
+    };
+    /// Beantwortet Nachrichten der Verbündeten, bittet um Waren und Hilfe
+    void runTeam();
+    void onTeamChat(unsigned sender, const std::string& text);
+    void handleTeamMessage(const TeamInboxEntry& entry);
+    boost::optional<unsigned> findEnemyInText(const std::string& text) const;
+    bool isTeammate(unsigned other) const;
+    bool hasTeammate() const;
+    bool canTrade() const;
+    /// Spricht die KI Angriffe mit Verbündeten ab?
+    bool plansAttacksWithTeam() const;
+    void sendTeamMessage(const TeamMessage& msg);
+    /// Absagen sind nur für Menschen interessant
+    void answerHuman(unsigned other, const std::string& german, const std::string& english);
+    /// So viel kann die KI von einer Ware abgeben, ohne selbst Mangel zu haben
+    int spareGoods(GoodType good) const;
+    void requestGoods();
+    void sendGoods(unsigned receiver, GoodType good, unsigned count);
+    bool sendSoldiers(unsigned receiver);
+    /// Schickt untätige Soldaten zum schwächsten Verbündeten an der Front
+    void reinforceTeammate();
+    /// Nächstes Lager des Verbündeten, zu dem ein Handelsweg führt
+    MapPoint tradeGoal(unsigned other) const;
+    void callForHelp();
+    bool canAttackOnLand(const nobBaseMilitary& target) const;
+    void proposeAttack(const nobBaseMilitary& target, unsigned ratio);
+    void announceAttack(const nobBaseMilitary& target);
+    void joinAttack(unsigned leader, MapPoint pos, unsigned leaderPercent);
+    std::vector<TeamInboxEntry> teamInbox_;
+    struct GoodRequest
+    {
+        unsigned lastGF;
+        unsigned unanswered; ///< Vergebliche Bitten in Folge
+    };
+    std::map<GoodType, GoodRequest> goodRequests_;
+    unsigned lastRequestGF_ = 0;
+    unsigned nextReinforceGF_ = 0;
+    bool tradeNeedsDonkeys_ = false; ///< Eine Lieferung ist an fehlenden Eseln gescheitert
+    unsigned lastHelpGF_ = 0;
+    unsigned lastProposalGF_ = 0;
+    MapPoint proposedTarget_ = MapPoint::Invalid();
+    unsigned lastAnnouncementGF_ = 0;
+    boost::optional<unsigned> announcedEnemy_;
+    boost::optional<unsigned> focusEnemy_; ///< Gegner, den das Team gemeinsam angreift
+    unsigned focusUntilGF_ = 0;
 
     // ---- See (AdvancedAIPlayerSea.cpp) ----
     /// Hafen, Werft, Schiffe, Truppen am Hafen, Kolonien und Spähschiffe
@@ -345,6 +429,8 @@ private:
     bool blocksHarborSpot(MapPoint start, const std::vector<Direction>& route) const;
     /// Liegt der Punkt dort, wo ein Hafen auf einem noch freien Hafenplatz stehen würde?
     bool isNeededForHarbor(MapPoint pt) const;
+    /// Liegt der Punkt direkt neben der Flagge eines noch freien Hafenplatzes? Eine Flagge dort verhindert den Hafen
+    bool isNextToHarborFlag(MapPoint pt) const;
     /// Weg, der freie Hafenplätze umgeht (auch den, den die zugehörige Baustelle gleich belegt)
     bool findRoadAroundHarborSpots(MapPoint start, MapPoint target, std::vector<Direction>& route,
                                    unsigned& length) const;
@@ -501,6 +587,12 @@ private:
         unsigned firstGF = 0;
     };
     std::vector<DepletedWoodcutter> depletedWoodcutters_;
+    struct IdleHunter
+    {
+        MapPoint pos;
+        unsigned firstGF, lastGF; ///< erste und letzte erfolglose Suche seit der letzten Jagd
+    };
+    std::vector<IdleHunter> idleHunters_;
     /// Sperre (in settingsInterval-Takten) nach dem Bau eines Upgrade-Turms, bis er
     /// fertig ist und das Territorium ihn zum Inland macht – kein Doppelbau.
     int upgradeBuildCd_ = 0;
