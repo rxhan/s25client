@@ -116,7 +116,7 @@ struct AIParams
     int goldSpread = 1;        // ohne Kaserne: Münzen an alle Militärgebäude statt nur an ein Beförderungs-Gebäude
     int promotionHub = 1;      // Kaserne: Münzen dort bündeln, wo jede bis zu vier Soldaten befördert
     int hubSupply = 1;         // Fehlen der Kaserne Gefreite, schicken die übrigen Gebäude ihre dorthin
-    int denseFrom = 20;        // ab so vielen Militärgebäuden braucht jedes weitere mehrere Soldaten, 0 = aus
+    int denseFrom = 10;        // ab so vielen Militärgebäuden braucht jedes weitere mehrere Soldaten, 0 = aus
     int denseSoldiers = 3;     // so viele sind es dann je weiterem Gebäude
     int idleArmyGF = 6000;     // erreicht eine starke Armee so lange keinen Gegner, rückt sie trotzdem vor, 0 = aus
     int idleGeneralsPct = 100; // stark heißt: so viele Generäle je 100 Militärgebäude
@@ -137,7 +137,10 @@ struct AIParams
     int donkeysPerBreeder = 15;      // eine Eselzucht je so viele Straßen, denen ein Esel fehlt, 0 = aus
     int joinCutOffLand = 2; // Land ohne Verbindung zum Wegenetz anschließen, 2 = auch hinter dichtem Wald, 0 = aus
     int earlyGoldMine = 1;  // einen Bergmann für das erste Goldbergwerk freihalten
-    int claimFirstGold = 1; // mit Kohle und Eisen, aber ohne Gold im eigenen Land, zuerst dorthin ausbreiten
+    // Ohne Gold im eigenen Land zuerst dorthin ausbreiten: 1 = sobald es ein Kohle- und ein Eisenbergwerk gibt,
+    // 2 = sobald es ein Kohlebergwerk gibt, 3 = sofort, 0 = aus
+    int claimFirstGold = 3;
+    int goldApproachWeight = 8; // ... und je Feld, das ein Militärgebäude weiter entferntem Gold näher kommt, 0 = aus
     int weaponsBeforeGranite = 1;  // Granitbergwerk erst, wenn Kohle und Eisen je einen Bergmann haben
     int clearingWoodcutters = 4;   // so viele Holzfäller gleichzeitig roden Wald auf dem Weg nach vorn, 0 = aus
     int noForestersAtClearing = 1; // ... und dort keine Förster, die den Wald wieder aufforsten
@@ -394,6 +397,7 @@ private:
         getI("giveUpForMilitary", p.giveUpForMilitary);
         getI("earlyGoldMine", p.earlyGoldMine);
         getI("claimFirstGold", p.claimFirstGold);
+        getI("goldApproachWeight", p.goldApproachWeight);
         getI("weaponsBeforeGranite", p.weaponsBeforeGranite);
         getI("hubMinPrivates", p.hubMinPrivates);
         getI("privatesPerGoldMine", p.privatesPerGoldMine);

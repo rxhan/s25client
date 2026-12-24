@@ -246,6 +246,7 @@ void AdvancedAIPlayer::handleTeamMessage(const TeamInboxEntry& entry)
 int AdvancedAIPlayer::spareGoods(const GoodType good) const
 {
     constexpr int kReserve = 20;
+    // NOLINTNEXTLINE(readability-qualified-auto)
     const auto isTool = std::find(TOOL_TO_GOOD.begin(), TOOL_TO_GOOD.end(), good);
     if(isTool != TOOL_TO_GOOD.end())
     {
