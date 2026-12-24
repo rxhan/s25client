@@ -905,6 +905,7 @@ void AdvancedAIPlayer::runEconomy()
                 break;
         }
     }
+    buildAddonWorkplaces();
 }
 
 /// Ab so viel liegt Kohle oder Erz ungenutzt herum, weil das andere fehlt
@@ -1205,10 +1206,12 @@ helpers::EnumArray<int, Tool> AdvancedAIPlayer::calculateToolDemand() const
         constexpr int kMaxMissingPerType = 2;
         // (Ohne Schlosserei: deren Bedarf hängt selbst vom Werkzeugbedarf ab.)
         for(const BuildingType bt :
-            {BuildingType::Woodcutter, BuildingType::Sawmill, BuildingType::Forester, BuildingType::Quarry,
-             BuildingType::Fishery, BuildingType::Hunter, BuildingType::Farm, BuildingType::Bakery,
-             BuildingType::CoalMine, BuildingType::IronMine, BuildingType::GoldMine, BuildingType::Ironsmelter,
-             BuildingType::Armory, BuildingType::Mint, BuildingType::Slaughterhouse, BuildingType::Shipyard})
+            {BuildingType::Woodcutter, BuildingType::Sawmill,  BuildingType::Forester,       BuildingType::Quarry,
+             BuildingType::Fishery,    BuildingType::Hunter,   BuildingType::Farm,           BuildingType::Bakery,
+             BuildingType::CoalMine,   BuildingType::IronMine, BuildingType::GoldMine,       BuildingType::Ironsmelter,
+             BuildingType::Armory,     BuildingType::Mint,     BuildingType::Slaughterhouse, BuildingType::Shipyard,
+             BuildingType::Skinner,    BuildingType::Tannery,  BuildingType::LeatherWorks,   BuildingType::Vineyard,
+             BuildingType::Temple})
         {
             const auto& tool = JOB_CONSTS[*BLD_WORK_DESC[bt].job].tool;
             const int missing = std::min(kMaxMissingPerType, wantedCount(bt) - staffableCount(bt));
@@ -1398,7 +1401,8 @@ int AdvancedAIPlayer::basicCount(BuildingType bt) const
 
         // ====== NAHRUNG / GETREIDE (Wurzel: Farm) ======
         case BuildingType::Farm:
-            return 1 + mil / 3 + plannedBreweries() + plannedDonkeyBreeders() + profile_.extraFarms;
+            return 1 + mil / 3 + plannedBreweries() + plannedDonkeyBreeders() + profile_.extraFarms
+                   + addonGrainConsumers();
         case BuildingType::Mill:
             return std::max(total(BuildingType::Farm) > 0 ? 1 : 0, withoutExtra(BuildingType::Farm) / 2);
         case BuildingType::Bakery:
@@ -1422,7 +1426,7 @@ int AdvancedAIPlayer::basicCount(BuildingType bt) const
         {
             const int waterConsumers = withoutExtra(BuildingType::Bakery)
                                        + std::max(total(BuildingType::Brewery), plannedBreweries())
-                                       + plannedDonkeyBreeders();
+                                       + plannedDonkeyBreeders() + addonWaterConsumers();
             return (total(BuildingType::Farm) > 0 || mines) ?
                      std::max(1, AIParams::get().wellPlan != 0 ? waterConsumers : (waterConsumers + 1) / 2) :
                      0;
@@ -1495,7 +1499,7 @@ int AdvancedAIPlayer::basicCount(BuildingType bt) const
         case BuildingType::Ironsmelter:
             return total(BuildingType::IronMine) > 0 ?
                      std::max(1, std::min(total(BuildingType::IronMine), total(BuildingType::CoalMine))) :
-                     0;
+                     (countBuildings(BuildingType::Temple) > 0 ? 1 : 0);
         // Eisenbarren-Verbraucher an die SCHMELZEN koppeln (nicht an mil!), aber
         // beide Linien (Werkzeug + Waffen) mit je mind. 1 vertreten, sobald Eisen
         // flieÃŸt. So bleibt es im VerhÃ¤ltnis (~1 Verbraucher je Schmelze) statt
@@ -1531,6 +1535,8 @@ int AdvancedAIPlayer::basicCount(BuildingType bt) const
         case BuildingType::Mint:
         {
             const int goldMines = total(BuildingType::GoldMine);
+            if(goldMines == 0 && countBuildings(BuildingType::Temple) > 0)
+                return stock(GoodType::Gold) > 0 ? 1 : withoutExtra(bt);
             if(AIParams::get().miningPlan == 0)
                 return std::min(1, goldMines);
             // Eine Münzprägerei verarbeitet das Gold von etwa zwei Bergwerken. Bleibt
@@ -1578,7 +1584,7 @@ int AdvancedAIPlayer::basicCount(BuildingType bt) const
                 return 1;
             return 0;
         }
-        default: return 0;
+        default: return addonCount(bt);
     }
 }
 
@@ -1657,7 +1663,12 @@ std::vector<BuildingType> AdvancedAIPlayer::supplierTypes(BuildingType bt) const
         case B::Bakery: return {B::Mill};            // Brot   <- Mehl
         case B::Mint: return {B::GoldMine};          // MÃ¼nzen <- Gold
         case B::Slaughterhouse: return {B::PigFarm}; // Fleisch<- Schwein
-        default: return {};                          // Quelle/keine Vorstufe
+        case B::Skinner: return {B::PigFarm};
+        case B::Tannery: return {B::Skinner};
+        case B::LeatherWorks: return {B::Tannery};
+        case B::Winery: return {B::Vineyard};
+        case B::Temple: return {B::Winery};
+        default: return {}; // Quelle/keine Vorstufe
     }
 }
 
@@ -2004,11 +2015,20 @@ bool AdvancedAIPlayer::placementAllowed(BuildingType bt, MapPoint pt) const
     // sonst werden die Felder zugebaut und der Hof unproduktiv.
     if(bt != BuildingType::Farm && nearType(BuildingType::Farm, 2))
         return false;
+    if(nearType(BuildingType::Vineyard, 2))
+        return false;
     if(!preservesForesterPlantReserve(pt))
         return false;
 
     switch(bt)
     {
+        case BuildingType::Vineyard:
+        {
+            // Reben stehen nie nebeneinander, von 12 Feldern ringsum ist also höchstens jedes zweite nutzbar
+            constexpr int kMinSpots = 9;
+            return !nearType(BuildingType::Forester, 6) && !nearType(BuildingType::Farm, 4)
+                   && !nearType(BuildingType::Vineyard, 4) && countVineyardSpots(pt) >= kMinSpots;
+        }
         case BuildingType::Farm:
         {
             // BauernhÃ¶fe bewirtschaften Felder im Radius 2 -> Abstand zu FÃ¶rstern
@@ -3878,7 +3898,7 @@ std::vector<unsigned> AdvancedAIPlayer::attackerStrengths(const nobBaseMilitary&
             continue;
         const auto* ownMilitary = static_cast<const nobMilitary*>(own);
         for(const nofPassiveSoldier* soldier : ownMilitary->getSoldiersForAttack(target.getPos()))
-            strengths.push_back(soldierStrength(soldier->getRank()));
+            strengths.push_back(soldierStrength(*soldier));
     }
     std::sort(strengths.begin(), strengths.end(), std::greater<>());
     return strengths;
@@ -3901,7 +3921,7 @@ AdvancedAIPlayer::LandAttack AdvancedAIPlayer::rateLandAttack(const nobBaseMilit
     {
         unsigned garrison = 0;
         for(const nofPassiveSoldier& soldier : static_cast<const nobMilitary&>(target).getTroops())
-            garrison += soldierStrength(soldier.getRank());
+            garrison += soldierStrength(soldier);
         defence = std::max(1u, garrison);
     } else if(target.defendersAvailable())
         defence = std::max(1u, strength / 2);
@@ -4028,11 +4048,14 @@ void AdvancedAIPlayer::adjustSettings()
     // --- Werkzeugproduktion: BEDARFSGERECHT (nicht mehr fix) ---
     adjustToolProduction();
     limitSurplus();
+    limitArmorProduction();
+    manageTemples();
     manageRecruitWarehouse();
 
     // --- Gold-Kette: BefÃ¶rderung von Soldaten sicherstellen ---
     ensureUpgradeBuilding();
     manageMilitaryGold();
+    manageArmor();
 }
 
 void AdvancedAIPlayer::adjustMilitarySettings()
@@ -4168,6 +4191,7 @@ void AdvancedAIPlayer::adjustDistribution()
     // Prägerei brauchen aber je eine Kohle, sonst bleiben Eisenerz und Gold liegen.
     constexpr int kMaxShare = 10;
     constexpr int kUnusedOre = 8;
+    constexpr int kTanneryBoards = 4;
     const int coalMines = std::max(1, countBuildings(BuildingType::CoalMine));
     const auto share = [&](const BuildingType mine, const GoodType ore) {
         if(stock(ore) >= kUnusedOre && stock(ore) > stock(GoodType::Coal))
@@ -4190,6 +4214,10 @@ void AdvancedAIPlayer::adjustDistribution()
                 value = share(building, GoodType::Gold);
         } else if(good == GoodType::Iron && building == BuildingType::Metalworks && P.toolIronShare > 0)
             value = std::min(P.toolIronShare, kMaxShare); // sonst kommen Sensen, Bögen und Angeln zu spät
+        else if(good == GoodType::Ham && building == BuildingType::Skinner && usesLeather())
+            value = kMaxShare;
+        else if(good == GoodType::Boards && building == BuildingType::Tannery && usesLeather())
+            value = kTanneryBoards;
         distribution[i] = static_cast<uint8_t>(value);
         changed |= !distribution_ || (*distribution_)[i] != distribution[i];
     }
@@ -4233,6 +4261,16 @@ void AdvancedAIPlayer::limitToolDemand(helpers::EnumArray<int, Tool>& demand) co
             return t == Tool::Scythe || t == Tool::Bow || t == Tool::RodAndLine || t == Tool::Rollingpin;
         });
         demand[Tool::PickAxe] = 0;
+    }
+    // Ohne Kürschner gibt es keine Rüstungen, und das Beil kommt sonst zuletzt
+    if(wantedCount(BuildingType::Skinner) > 0 && staffableCount(BuildingType::Skinner) == 0)
+    {
+        // NOLINTNEXTLINE(readability-qualified-auto)
+        const auto itPickAxe = std::find(urgency.begin(), urgency.end(), Tool::PickAxe);
+        // NOLINTNEXTLINE(readability-qualified-auto)
+        const auto itCleaver = std::find(urgency.begin(), urgency.end(), Tool::Cleaver);
+        if(itPickAxe < itCleaver)
+            std::rotate(itPickAxe + 1, itCleaver, itCleaver + 1);
     }
     // Bleibt Erz liegen, bringt eine weitere Schmelze sofort mehr Eisen
     constexpr int kUnusedOre = 6;

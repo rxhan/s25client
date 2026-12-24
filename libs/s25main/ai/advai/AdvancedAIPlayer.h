@@ -31,6 +31,7 @@
 #include "gameTypes/MapCoordinates.h"
 #include "gameTypes/SettingsTypes.h"
 #include "gameTypes/ShipDirection.h"
+#include "gameTypes/TempleProductionMode.h"
 #include <limits>
 #include <map>
 #include <optional>
@@ -45,6 +46,7 @@ class nobBaseMilitary;
 class nobMilitary;
 class noFlag;
 class noRoadNode;
+class nofPassiveSoldier;
 namespace AIEvent {
 class Base;
 }
@@ -379,6 +381,8 @@ private:
     /// die Trefferpunkte (3 bis 7) unterschätzen das. Werte aus den Zweikampf-Regeln in noFighting
     /// berechnet: besiegte Gefreite je Dienstgrad, im Verhältnis zum Gefreiten.
     static unsigned soldierStrength(unsigned rank);
+    /// Berücksichtigt auch die Rüstung
+    static unsigned soldierStrength(const nofPassiveSoldier& soldier);
     /// Gold-Kette schließen: ein INLAND-Wachturm/-Burg nahe der Münzprägerei wird
     /// zum dedizierten "Beförderungs-Gebäude" – Gold dorthin (sonst aus), und per
     /// Truppenlimit werden Generäle (max. Rang) ausgelagert, damit ständig frische
@@ -393,6 +397,33 @@ private:
     void managePromotionHub();
     /// Am besten geeignetes Gebäude für die Kaserne oder nullptr, wenn sich keine lohnt.
     const nobMilitary* findPromotionHub() const;
+
+    // ---- Leder- und Weinwirtschaft (Addons, AdvancedAIPlayerAddons.cpp) ----
+    bool usesLeather() const;
+    bool usesWine() const;
+    /// So viele Ketten vom Schwein bis zur Rüstung
+    int wantedLeatherChains() const;
+    /// Schweinezuchten für diese Ketten
+    int wantedLeatherPigFarms() const;
+    int wantedTemples() const;
+    /// Gewünschte Zahl der Betriebe, die es nur für diese Ketten gibt
+    int addonCount(BuildingType bt) const;
+    /// So viele Betriebe dieser Ketten brauchen Wasser oder Getreide
+    int addonWaterConsumers() const;
+    int addonGrainConsumers() const;
+    void buildAddonWorkplaces();
+    /// Freie Felder, auf denen ein Winzer von hier aus pflanzen kann
+    int countVineyardSpots(MapPoint vineyardPos) const;
+    /// Rüstungen dorthin, wo Soldaten befördert werden oder kämpfen
+    void manageArmor();
+    /// Hält die Lederkette an, solange genug Rüstungen im Lager liegen
+    void limitArmorProduction();
+    /// Lässt die Tempel herstellen, was im eigenen Land fehlt (s. Temple.h)
+    void manageTemples();
+    /// Leer, wenn sich kein Tempel lohnt
+    std::optional<ProductionMode> templeProduction_;
+    unsigned templeNeededSinceGF_ = 0;
+    bool hasEnoughArmor_ = false;
 
     // ---- Verbündete (AdvancedAIPlayerTeam.cpp) ----
     struct TeamInboxEntry
