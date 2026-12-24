@@ -1712,7 +1712,7 @@ bool AdvancedAIPlayer::placeNear(BuildingType bt, const std::vector<MapPoint>& c
             continue;
         if(isNearPendingSite(pt) || isReservedForHarbor(bt, pt) || !placementAllowed(bt, pt)
            || (!BuildingProperties::isMilitary(bt) && isVacatedForMilitary(pt))
-           || (bt == BuildingType::Forester && isNearBlockingTree(pt)))
+           || (bt == BuildingType::Forester && (isNearClearing(pt) || isNearBlockingTree(pt))))
             continue; // typ-spezifischer Freiraum/Abstand (z.B. Bauernhof)
         if(minDistToWarehouse > 0)
         {
@@ -2786,8 +2786,17 @@ std::vector<unsigned> AdvancedAIPlayer::walkDistancesToCutOff() const
     return flags.empty() ? std::vector<unsigned>() : walkDistancesFrom(std::move(flags));
 }
 
+bool AdvancedAIPlayer::isNearClearing(MapPoint pt) const
+{
+    constexpr unsigned kMinDistance = 12; // Arbeitsradius von Förster und Holzfäller zusammen
+    return AIParams::get().noForestersAtClearing != 0
+           && std::any_of(clearings_.begin(), clearings_.end(),
+                          [&](MapPoint clearing) { return gwb.calcDistance(pt, clearing) <= kMinDistance; });
+}
+
 void AdvancedAIPlayer::clearForestAhead(bool foundMilitarySite)
 {
+    clearings_.clear();
     const int maxWoodcutters = AIParams::get().clearingWoodcutters;
     if(maxWoodcutters <= 0 || !openingPlaced_ || !isSuperior() || !aii.canBuildBuildingtype(BuildingType::Woodcutter))
     {
@@ -2833,9 +2842,17 @@ void AdvancedAIPlayer::clearForestAhead(bool foundMilitarySite)
     for(const noBuildingSite* site : aii.getBuildingSites())
         if(site->getBuildingType() == BuildingType::Woodcutter)
             woodcutters.push_back(site->getPos());
-    const auto numClearing = static_cast<int>(std::count_if(woodcutters.begin(), woodcutters.end(), [&](MapPoint pt) {
+    std::copy_if(woodcutters.begin(), woodcutters.end(), std::back_inserter(clearings_), [&](MapPoint pt) {
         return distances[gwb.getIdx(pt)] <= closest + kFrontDepth && numTrees(pt) >= kMinTrees;
-    }));
+    });
+    const auto numClearing = static_cast<int>(clearings_.size());
+    // Sonst wächst der Wald so schnell nach, wie er gerodet wird. Bis dahin zählt das Holz mehr. Das gilt auch,
+    // wenn der Gegner nur per Schiff zu erreichen ist: Ohne Förster fehlen die Bretter für Schiffe und Häfen
+    if(!isLongCutOff || hasEnemyOnlyBySea())
+        clearings_.clear();
+    for(const nobUsual* forester : aii.getBuildings(BuildingType::Forester))
+        if(isNearClearing(forester->getPos()))
+            aii.DestroyBuilding(forester->getPos());
     if(numClearing >= maxWoodcutters || !canAfford(BuildingType::Woodcutter))
         return;
 

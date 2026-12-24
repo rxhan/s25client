@@ -142,6 +142,7 @@ struct AIParams
     int goldApproachWeight = 8; // ... und je Feld, das ein Militärgebäude weiter entferntem Gold näher kommt, 0 = aus
     int weaponsBeforeGranite = 1;  // Granitbergwerk erst, wenn Kohle und Eisen je einen Bergmann haben
     int clearingWoodcutters = 4;   // so viele Holzfäller gleichzeitig roden Wald auf dem Weg nach vorn, 0 = aus
+    int noForestersAtClearing = 1; // ... und dort keine Förster, die den Wald wieder aufforsten
     int siteClearers = 3;          // so viele Hütten je Art machen Plätze für Militärgebäude frei, 0 = aus
     int giveUpForMilitary = 1;     // ... und Betriebe weichen, wenn sonst nirgends Platz ist
     int hubMinPrivates = 10;       // so viele Gefreite braucht es, damit sich eine Kaserne lohnt
@@ -395,6 +396,7 @@ private:
         getI("donkeysPerBreeder", p.donkeysPerBreeder);
         getI("joinCutOffLand", p.joinCutOffLand);
         getI("clearingWoodcutters", p.clearingWoodcutters);
+        getI("noForestersAtClearing", p.noForestersAtClearing);
         getI("siteClearers", p.siteClearers);
         getI("giveUpForMilitary", p.giveUpForMilitary);
         getI("earlyGoldMine", p.earlyGoldMine);

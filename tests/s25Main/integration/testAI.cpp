@@ -2365,9 +2365,24 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIClearsForestTowardsCutOffLand, CutOffLandFixtu
     BOOST_TEST(runUntilConnected(45000));
 }
 
-// Without foresters there would soon be no more boards, not even for new foresters
-BOOST_FIXTURE_TEST_CASE(AdvancedAIKeepsForestersWhileClearing, CutOffLandFixture)
+// Without foresters there would soon be no more boards for ships, which are the only way to the enemy
+BOOST_FIXTURE_TEST_CASE(AdvancedAIKeepsForestersWhileClearingOnIsland, CutOffLandFixture)
 {
+    ggs.setSelection(AddonId::SEA_ATTACK, 1);
+    const MapPoint enemyPos = world.getPlayer(curPlayer + 1).getHQPos();
+    const auto water = world.getDescription().terrain.find(
+      [](const TerrainDesc& desc) { return desc.kind == TerrainKind::Water && desc.is(ETerrain::Shippable); });
+    BOOST_TEST_REQUIRE(!!water);
+    for(const MapPoint& pt : world.getPointsInRadius(enemyPos, 15))
+    {
+        if(world.calcDistance(pt, enemyPos) > 11)
+            world.getNodeWriteable(pt).t1 = world.getNodeWriteable(pt).t2 = water;
+    }
+    world.initAfterLoad();
+    BOOST_TEST_REQUIRE(MapLoader::initSeasAndHarbors(
+      world, {world.makeMapPoint(enemyPos - Position(11, 0)), world.makeMapPoint(enemyPos - Position(16, 0))}));
+    BOOST_TEST_REQUIRE(world.getNumHarborPoints() == 2u);
+
     plantForest(7, 20);
     for(const int y : {-6, -3, 3, 6})
     {
@@ -2400,6 +2415,23 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIClearsForestOnOwnLand, CutOffLandFixture)
         BOOST_TEST_REQUIRE(world.getNode(world.makeMapPoint(hqPos + Position(x, 0))).owner == curPlayer + 1);
     plantForest(6, 16);
     BOOST_TEST(runUntilConnected(45000));
+}
+
+BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpForesterWhereItClearsForest, CutOffLandFixture)
+{
+    const MapPoint pos = world.makeMapPoint(hqPos + Position(19, 4));
+    auto* bld = static_cast<nobMilitary*>(
+      BuildingFactory::createBuilding(world, BuildingType::Fortress, pos, curPlayer, Nation::Romans));
+    world.addFigure(pos, std::make_unique<nofPassiveSoldier>(pos, curPlayer, bld, bld, 0)).walkToGoal();
+    world.getPlayer(curPlayer).increaseInventoryJob(Job::Private, 1);
+    // It would replant the forest as fast as it gets cleared
+    const MapPoint foresterPos = world.makeMapPoint(hqPos + Position(11, 2));
+    BOOST_TEST_REQUIRE(
+      BuildingFactory::createBuilding(world, BuildingType::Forester, foresterPos, curPlayer, Nation::Romans));
+    plantForest(6, 16);
+    runUntilConnected(25000);
+    const auto* forester = world.getSpecObj<noBuilding>(foresterPos);
+    BOOST_TEST((!forester || forester->getBuildingType() != BuildingType::Forester));
 }
 
 // Soldiers in a warehouse without a connection to the others would never get to the front
