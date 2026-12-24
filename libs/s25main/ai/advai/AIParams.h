@@ -70,7 +70,7 @@ struct AIParams
     // Holzfäller und Förster nach den Bäumen und Pflanzplätzen setzen, die sie wirklich erreichen, und bei
     // drohender Holznot nur noch die Holzkette bauen. 1 = an (Default), 0 = altes Verhalten (für A/B-Messung)
     int woodPlan = 1;
-    int woodScarce = 20;         // bei weniger Holz in Aussicht zählt für Holzfäller und Förster nicht mehr der Weg
+    int woodScarce = 10;         // bei weniger Holz in Aussicht zählt für Holzfäller und Förster nicht mehr der Weg
     int woodReserve = 6;         // so viele Bretter müssen nach einem anderen Bau noch in Aussicht sein
     int foresterMinSpots = 8;    // so viele Pflanzplätze braucht ein neuer Förster wirklich
     int foresterMinCapacity = 6; // mit weniger Bäumen und Pflanzplätzen im Umkreis lohnt ein Förster nicht mehr

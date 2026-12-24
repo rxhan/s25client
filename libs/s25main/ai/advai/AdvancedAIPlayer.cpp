@@ -1787,7 +1787,7 @@ int AdvancedAIPlayer::scorePlacement(BuildingType bt, MapPoint pt, MapPoint cent
     if(P.woodPlan != 0 && (bt == BuildingType::Woodcutter || bt == BuildingType::Forester))
     {
         // Ein Baum mehr ist zwei Schritte Weg wert
-        constexpr int kMinWoodValue = 3;
+        constexpr int kMinWoodValue = 2;
         constexpr int kEnoughWood = 50;
         const int value = bt == BuildingType::Woodcutter ? woodcutterValue(pt) : foresterValue(pt);
         if(value < kMinWoodValue)
