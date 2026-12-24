@@ -189,10 +189,7 @@ namespace {
     }
 
     /// Dazu braucht nur eine KI etwas zu sagen
-    bool isSharedEvent(ChatEvent event)
-    {
-        return event == ChatEvent::EnemyDefeated || event == ChatEvent::Victory;
-    }
+    bool isSharedEvent(ChatEvent event) { return event == ChatEvent::EnemyDefeated || event == ChatEvent::Victory; }
 
     /// Nicht wichtig genug, um kurz nach einer anderen Nachricht zu kommen
     bool isMinorEvent(ChatEvent event)

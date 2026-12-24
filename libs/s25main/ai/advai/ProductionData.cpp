@@ -11,10 +11,7 @@ namespace advai {
 namespace {
     constexpr std::size_t kNumBld = 40; // = NumEnumValues<BuildingType>
 
-    std::size_t idx(BuildingType bt)
-    {
-        return static_cast<std::size_t>(bt);
-    }
+    std::size_t idx(BuildingType bt) { return static_cast<std::size_t>(bt); }
 
     std::array<ChainInfo, kNumBld> buildTable()
     {

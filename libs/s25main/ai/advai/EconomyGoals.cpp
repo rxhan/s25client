@@ -64,10 +64,7 @@ namespace {
                || type == BuildingType::Ironsmelter;
     }
 
-    bool isFood(GoodType good)
-    {
-        return good == GoodType::Fish || good == GoodType::Meat || good == GoodType::Bread;
-    }
+    bool isFood(GoodType good) { return good == GoodType::Fish || good == GoodType::Meat || good == GoodType::Bread; }
 
     bool usesGood(BuildingType type, GoodType good)
     {

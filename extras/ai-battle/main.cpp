@@ -199,7 +199,7 @@ int main(int argc, char** argv)
         {
             ggs.objective = GameObjective::EconomyMode;
             const std::chrono::minutes length(options["economy_minutes"].as<unsigned>());
-            const int selection = helpers::indexOf(AddonEconomyModeGameLengthList, length);
+            const auto selection = helpers::indexOf(AddonEconomyModeGameLengthList, length);
             if(selection <= 0)
             {
                 bnw::cerr << "unsupported length for the economy mode: " << length.count() << std::endl;
