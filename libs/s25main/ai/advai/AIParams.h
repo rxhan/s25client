@@ -157,6 +157,15 @@ struct AIParams
     // 1 = überall, 0 = nur in Kolonien
     int milRuleCheck = 0;
 
+    // Zusammenspiel mit Verbündeten, je 1 = an (Default), 0 = aus (für A/B-Messung)
+    // "teamTrade0", "teamAttack0", ... gelten für einen einzelnen Spieler.
+    int teamTrade = 1;       // Waren und Soldaten schicken und erbitten (nur mit Addon Handel)
+    int teamAttack = 1;      // Angriffe absprechen und um Hilfe rufen
+    std::array<int, MAX_PLAYERS> playerTeamTrade = {};
+    std::array<int, MAX_PLAYERS> playerTeamAttack = {};
+    int teamFocusPct = 150;  // Ziele beim gemeinsamen Gegner zählen so viel Prozent
+    int teamProposePct = 40; // ab so viel Prozent der nötigen Stärke Mitstreiter für einen Angriff suchen
+
     // Seefahrt und Seeangriffe
     int seaAttack = 1;           // 1 = Seeangriffe an (Default), 0 = aus (für A/B-Messung)
     int seaMinMilitary = 6;      // Hafen ab so vielen Militärgebäuden, wenn der Gegner nur per Schiff erreichbar ist
@@ -195,6 +204,9 @@ private:
     static AIParams load()
     {
         AIParams p;
+        // Gilt auch ohne Datei
+        p.playerTeamTrade.fill(p.teamTrade);
+        p.playerTeamAttack.fill(p.teamAttack);
         const char* path = std::getenv("RTTR_AI_PARAMS");
         if(!path)
             return p;
@@ -351,6 +363,17 @@ private:
         getI("quarriesBeforeMines", p.quarriesBeforeMines);
         getI("attackStrengthPct", p.attackStrengthPct);
         getI("milRuleCheck", p.milRuleCheck);
+        getI("teamTrade", p.teamTrade);
+        getI("teamAttack", p.teamAttack);
+        p.playerTeamTrade.fill(p.teamTrade);
+        p.playerTeamAttack.fill(p.teamAttack);
+        for(unsigned i = 0; i < p.playerTeamTrade.size(); ++i)
+        {
+            getI(("teamTrade" + std::to_string(i)).c_str(), p.playerTeamTrade[i]);
+            getI(("teamAttack" + std::to_string(i)).c_str(), p.playerTeamAttack[i]);
+        }
+        getI("teamFocusPct", p.teamFocusPct);
+        getI("teamProposePct", p.teamProposePct);
         getI("seaAttack", p.seaAttack);
         getI("seaMinMilitary", p.seaMinMilitary);
         getI("seaMinMilitaryLand", p.seaMinMilitaryLand);
