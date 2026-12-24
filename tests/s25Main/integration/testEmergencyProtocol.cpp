@@ -69,4 +69,22 @@ BOOST_FIXTURE_TEST_CASE(CannotBuildOtherBuldings, EmergencyFixture)
     BOOST_TEST(hq->getInventory()[GoodType::Boards] == 10);
 }
 
+// Replays recorded before 8.4 rely on already ordered wares still being delivered
+BOOST_FIXTURE_TEST_CASE(OldReplaysKeepOrderedWares, WorldWithGCExecution1P)
+{
+    world.setReplayCompatVersion(3);
+    nobHQ* hq = world.getPlayer(0).getHQ();
+    hq->addToInventory(hq->getStartInventory(StartWares::VLow), true);
+    for(const MapPoint offset : {MapPoint(3, 0), MapPoint(-3, 0)})
+    {
+        const MapPoint pos = hqPos + offset;
+        world.SetBuildingSite(BuildingType::Farm, pos, 0);
+        buildRoadForBlds(pos, hqPos);
+    }
+
+    RTTR_EXEC_TILL(500, world.getPlayer(0).hasEmergency());
+    // All boards for both farms leave the HQ although only 10 would be kept with the current rules
+    RTTR_EXEC_TILL(1000, hq->getInventory()[GoodType::Boards] < 10);
+}
+
 BOOST_AUTO_TEST_SUITE_END()
