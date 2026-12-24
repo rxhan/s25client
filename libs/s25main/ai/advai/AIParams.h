@@ -93,6 +93,8 @@ struct AIParams
     // "economyAttack0", "economyAttack1", ... legen es für einen einzelnen Spieler fest.
     int economyAttack = 0;
     std::array<int, MAX_PLAYERS> playerEconomyAttack = {};
+    // Kürzere Partien im Wirtschaftsmodus sind vorbei, bevor sich eine auf Angriffe ausgelegte Taktik auszahlt
+    int economyTacticMinutes = 90;
     int goldSpread = 1;        // ohne Kaserne: Münzen an alle Militärgebäude statt nur an ein Beförderungs-Gebäude
     int promotionHub = 1;      // Kaserne: Münzen dort bündeln, wo jede bis zu vier Soldaten befördert
     int hubSupply = 1;         // Fehlen der Kaserne Gefreite, schicken die übrigen Gebäude ihre dorthin
@@ -282,6 +284,7 @@ private:
         getI("soldierBudget", p.soldierBudget);
         getI("attackPlan", p.attackPlan);
         getI("economyAttack", p.economyAttack);
+        getI("economyTacticMinutes", p.economyTacticMinutes);
         p.playerEconomyAttack.fill(p.economyAttack);
         for(unsigned i = 0; i < p.playerEconomyAttack.size(); ++i)
             getI(("economyAttack" + std::to_string(i)).c_str(), p.playerEconomyAttack[i]);

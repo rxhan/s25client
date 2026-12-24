@@ -513,11 +513,7 @@ Situation AdvancedAIPlayer::assessSituation() const
     Situation s;
     s.startWares = ggs.startWares;
     s.maxRank = ggs.GetMaxMilitaryRank();
-    // Im Wirtschaftsmodus entscheidet attackForEconomy über jeden Angriff. Die Taktik richtet sich trotzdem
-    // nach dem Gegner: Wer nur aufbaut, wird selbst zum Ziel
-    s.attacksUseful =
-      !ggs.isEnabled(AddonId::PEACEFULMODE)
-      && (ggs.objective != GameObjective::EconomyMode || AIParams::get().playerEconomyAttack[playerId] >= 0);
+    s.attacksUseful = !ggs.isEnabled(AddonId::PEACEFULMODE) && allowsAttackTactics();
     s.minutes = currentGF_ / 1200;
 
     std::vector<MapPoint> rivals;

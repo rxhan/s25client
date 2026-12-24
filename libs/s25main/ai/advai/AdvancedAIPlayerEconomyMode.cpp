@@ -25,13 +25,27 @@
 
 namespace advai {
 
+bool AdvancedAIPlayer::allowsAttackTactics() const
+{
+    const AIParams& P = AIParams::get();
+    if(ggs.objective != GameObjective::EconomyMode || P.playerEconomyAttack[playerId] > 0)
+        return true;
+    if(P.playerEconomyAttack[playerId] < 0)
+        return false;
+    // Über jeden Angriff entscheidet attackForEconomy. Die Taktik richtet sich in langen Partien trotzdem nach
+    // dem Gegner: Wer nur aufbaut, wird selbst zum Ziel
+    const EconomyModeHandler* economyMode = gwb.getEconHandler();
+    return !economyMode || economyMode->isInfinite()
+           || economyMode->GetEndFrame() >= static_cast<unsigned>(std::max(0, P.economyTacticMinutes)) * 1200;
+}
+
 bool AdvancedAIPlayer::preparesAttacks() const
 {
     constexpr unsigned kMinGF = 30 * 1200;
-    if(!profile_.attack)
-        return false;
     const EconomyModeHandler* economyMode = gwb.getEconHandler();
-    return !economyMode || economyMode->isInfinite() || currentGF_ + kMinGF < economyMode->GetEndFrame();
+    if(!economyMode || !profile_.attack)
+        return profile_.attack;
+    return economyMode->isInfinite() || currentGF_ + kMinGF < economyMode->GetEndFrame();
 }
 
 bool AdvancedAIPlayer::allowsSeaAttacks() const
@@ -44,7 +58,8 @@ bool AdvancedAIPlayer::allowsSeaAttacks() const
 bool AdvancedAIPlayer::attackForEconomy()
 {
     const EconomyModeHandler* economyMode = gwb.getEconHandler();
-    if(!profile_.attack || !economyMode || economyMode->isOver())
+    if(AIParams::get().playerEconomyAttack[playerId] < 0 || !economyMode || economyMode->isOver()
+       || ggs.isEnabled(AddonId::PEACEFULMODE))
         return false;
 
     const GoodImportance importance = rateGoods(economyMode->GetGoodTypesToCollect());

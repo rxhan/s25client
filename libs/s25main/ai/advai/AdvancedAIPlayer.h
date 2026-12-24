@@ -274,6 +274,8 @@ private:
     // ---- Wirtschaftsmodus (AdvancedAIPlayerEconomyMode.cpp, s. EconomyAttack.h) ----
     /// Greift nur an, wenn es dem Sammeln der verlangten Waren hilft
     bool attackForEconomy();
+    /// Ob sich die Taktik nach dem Gegner richten soll oder nur aufgebaut wird
+    bool allowsAttackTactics() const;
     /// Ob es sich lohnt, Truppen für Angriffe bereitzustellen. Im Wirtschaftsmodus nur mit genug Restzeit
     bool preparesAttacks() const;
     /// Seeangriffe dauern lange und bleiben ohne Nachschub. Im Wirtschaftsmodus nur bei Übermacht
