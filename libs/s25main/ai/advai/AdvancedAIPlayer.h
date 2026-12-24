@@ -237,6 +237,8 @@ private:
     void reconnectOrphanedBuildings();
     /// Soldaten und Waren kommen nur an die Front, wenn alle Lager an einem gemeinsamen Netz hängen
     void joinRoadNetworks();
+    /// Baut die kürzeste Straße zwischen zwei getrennten Wegenetzen. Liefert false, wenn es keine gibt
+    bool joinRoadNetworks(const std::set<const noRoadNode*>& network, const std::set<const noRoadNode*>& otherNetwork);
     void runConnect();
     /// Reißt eine Baustelle ab, die sich nicht anbinden lässt
     void giveUpSite(MapPoint pt);
@@ -502,6 +504,9 @@ private:
     bool sendScoutsAway(const nobHarborBuilding& harbor);
     /// Schließt Militärgebäude an den Hafen auf ihrem Land an: Nur so bekommen eroberte Gebäude Nachschub.
     void connectHarborGarrisons();
+    /// Eroberte Gebäude hängen oft an einem eigenen Wegenetz, das ihnen selbst den Weg zum Hafen versperrt
+    void joinGarrisonNetworks(const nobHarborBuilding& harbor);
+    unsigned nextGarrisonNetworksGF_ = 0;
     /// Ob ein eigener Hafen auf Land steht, wo mit Nachschub von zu Hause gekämpft wird
     bool hasBridgeheadHarbor() const;
     /// Reißt eigene Flaggen ab, die einen Hafenplatz blockieren

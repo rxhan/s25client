@@ -2487,35 +2487,43 @@ void AdvancedAIPlayer::joinRoadNetworks()
     {
         if(mainNetwork.count(wh->GetFlag()) != 0 || !onSameLand(wh->GetPos(), main->GetPos()))
             continue;
-        constexpr unsigned kMaxDistance = 25;
-        constexpr std::size_t kMaxTries = 15;
-        std::vector<std::tuple<unsigned, MapPoint, MapPoint>> gaps;
-        for(const noRoadNode* from : connectedNodes({wh->GetFlag()}, {}))
-            for(const noRoadNode* to : mainNetwork)
-            {
-                const unsigned distance = gwb.CalcDistance(from->GetPos(), to->GetPos());
-                if(distance <= kMaxDistance)
-                    gaps.emplace_back(distance, from->GetPos(), to->GetPos());
-            }
-        std::sort(gaps.begin(), gaps.end(), [this](const auto& a, const auto& b) {
-            const auto key = [this](const auto& gap) {
-                return std::make_tuple(std::get<0>(gap), gwb.GetIdx(std::get<1>(gap)), gwb.GetIdx(std::get<2>(gap)));
-            };
-            return key(a) < key(b);
-        });
-        for(std::size_t i = 0; i < std::min(gaps.size(), kMaxTries); ++i)
+        if(joinRoadNetworks(connectedNodes({wh->GetFlag()}, {}), mainNetwork))
+            return;
+    }
+}
+
+bool AdvancedAIPlayer::joinRoadNetworks(const std::set<const noRoadNode*>& network,
+                                        const std::set<const noRoadNode*>& otherNetwork)
+{
+    constexpr unsigned kMaxDistance = 25;
+    constexpr std::size_t kMaxTries = 15;
+    std::vector<std::tuple<unsigned, MapPoint, MapPoint>> gaps;
+    for(const noRoadNode* from : network)
+        for(const noRoadNode* to : otherNetwork)
         {
-            const MapPoint from = std::get<1>(gaps[i]);
-            std::vector<Direction> route;
-            if(aii.FindFreePathForNewRoad(from, std::get<2>(gaps[i]), &route) && !route.empty()
-               && !blocksHarborSpot(from, route))
-            {
-                aii.BuildRoad(from, false, route);
-                setFlagsAlongRoad(from, route);
-                return;
-            }
+            const unsigned distance = gwb.CalcDistance(from->GetPos(), to->GetPos());
+            if(distance <= kMaxDistance)
+                gaps.emplace_back(distance, from->GetPos(), to->GetPos());
+        }
+    std::sort(gaps.begin(), gaps.end(), [this](const auto& a, const auto& b) {
+        const auto key = [this](const auto& gap) {
+            return std::make_tuple(std::get<0>(gap), gwb.GetIdx(std::get<1>(gap)), gwb.GetIdx(std::get<2>(gap)));
+        };
+        return key(a) < key(b);
+    });
+    for(std::size_t i = 0; i < std::min(gaps.size(), kMaxTries); ++i)
+    {
+        const MapPoint from = std::get<1>(gaps[i]);
+        std::vector<Direction> route;
+        if(aii.FindFreePathForNewRoad(from, std::get<2>(gaps[i]), &route) && !route.empty()
+           && !blocksHarborSpot(from, route))
+        {
+            aii.BuildRoad(from, false, route);
+            setFlagsAlongRoad(from, route);
+            return true;
         }
     }
+    return false;
 }
 
 bool AdvancedAIPlayer::planConnection(MapPoint bldFlag, std::vector<Direction>& outRoute, MapPoint* outTarget,
