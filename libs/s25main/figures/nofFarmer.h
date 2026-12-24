@@ -5,7 +5,7 @@
 #pragma once
 
 #include "nofFarmhand.h"
-class GameWorld;
+class GameWorldBase;
 class SerializedGameData;
 class nobUsual;
 
@@ -35,7 +35,7 @@ public:
     nofFarmer(MapPoint pos, unsigned char player, nobUsual* workplace);
     nofFarmer(SerializedGameData& sgd, unsigned obj_id);
 
-    static nofFarmhand::PointQuality getNewFieldPointQuality(const GameWorld& world, MapPoint pt);
+    static nofFarmhand::PointQuality getNewFieldPointQuality(const GameWorldBase& world, MapPoint pt);
 
     void serialize(SerializedGameData& sgd) const override;
 

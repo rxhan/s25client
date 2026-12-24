@@ -21,6 +21,7 @@
 #include "buildings/nobMilitary.h"
 #include "buildings/nobUsual.h"
 #include "figures/nofCarrier.h"
+#include "figures/nofFarmhand.h"
 #include "figures/nofPassiveSoldier.h"
 #include "helpers/EnumRange.h"
 #include "notifications/BuildingNote.h"
@@ -416,6 +417,12 @@ bool AdvancedAIPlayer::shouldKeepDepletedWoodcutter(MapPoint pos) const
             hasNearbyForester = true;
             break;
         }
+    }
+    if(AIParams::get().woodPlan != 0)
+    {
+        const std::vector<MapPoint> area = pointsInReach(pos, nofFarmhand::getWorkRadius(ggs, Job::Woodcutter));
+        return std::any_of(area.begin(), area.end(),
+                           [&](MapPoint pt) { return isWoodTree(pt) || (hasNearbyForester && canPlantTree(pt)); });
     }
     if(!hasNearbyForester)
         return false;
@@ -814,6 +821,7 @@ void AdvancedAIPlayer::runEconomy()
     // (Territorium wächst -> mehr Wald -> die Holzkette darf weiter wachsen).
     surveyWoodResources();
     updateEconomyGoals();
+    manageWoodSupply();
 
     if(runOpening())
         return;
@@ -975,7 +983,17 @@ bool AdvancedAIPlayer::canAfford(BuildingType bt, bool isOpeningBuilding) const
     // Bauplatz angebunden und planiert ist.
     const int sawmills = countBuildings(BuildingType::Sawmill);
     const bool steadyProduction = openingPlaced_ && sawmills >= 2;
-    boards += sawmills * (steadyProduction ? P.boardsAheadAfterOpening : P.boardsAheadPerSawmill);
+    int boardsAhead = sawmills * (steadyProduction ? P.boardsAheadAfterOpening : P.boardsAheadPerSawmill);
+    if(P.woodPlan != 0 && !isOpeningBuilding)
+    {
+        const bool givesWood =
+          bt == BuildingType::Woodcutter || bt == BuildingType::Forester || bt == BuildingType::Sawmill;
+        if(!givesWood && boardOutlook() - static_cast<int>(BUILDING_COSTS[bt].boards) < P.woodReserve)
+            return false;
+        // Mehr Bretter, als noch Holz da ist, kommen nicht nach
+        boardsAhead = std::min(boardsAhead, stock(GoodType::Wood) + reachableWood());
+    }
+    boards += boardsAhead;
     stones += countBuildings(BuildingType::Quarry) * P.stonesAheadPerQuarry;
     if(!isOpeningBuilding)
     {
@@ -1562,9 +1580,15 @@ bool AdvancedAIPlayer::buildBuilding(BuildingType bt)
     // Schmelze, MÃ¼hle an Farm, BÃ¤cker an MÃ¼hle ...). Das hÃ¤lt die Wege der
     // direkt aufeinanderfolgenden Linien kurz.
     std::vector<MapPoint> centers;
-    for(BuildingType sup : supplierTypes(bt))
-        for(const nobUsual* u : aii.getBuildings(sup))
-            centers.push_back(u->getPos());
+    // Bäume und Platz zum Pflanzen gibt es nicht nur dort, wo schon gefällt wird
+    const bool searchEverywhere =
+      AIParams::get().woodPlan != 0 && (bt == BuildingType::Woodcutter || bt == BuildingType::Forester);
+    if(!searchEverywhere)
+    {
+        for(BuildingType sup : supplierTypes(bt))
+            for(const nobUsual* u : aii.getBuildings(sup))
+                centers.push_back(u->getPos());
+    }
 
     // Keine Vorstufe vorhanden (oder GebÃ¤ude ohne Vorstufe) -> um Lager und
     // MilitÃ¤rgebÃ¤ude herum suchen (deren Territorium reicht zu Wald/Bergen).
@@ -1702,6 +1726,14 @@ int AdvancedAIPlayer::scorePlacement(BuildingType bt, MapPoint pt, MapPoint cent
     const int dist = static_cast<int>(gwb.calcDistance(pt, center));
 
     const AIParams& P = AIParams::get();
+    if(P.woodPlan != 0 && (bt == BuildingType::Woodcutter || bt == BuildingType::Forester))
+    {
+        // Ein Baum mehr ist zwei Schritte Weg wert
+        constexpr int kMinWoodValue = 3;
+        constexpr int kEnoughWood = 25;
+        const int value = bt == BuildingType::Woodcutter ? woodcutterValue(pt) : foresterValue(pt);
+        return value < kMinWoodValue ? INT_MIN : 2 * std::min(value, kEnoughWood) + (P.placeDistanceBase - dist);
+    }
     if(ci.hasResource)
     {
         // OberflÃ¤chen-Rohstoffe (Steine, Fisch) liegen NEBEN dem Bauplatz, nicht
@@ -1908,6 +1940,22 @@ int AdvancedAIPlayer::countForesterPlantSpots(MapPoint foresterPos, MapPoint blo
 bool AdvancedAIPlayer::preservesForesterPlantReserve(MapPoint pt) const
 {
     constexpr unsigned kForesterPlantRadius = 7;
+    if(AIParams::get().woodPlan != 0)
+    {
+        // Das Haus, seine Nachbarn und die Flagge fallen als Pflanzplätze weg
+        std::vector<MapPoint> lost = collectPoints(pt, 1);
+        helpers::eraseIf(lost, [&](MapPoint n) { return !canPlantTree(n); });
+        if(lost.empty())
+            return true;
+        const std::vector<MapPoint> foresters = positionsOf(BuildingType::Forester);
+        return std::none_of(foresters.begin(), foresters.end(), [&](MapPoint forester) {
+            if(gwb.calcDistance(pt, forester) > kForesterPlantRadius)
+                return false;
+            const int capacity = woodAreaOfForester(forester).capacity();
+            return capacity >= AIParams::get().foresterMinCapacity
+                   && capacity - static_cast<int>(lost.size()) < AIParams::get().foresterKeepCapacity;
+        });
+    }
     // Förstern wird mehr Platz zugestanden (Default 14 statt fix 10) -> nachhaltiger
     // Wald, weniger Leerlauf. Über AIParams::foresterPlantReserve tunebar.
     const int kMinForesterPlantSpots = std::max(1, AIParams::get().foresterPlantReserve);
@@ -1945,7 +1993,8 @@ bool AdvancedAIPlayer::placementAllowed(BuildingType bt, MapPoint pt) const
     // sonst werden die Felder zugebaut und der Hof unproduktiv.
     if(bt != BuildingType::Farm && nearType(BuildingType::Farm, 2))
         return false;
-    if(!preservesForesterPlantReserve(pt))
+    // Der Holzfäller schafft dem Förster selbst wieder Platz
+    if(!(AIParams::get().woodPlan != 0 && bt == BuildingType::Woodcutter) && !preservesForesterPlantReserve(pt))
         return false;
 
     switch(bt)
@@ -1968,6 +2017,9 @@ bool AdvancedAIPlayer::placementAllowed(BuildingType bt, MapPoint pt) const
         case BuildingType::Forester:
             // FÃ¶rster nicht direkt an BauernhÃ¶fe (Feld-/Baum-Konflikt) und nur mit
             // genug freier PflanzflÃ¤che ringsum (mehr Platz: foresterPlantReserve).
+            if(AIParams::get().woodPlan != 0)
+                return !nearType(BuildingType::Farm, 6)
+                       && woodAreaOfForester(pt).plantSpots >= AIParams::get().foresterMinSpots;
             return !nearType(BuildingType::Farm, 6)
                    && countForesterPlantSpots(pt, pt) >= std::max(1, AIParams::get().foresterPlantReserve);
         case BuildingType::Fishery:
