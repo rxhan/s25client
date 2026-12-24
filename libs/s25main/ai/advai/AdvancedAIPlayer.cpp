@@ -2436,6 +2436,23 @@ bool AdvancedAIPlayer::spreadsSoldiersTooThin() const
     return !isIdle || stock(Job::General) * 100 < P.idleGeneralsPct * numBuildings;
 }
 
+std::vector<MapPoint> AdvancedAIPlayer::coalFieldsToClaim() const
+{
+    std::vector<MapPoint> fields;
+    if(AIParams::get().coalLandWeight <= 0 || total(BuildingType::Ironsmelter) == 0
+       || total(BuildingType::CoalMine) + mineableSpots(AIResource::Coal) >= AIParams::get().coalSpotsWanted
+       || !hasEnemyOnlyBySea())
+        return fields;
+    RTTR_FOREACH_PT(MapPoint, gwb.GetSize())
+    {
+        if(gwb.GetNode(pt).owner == 0 && onSameLand(pt, startPositions_[playerId])
+           && aii.GetBuildingQualityAnyOwner(pt) == BuildingQuality::Mine
+           && aii.GetResourceRating(pt, AIResource::Coal) > 0)
+            fields.push_back(pt);
+    }
+    return fields;
+}
+
 bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
 {
     // GebÃ¤udewahl nach verfÃ¼gbarem Stein: stark bauen, aber auf kleinere
@@ -2452,7 +2469,9 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
     const bool advanceOverseas =
       !isOpeningBuilding && AIParams::get().bridgeheadHarbor != 0 && numLandTargets_ == 0 && hasBridgeheadHarbor();
     const bool denseEnough = !isOpeningBuilding && spreadsSoldiersTooThin();
-    if(denseEnough && !advanceOverseas)
+    // Kommt der Gegner nur per Schiff, braucht das eigene Land weniger Wachen als die Waffenschmieden Kohle
+    const std::vector<MapPoint> freeCoal = isOpeningBuilding ? std::vector<MapPoint>{} : coalFieldsToClaim();
+    if(denseEnough && !advanceOverseas && freeCoal.empty())
         return false;
     const bool wantBarracks = total(BuildingType::Barracks) == 0
                               || total(BuildingType::Barracks) * 4 < std::max(4, numMilitary());
@@ -2563,6 +2582,10 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
       goldMinesForPrivates() > 0 && total(BuildingType::GoldMine) == 0 && mineableSpots(AIResource::Gold) == 0 ?
         AIParams::get().goldLandWeight :
         0;
+    auto numCoalFields = [&](MapPoint p, unsigned radius) {
+        return static_cast<int>(std::count_if(freeCoal.begin(), freeCoal.end(),
+                                              [&](MapPoint coal) { return gwb.CalcDistance(p, coal) <= radius; }));
+    };
     auto goldValue = [&](MapPoint p, unsigned radius) {
         int fields = 0;
         for(MapPoint n : collectPoints(p, radius))
@@ -2644,25 +2667,27 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
                 const bool claimsHarborSpot =
                   std::any_of(wantedHarborSpots.begin(), wantedHarborSpots.end(),
                               [&](MapPoint spot) { return gwb.CalcDistance(pt, spot) + 1 < claimR; });
-                if(frontDist == 0 && !claimsHarborSpot)
+                const bool inColony = !colonies.empty() && walkDistances_[gwb.GetIdx(pt)] == UINT_MAX;
+                const int coalFields = inColony ? 0 : numCoalFields(pt, claimR);
+                // Neben Bergen ist oft nur an wenigen Stellen Platz: Dann genügt der Mindestabstand der Spielregeln
+                const bool claimsScarceSpot = claimsHarborSpot || coalFields > 0;
+                if(frontDist == 0 && !claimsScarceSpot)
                     continue;
                 const unsigned wantedSpacing = frontDist <= 2 ? milSpacing : milSpacing + 3;
                 unsigned minD = UINT_MAX;
                 for(MapPoint mp : milPos)
                     minD = std::min(minD, gwb.CalcDistance(pt, mp));
-                const bool inColony = !colonies.empty() && walkDistances_[gwb.GetIdx(pt)] == UINT_MAX;
-                if(denseEnough && !inColony)
+                if(denseEnough && !(inColony ? advanceOverseas : !freeCoal.empty()))
                     continue;
-                // Um den Hafenplatz freizubekommen, ist oft nur an einer Stelle Platz: Mindestabstand genügt
-                const bool onlyRuleSpacing = inColony || claimsHarborSpot;
-                if((minD < wantedSpacing && !claimsHarborSpot)
+                const bool onlyRuleSpacing = inColony || claimsScarceSpot;
+                if((minD < wantedSpacing && !claimsScarceSpot)
                    || ((onlyRuleSpacing || AIParams::get().milRuleCheck != 0)
                        && gwb.IsMilitaryBuildingNearNode(pt, playerId)))
                     continue;
                 // LANDGEWINN-Gate: kein Expansions-Militärgebäude, wenn sein Radius
                 // kaum NUTZBARES neues Land abdeckt (z.B. am Wasser-/Gebirgsrand,
                 // wo nur Wasser/Felsspitzen "erobert" würden). minLandGain=0 -> aus.
-                if(minLandGain > 0 && !claimsHarborSpot && usableLandGain(pt, claimR) < minLandGain)
+                if(minLandGain > 0 && !claimsScarceSpot && usableLandGain(pt, claimR) < minLandGain)
                     continue;
                 const int frontier = frontierScore(pt);
                 // In einer Kolonie zählt der Abstand zu ihrem Hafen, die Himmelsrichtung ist egal
@@ -2677,9 +2702,10 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
                 // Sektoren mit weniger eigenem MilitÃ¤r bevorzugen (gleichmÃ¤ÃŸig in
                 // ALLE Richtungen expandieren statt sich in eine zu verbeiÃŸen).
                 const int sectorPenalty = hqPos.isValid() && !onlyRuleSpacing ? sectorMil[sectorOf(pt)] * 15 : 0;
-                const int indirectPenalty = frontDist > 2 && !claimsHarborSpot ? 18 : 0;
+                const int indirectPenalty = frontDist > 2 && !claimsScarceSpot ? 18 : 0;
                 const int landValue = (scarce ? neutralLandValue(pt, claimR) : 0)
                                       + (goldWeight > 0 ? goldValue(pt, claimR) : 0)
+                                      + coalFields * AIParams::get().coalLandWeight
                                       + (claimsHarborSpot ? AIParams::get().harborSpotWeight : 0)
                                       + (inColony ? AIParams::get().colonyWeight : 0)
                                       + (advanceOverseas && inColony && bordersEnemy(pt, claimR) ? kAdvanceBonus : 0);

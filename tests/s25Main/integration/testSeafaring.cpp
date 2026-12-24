@@ -24,6 +24,9 @@
 #include "world/MapLoader.h"
 #include "nodeObjs/noShip.h"
 #include "gameTypes/GameTypesOutput.h"
+#include "gameTypes/Resource.h"
+#include "gameData/BuildingProperties.h"
+#include "gameData/WorldDescription.h"
 #include "rttr/test/testHelpers.hpp"
 #include <boost/test/unit_test.hpp>
 
@@ -909,6 +912,68 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAISuppliesBridgehead, ShipAndHarborsReadyFixture
         return world.CalcDistance(harbor->GetPos(), islandPos) <= 8u;
     }));
     BOOST_TEST(bridgehead->GetNumTroops() >= 3u);
+}
+
+// On an island without enemies new land with coal is worth more than soldiers guarding the old one
+BOOST_FIXTURE_TEST_CASE(AdvancedAIExpandsToCoalOnItsIsland, SeaWorldWithGCExecution<2>)
+{
+    initGameRNG();
+    ggs.setSelection(AddonId::SEA_ATTACK, 0);
+    const MapPoint hqPos = world.GetPlayer(curPlayer).GetHQPos();
+    // Separate the land at the top with our HQ from the rest
+    const auto water = world.GetNode(MapPoint(0, 0)).t1;
+    for(const MapCoord y : {hqPos.y + 10, hqPos.y + 11, hqPos.y + 12})
+    {
+        for(MapPoint pt(0, y); pt.x < world.GetWidth(); ++pt.x)
+            world.GetNodeWriteable(pt).t1 = world.GetNodeWriteable(pt).t2 = water;
+    }
+    const auto mountain = world.GetDescription().terrain.find(
+      [](const TerrainDesc& desc) { return desc.kind == TerrainKind::Mountain && desc.Is(ETerrain::Mineable); });
+    BOOST_TEST_REQUIRE(!!mountain);
+    const std::vector<MapPoint> mountainPts =
+      world.GetPointsInRadiusWithCenter(world.MakeMapPoint(hqPos + Position(14, 0)), 3);
+    for(const MapPoint& pt : mountainPts)
+        world.GetNodeWriteable(pt).t1 = world.GetNodeWriteable(pt).t2 = mountain;
+    world.InitAfterLoad();
+
+    GoodsAndPeopleCounts goods;
+    goods[GoodType::Boards] = 200;
+    goods[GoodType::Stones] = 200;
+    goods[Job::Helper] = 50;
+    goods[Job::Private] = 28;
+    world.GetSpecObj<nobBaseWarehouse>(hqPos)->AddToInventory(goods, true);
+    // Too many military buildings for the few soldiers
+    for(const int x : {-20, -18, -16, -14, -12, -10})
+    {
+        for(const int y : {-5, -2, 1, 4})
+        {
+            BuildingFactory::CreateBuilding(world, BuildingType::Barracks, world.MakeMapPoint(hqPos + Position(x, y)),
+                                            curPlayer, Nation::Romans);
+        }
+    }
+    BuildingFactory::CreateBuilding(world, BuildingType::Ironsmelter, world.MakeMapPoint(hqPos + Position(-4, 0)),
+                                    curPlayer, Nation::Romans);
+
+    const BuildingRegister& buildings = world.GetPlayer(curPlayer).GetBuildingRegister();
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    const auto addsMilitary = [&]() {
+        for(unsigned gf = 0; gf < 3000; gf++)
+        {
+            em.ExecuteNextGF();
+            ai.RunGF(em.GetCurrentGF(), true);
+            for(gc::GameCommandPtr& gc : ai.FetchGameCommands())
+                gc->Execute(world, curPlayer);
+            if(helpers::contains_if(buildings.GetBuildingSites(), [](const noBuildingSite* site) {
+                   return BuildingProperties::IsMilitary(site->GetBuildingType());
+               }))
+                return true;
+        }
+        return false;
+    };
+    BOOST_TEST(!addsMilitary());
+    for(const MapPoint& pt : mountainPts)
+        world.SetResource(pt, Resource(ResourceType::Coal, 7));
+    BOOST_TEST(addsMilitary());
 }
 
 BOOST_AUTO_TEST_SUITE_END()

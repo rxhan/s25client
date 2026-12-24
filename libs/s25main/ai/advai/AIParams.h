@@ -132,6 +132,8 @@ struct AIParams
     int harborGarrison = 24;  // so viele Soldaten sollen am Hafen für Seeangriffe Platz haben
     int maxHarborGarrison = 80; // ... und bis zu so viele, wenn im Lager Soldaten ohne Platz warten
     int seaMinAttackers = 5;  // kleinere Landungen lohnen die Überfahrt nicht
+    int coalLandWeight = 3;   // Zuschlag je freiem Kohlefeld, wenn der Gegner nur per Schiff kommt, 0 = aus
+    int coalSpotsWanted = 25; // ... solange Kohlebergwerke und freie Plätze dafür zusammen weniger sind
     int seaWaves = 1;         // 1 = mehrere Ziele nacheinander mit passenden Gruppen angreifen, 0 = alle auf eins
     int seaStrengthPct = 150; // wie attackStrengthPct, mit Reserve: Nachschub kommt nur per Schiff
     int bridgeheadHarbor = 1; // 1 = Hafen auf erobertem Land jenseits des Meers bauen, für Nachschub (Default), 0 = aus
@@ -286,6 +288,8 @@ private:
         getI("harborGarrison", p.harborGarrison);
         getI("maxHarborGarrison", p.maxHarborGarrison);
         getI("seaMinAttackers", p.seaMinAttackers);
+        getI("coalLandWeight", p.coalLandWeight);
+        getI("coalSpotsWanted", p.coalSpotsWanted);
         getI("seaWaves", p.seaWaves);
         getI("seaStrengthPct", p.seaStrengthPct);
         getI("bridgeheadHarbor", p.bridgeheadHarbor);
