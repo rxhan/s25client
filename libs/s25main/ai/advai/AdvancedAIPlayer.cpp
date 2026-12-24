@@ -1693,6 +1693,8 @@ bool AdvancedAIPlayer::placeNear(BuildingType bt, const std::vector<MapPoint>& c
     return false;
 }
 
+constexpr int kMinOre = 8; // Weniger Erz lohnt kein Bergwerk
+
 int AdvancedAIPlayer::scorePlacement(BuildingType bt, MapPoint pt, MapPoint center) const
 {
     if(bt == BuildingType::Storehouse)
@@ -1709,7 +1711,6 @@ int AdvancedAIPlayer::scorePlacement(BuildingType bt, MapPoint pt, MapPoint cent
         // Minen brauchen das Erz GENAU am Platz (senkrecht abbauen) -> Wert am Platz.
         if(ci.isMine && P.miningPlan != 0)
         {
-            constexpr int kMinOre = 8; // weniger lohnt den Bau nicht
             const int ore = minableOre(bt, pt);
             return ore < kMinOre ? INT_MIN : 2 * ore + (P.placeDistanceBase - dist);
         }
@@ -2170,7 +2171,8 @@ void AdvancedAIPlayer::reconnectOrphanedBuildings()
     // Warten dagegen genug Soldaten im Lager, sollen sie von dort weiter angreifen.
     const bool connectFront = AIParams::get().connectFront != 0 && isSuperior();
     for(const nobMilitary* mb : aii.getMilitaryBuildings())
-        if(connectFront || mb->getFrontierDistance() == FrontierDistance::Far)
+        if(connectFront || mb->getFrontierDistance() == FrontierDistance::Far
+           || (needsSoldiersForOre_ && mb->getNumTroops() > 1)) // Ohne Weg zum Lager zieht dort niemand ab
             consider(mb->getPos());
     // WirtschaftsgebÃ¤ude (Produktion) immer â€“ ein abgetrenntes SÃ¤gewerk/Bergwerk
     // soll wieder ans Netz (genau der gemeldete Fall).
@@ -3160,7 +3162,20 @@ bool AdvancedAIPlayer::replaceUnmannedBuilding()
 
 bool AdvancedAIPlayer::lacksOre(const BuildingType mine, const AIResource ore) const
 {
-    return total(mine) == 0 && mineableSpots(ore) == 0;
+    if(total(mine) > 0)
+        return false;
+    if(mineableSpots(ore) == 0)
+        return true;
+    if(AIParams::get().ignorePoorOre == 0 || AIParams::get().miningPlan == 0)
+        return false;
+    // An Plätzen mit zu wenig Erz entsteht nie ein Bergwerk
+    RTTR_FOREACH_PT(MapPoint, gwb.getSize())
+    {
+        if(aii.isOwnTerritory(pt) && aii.getResourceRating(pt, ore) > 0
+           && canUseBq(aii.getBuildingQuality(pt), BuildingQuality::Mine) && minableOre(mine, pt) >= kMinOre)
+            return false;
+    }
+    return true;
 }
 
 std::vector<MapPoint> AdvancedAIPlayer::lackingOreFields() const
@@ -3182,11 +3197,14 @@ std::vector<MapPoint> AdvancedAIPlayer::lackingOreFields() const
 
 void AdvancedAIPlayer::relocateSoldiers()
 {
-    if(AIParams::get().relocateSoldiers == 0 || currentGF_ < nextRelocationGF_ || !soldiersScarce())
+    if(AIParams::get().relocateSoldiers == 0 || currentGF_ < nextRelocationGF_)
         return;
     // Mit beiden Erzen kommen neue Soldaten, dann soll jedes Gebäude stehen bleiben
-    if(total(BuildingType::CoalMine) > 0 && total(BuildingType::IronMine) > 0)
+    if(!soldiersScarce() || (total(BuildingType::CoalMine) > 0 && total(BuildingType::IronMine) > 0))
+    {
+        needsSoldiersForOre_ = false;
         return;
+    }
 
     if(AIParams::get().replaceUnmanned != 0 && replaceUnmannedBuilding())
         return;
@@ -3213,6 +3231,9 @@ void AdvancedAIPlayer::relocateSoldiers()
         if(isUnmanned)
             gain = std::max(gain, neutralLandValue(mb->getPos(), mb->getMilitaryRadius()));
     }
+    // Ohne Erz kommt nie wieder ein Soldat hinzu, dann ist der Weg dorthin auch ein paar Betriebe wert
+    const bool leadsToOre = unmannedOreDistance < mannedOreDistance;
+    needsSoldiersForOre_ = leadsToOre && AIParams::get().spareTroopsForOre != 0;
     // Die Reserve der Lager rückt nicht aus
     for(const nobBaseWarehouse* wh : aii.getStorehouses())
         for(unsigned rank = 0; rank < NUM_SOLDIER_RANKS; ++rank)
@@ -3221,8 +3242,6 @@ void AdvancedAIPlayer::relocateSoldiers()
     if(gain == 0 || soldiersAvailable() > stationed)
         return;
 
-    // Ohne Erz kommt nie wieder ein Soldat hinzu, dann ist der Weg dorthin auch ein paar Betriebe wert
-    const bool leadsToOre = unmannedOreDistance < mannedOreDistance;
     const nobMilitary* cheapest = nullptr;
     int lowestLoss = 0;
     for(const nobMilitary* mb : aii.getMilitaryBuildings())
@@ -4501,7 +4520,11 @@ void AdvancedAIPlayer::managePromotionHub()
             setLimits(*mb, [&](unsigned rank) { return rank == 0 ? capacity : (rank < maxRank ? 1u : 0u); });
         else if(hub && mb->getFrontierDistance() == FrontierDistance::Far && !mb->isNewBuilt())
             setLimits(*mb, [](unsigned rank) { return rank == 0 ? 1u : 0u; });
-        else
+        else if(needsSoldiersForOre_ && !mb->isNewBuilt() && !mb->isUnderAttack() && !mb->isBeingCaptured())
+        {
+            // Einer hält das Land, die übrigen besetzen das leere Gebäude am Erz
+            setLimits(*mb, [](unsigned rank) { return rank == 0 ? 1u : 0u; });
+        } else
         {
             const unsigned maxPrivates = frontPrivates(*mb);
             setLimits(*mb, [&](unsigned rank) { return rank == 0 ? maxPrivates : capacity; });
