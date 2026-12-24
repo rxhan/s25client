@@ -1482,7 +1482,13 @@ int AdvancedAIPlayer::basicCount(BuildingType bt) const
                 {
                     if(enoughCoal)
                         return withoutExtra(bt);
-                    return std::min(2 * ironWanted + total(BuildingType::GoldMine),
+                    // Ohne Eisenerz bindet jede weitere Kohle nur Bergleute und Nahrung
+                    int ironMines = ironWanted;
+                    if(AIParams::get().coalForReachableIron != 0)
+                        ironMines =
+                          std::min(ironWanted, total(BuildingType::IronMine) + mineableSpots(AIResource::Ironore));
+                    constexpr int kMinCoalMines = 2;
+                    return std::min(std::max(kMinCoalMines, 2 * ironMines + total(BuildingType::GoldMine)),
                                     total(bt) + mineableSpots(AIResource::Coal));
                 }
                 if(bt == BuildingType::IronMine)
