@@ -10,6 +10,7 @@
 #include "GamePlayer.h"
 #include "ILocalGameState.h"
 #include "PlayerInfo.h"
+#include "RttrForeachPt.h"
 #include "ai/random.h"
 #include "buildings/noBuildingSite.h"
 #include "buildings/nobMilitary.h"
@@ -20,6 +21,7 @@
 #include "variant.h"
 #include "world/GameWorld.h"
 #include "world/MapLoader.h"
+#include "nodeObjs/noFlag.h"
 #include "gameTypes/Inventory.h"
 #include "gameTypes/MapInfo.h"
 #include "gameData/GoodConsts.h"
@@ -327,6 +329,32 @@ void ReplayBattle::WriteWeaponChain(std::ostream& os, const GamePlayer& player)
        << ",\"pickaxes\":" << inventory[GoodType::PickAxe] << "},\"miners\":" << inventory[Job::Miner] << "}";
 }
 
+void ReplayBattle::WriteTraffic(std::ostream& os, const GameWorld& world, unsigned playerId)
+{
+    constexpr unsigned maxWares = 8;
+    unsigned flags = 0, wares = 0, busyFlags = 0, fullFlags = 0, busyJunctions = 0;
+    RTTR_FOREACH_PT(MapPoint, world.GetSize())
+    {
+        const auto* flag = world.GetSpecObj<noFlag>(pt);
+        if(!flag || flag->GetPlayer() != playerId)
+            continue;
+        const unsigned numWares = flag->GetNumWares();
+        ++flags;
+        wares += numWares;
+        if(numWares >= maxWares)
+            ++fullFlags;
+        if(numWares < maxWares - 2)
+            continue;
+        ++busyFlags;
+        const auto got = world.GetNO(world.GetNeighbour(pt, Direction::NorthWest))->GetType();
+        if(got != NodalObjectType::Building && got != NodalObjectType::Buildingsite)
+            ++busyJunctions;
+    }
+    os << "\"traffic\":{\"flags\":" << flags << ",\"wares\":" << wares << ",\"busy_flags\":" << busyFlags
+       << ",\"full_flags\":" << fullFlags << ",\"busy_flags_without_building\":" << busyJunctions << ",\"storehouses\":"
+       << world.GetPlayer(playerId).GetBuildingRegister().GetStorehouses().size() << "}";
+}
+
 void ReplayBattle::TakeSnapshot()
 {
     std::ostringstream ss;
@@ -360,6 +388,8 @@ void ReplayBattle::TakeSnapshot()
             ss << (i ? "," : "") << captured_[playerId][i];
         ss << "],";
         WriteWeaponChain(ss, player);
+        ss << ",";
+        WriteTraffic(ss, game_->world_, playerId);
         ss << "}";
     }
     ss << "]}";

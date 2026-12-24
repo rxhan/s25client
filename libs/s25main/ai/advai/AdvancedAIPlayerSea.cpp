@@ -11,6 +11,7 @@
 
 #include "GamePlayer.h"
 #include "GlobalGameSettings.h"
+#include "HarborGround.h"
 #include "RttrForeachPt.h"
 #include "addons/const_addons.h"
 #include "ai/AIInterface.h"
@@ -213,7 +214,9 @@ bool AdvancedAIPlayer::isReservedForHarbor(BuildingType bt, MapPoint pt) const
     // Förster und Höfe stellen auch ihre Umgebung mit Bäumen und Feldern zu
     const unsigned radius = bt == BuildingType::Forester ? 8 : bt == BuildingType::Farm ? 5 : 2;
     return std::any_of(usefulHarbors_.begin(), usefulHarbors_.end(), [&](const HarborId harborId) {
-        return gwb.CalcDistance(pt, gwb.GetHarborPoint(harborId)) <= radius && isFreeHarborSpot(harborId);
+        const MapPoint spot = gwb.GetHarborPoint(harborId);
+        return (gwb.CalcDistance(pt, spot) <= radius || ruinsHarborGround(gwb, bt, pt, spot))
+               && isFreeHarborSpot(harborId);
     });
 }
 

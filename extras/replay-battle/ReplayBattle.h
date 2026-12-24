@@ -21,6 +21,7 @@
 
 class GameInterface;
 class GamePlayer;
+class GameWorld;
 
 /// Replay which also accepts files of the next version, whose format is the same
 class LenientReplay : public Replay
@@ -69,6 +70,8 @@ private:
     void TakeSnapshot();
     /// Buildings, stock and miners which limit the production of weapons
     static void WriteWeaponChain(std::ostream& os, const GamePlayer& player);
+    /// Wares waiting at flags, which shows traffic jams
+    static void WriteTraffic(std::ostream& os, const GameWorld& world, unsigned playerId);
 
     ReplayBattleOptions options_;
     LenientReplay replay_;
