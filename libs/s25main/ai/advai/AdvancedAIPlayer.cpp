@@ -48,6 +48,7 @@
 #include <algorithm>
 #include <array>
 #include <climits>
+#include <clocale>
 #include <cmath>
 #include <cstdlib>
 #include <functional>
@@ -55,7 +56,10 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <mygettext/LocaleInfo.h>
+#include <mygettext/mygettext.h>
 #include <numeric>
+#include <random>
 #include <tuple>
 #include <utility>
 
@@ -68,7 +72,16 @@ namespace {
     constexpr int kStrongArmy = 10;             // Generäle
     constexpr unsigned kHubInterval = 150;      // Front verschiebt sich: Besatzungen im Hinterland rasch anpassen
     constexpr unsigned kSeaAttackInterval = 50; // ein Spähschiff sieht die fremde Küste nur kurz
-    constexpr unsigned kTacticInterval = 1200;  // Lage einmal je Spielminute bewerten
+    constexpr unsigned kChatInterval = 10;
+    constexpr unsigned kLatestGreeting = 600;  // GF, danach ist es ein geladenes Spiel
+    constexpr unsigned kTacticInterval = 1200; // Lage einmal je Spielminute bewerten
+
+    /// Alle Nachrichten gehen fertig übersetzt an alle, es zählt also die Sprache dieses Rechners
+    bool isGameInGerman()
+    {
+        // Leer heißt Systemsprache, LocaleInfo löst das auf
+        return mygettext::LocaleInfo(mygettext::setlocale(LC_ALL, nullptr)).getLanguage() == "de";
+    }
 
     // --- Ãœbersetzung Engine-Notes -> AIEvents (gespiegelt von AIPlayerJH) ---
     void handleBuildingNote(AIEventManager& mgr, const BuildingNote& note)
@@ -125,7 +138,9 @@ unsigned AdvancedAIPlayer::soldierStrength(unsigned rank)
 }
 
 AdvancedAIPlayer::AdvancedAIPlayer(unsigned char playerId, const GameWorldBase& gwb, AI::Level level)
-    : AIPlayer(playerId, gwb, level)
+    : AIPlayer(playerId, gwb, level),
+      // Eigener Zufall: Kommentare sollen Partien mit festem RTTR_AI_SEED nicht verändern
+      chatComments_(std::random_device{}(), isGameInGerman())
 {
     // Reaktive Schicht: Engine-Notifications abonnieren und (gefiltert nach
     // eigenem Spieler) in die AIEvent-Queue Ã¼bersetzen.
@@ -145,6 +160,11 @@ AdvancedAIPlayer::AdvancedAIPlayer(unsigned char playerId, const GameWorldBase& 
     subShip_ = notes.subscribe<ShipNote>([this, playerId](const ShipNote& n) {
         if(n.player == playerId)
             handleShipNote(eventManager_, n);
+    });
+    // Von allen Spielern: Auch eigene Eroberungen sind Verluste eines anderen
+    subLostBuilding_ = notes.subscribe<BuildingNote>([this](const BuildingNote& n) {
+        if(n.type == BuildingNote::Lost)
+            onMilitaryBuildingLost(n);
     });
     // RoadNote wird derzeit nur passiv verarbeitet (Polling baut Wege neu).
     subRoad_ = notes.subscribe<RoadNote>([](const RoadNote&) noexcept {});
@@ -167,6 +187,12 @@ void AdvancedAIPlayer::RunGF(unsigned gf, bool gfisnwf)
         {
             aii.Surrender();
             surrendered_ = true;
+            // In einem geladenen Spiel kann die Niederlage schon lange her sein
+            if(initialized_)
+            {
+                chatComments_.add(ChatEvent::Defeat, gf);
+                sendChatComment();
+            }
         }
         return;
     }
@@ -174,6 +200,7 @@ void AdvancedAIPlayer::RunGF(unsigned gf, bool gfisnwf)
     if(!initialized_)
     {
         runInit();
+        initChatComments();
         initialized_ = true;
     }
 
@@ -223,6 +250,84 @@ void AdvancedAIPlayer::RunGF(unsigned gf, bool gfisnwf)
     if(gfisnwf)
         runConnect();
     runTeam();
+
+    if(gf % kChatInterval == 0)
+        runChatComments();
+}
+
+// ===========================================================================
+// Kommentare im allgemeinen Chat
+// ===========================================================================
+void AdvancedAIPlayer::OnChatMessage(unsigned sendPlayerId, ChatDestination destination, const std::string& msg)
+{
+    if(destination == ChatDestination::All && sendPlayerId != playerId && !gwb.GetPlayer(sendPlayerId).isHuman())
+        chatComments_.onOtherAIMessage(msg);
+    else if(destination == ChatDestination::Allies)
+        onTeamChat(sendPlayerId, msg);
+}
+
+void AdvancedAIPlayer::initChatComments()
+{
+    hadHeadquarters_ = aii.GetHeadquarter() != nullptr;
+    defeatedPlayers_.clear();
+    for(unsigned i = 0; i < gwb.GetNumPlayers(); ++i)
+        defeatedPlayers_.push_back(gwb.GetPlayer(i).IsDefeated());
+    // Nicht in geladenen Spielen
+    if(currentGF_ < kLatestGreeting)
+        chatComments_.add(ChatEvent::Greeting, currentGF_);
+}
+
+void AdvancedAIPlayer::onMilitaryBuildingLost(const BuildingNote& note)
+{
+    // Beim Abriss oder Brand gehört das Gebäude noch dem alten Besitzer
+    const auto* building = gwb.GetSpecObj<nobMilitary>(note.pos);
+    if(!building || building->GetPlayer() == note.player)
+        return;
+    if(building->GetPlayer() == playerId)
+        chatComments_.add(ChatEvent::FirstConquest, currentGF_, gwb.GetPlayer(note.player).name);
+    else if(note.player == playerId)
+        chatComments_.add(ChatEvent::FirstLoss, currentGF_, gwb.GetPlayer(building->GetPlayer()).name);
+}
+
+void AdvancedAIPlayer::runChatComments()
+{
+    if(hadHeadquarters_ && !aii.GetHeadquarter())
+    {
+        hadHeadquarters_ = false;
+        chatComments_.add(ChatEvent::HeadquartersLost, currentGF_);
+    }
+
+    bool hasEnemy = false;
+    boost::optional<unsigned> newlyDefeated;
+    for(unsigned i = 0; i < gwb.GetNumPlayers(); ++i)
+    {
+        const GamePlayer& other = gwb.GetPlayer(i);
+        if(i == playerId || !other.isUsed() || player.IsAlly(i))
+            continue;
+        if(!other.IsDefeated())
+            hasEnemy = true;
+        else if(!defeatedPlayers_[i])
+        {
+            defeatedPlayers_[i] = true;
+            newlyDefeated = i;
+        }
+    }
+    if(newlyDefeated)
+    {
+        chatComments_.add(hasEnemy ? ChatEvent::EnemyDefeated : ChatEvent::Victory, currentGF_,
+                          gwb.GetPlayer(*newlyDefeated).name);
+    }
+    if(hasEnemy)
+        chatComments_.updateStrength(strengthPercent(), currentGF_);
+    sendChatComment();
+}
+
+void AdvancedAIPlayer::sendChatComment()
+{
+    const boost::optional<std::string> text = chatComments_.poll(currentGF_);
+    // Spielt die KI an der Stelle eines Menschen, spricht sie nicht in dessen Namen
+    if(text && !player.isHuman())
+        aii.Chat(*text);
 }
 
 // Verarbeitet alle seit dem letzten GF eingegangenen Ereignisse.
@@ -1098,6 +1203,9 @@ int AdvancedAIPlayer::wantedCount(BuildingType bt) const
     };
     auto plannedDonkeyBreeders = [&]() {
         int n = total(BuildingType::DonkeyBreeder);
+        // Ohne freien Esel kann ein Verbündeter nichts bekommen. Alle anderen tragen auf den Straßen
+        if(tradeNeedsDonkeys_)
+            n = std::max(n, 1);
         if(total(BuildingType::Mill) == 0 || total(BuildingType::Bakery) == 0 || tooEarly)
             return n;
         if(ggs.isEnabled(AddonId::MANUAL_ROAD_ENLARGEMENT))
@@ -1452,7 +1560,8 @@ bool AdvancedAIPlayer::placeNear(BuildingType bt, const std::vector<MapPoint>& c
         const MapPoint pt = spot.pt;
         if(!canUseBq(aii.GetBuildingQuality(pt), ci.size) || isCutOff(gwb.GetNeighbour(pt, Direction::SouthEast)))
             continue;
-        if(isNearPendingSite(pt) || isReservedForHarbor(bt, pt) || !placementAllowed(bt, pt))
+        if(isNearPendingSite(pt) || isReservedForHarbor(bt, pt) || !placementAllowed(bt, pt)
+           || (bt == BuildingType::Forester && isNearClearing(pt)))
             continue; // typ-spezifischer Freiraum/Abstand (z.B. Bauernhof)
         if(minDistToWarehouse > 0)
         {
@@ -2488,19 +2597,34 @@ std::vector<unsigned> AdvancedAIPlayer::walkDistancesToCutOff() const
     return flags.empty() ? std::vector<unsigned>() : walkDistancesFrom(std::move(flags));
 }
 
+bool AdvancedAIPlayer::isNearClearing(MapPoint pt) const
+{
+    constexpr unsigned kMinDistance = 12; // Arbeitsradius von Förster und Holzfäller zusammen
+    return AIParams::get().noForestersAtClearing != 0
+           && std::any_of(clearings_.begin(), clearings_.end(),
+                          [&](MapPoint clearing) { return gwb.CalcDistance(pt, clearing) <= kMinDistance; });
+}
+
 void AdvancedAIPlayer::clearForestAhead(bool foundMilitarySite)
 {
+    clearings_.clear();
     const int maxWoodcutters = AIParams::get().clearingWoodcutters;
-    if(maxWoodcutters <= 0 || !openingPlaced_ || !hasIdleArmy() || !aii.CanBuildBuildingtype(BuildingType::Woodcutter)
-       || !canAfford(BuildingType::Woodcutter))
-        return;
-    std::vector<unsigned> distances = walkDistancesToCutOff();
-    if(distances.empty())
+    if(maxWoodcutters <= 0 || !openingPlaced_ || !isSuperior() || !aii.CanBuildBuildingtype(BuildingType::Woodcutter))
     {
-        if(foundMilitarySite)
-            return;
-        distances = walkDistancesToEnemy();
+        cutOffSinceGF_ = currentGF_;
+        return;
     }
+    std::vector<unsigned> distances = walkDistancesToCutOff();
+    const bool joinLand = !distances.empty();
+    if(!joinLand)
+        cutOffSinceGF_ = currentGF_;
+    // Meist schließt sich die Lücke bald auch so. Bis dahin lohnt es sich nur, wenn Soldaten darauf warten
+    constexpr unsigned kLongCutOffGF = 12000;
+    const bool isLongCutOff = currentGF_ - cutOffSinceGF_ >= kLongCutOffGF;
+    if((!joinLand && foundMilitarySite) || (!isLongCutOff && !hasIdleArmy()))
+        return;
+    if(!joinLand)
+        distances = walkDistancesToEnemy();
     constexpr unsigned kWorkRadius = 6;
     constexpr unsigned kMinTrees = 8;
     constexpr unsigned kMinSpacing = 4;
@@ -2529,10 +2653,17 @@ void AdvancedAIPlayer::clearForestAhead(bool foundMilitarySite)
     for(const noBuildingSite* site : aii.GetBuildingSites())
         if(site->GetBuildingType() == BuildingType::Woodcutter)
             woodcutters.push_back(site->GetPos());
-    const auto numClearing = std::count_if(woodcutters.begin(), woodcutters.end(), [&](MapPoint pt) {
+    std::copy_if(woodcutters.begin(), woodcutters.end(), std::back_inserter(clearings_), [&](MapPoint pt) {
         return distances[gwb.GetIdx(pt)] <= closest + kFrontDepth && numTrees(pt) >= kMinTrees;
     });
-    if(numClearing >= maxWoodcutters)
+    const auto numClearing = static_cast<int>(clearings_.size());
+    // Sonst wächst der Wald so schnell nach, wie er gerodet wird. Bis dahin zählt das Holz mehr
+    if(!isLongCutOff)
+        clearings_.clear();
+    for(const nobUsual* forester : aii.GetBuildings(BuildingType::Forester))
+        if(isNearClearing(forester->GetPos()))
+            aii.DestroyBuilding(forester->GetPos());
+    if(numClearing >= maxWoodcutters || !canAfford(BuildingType::Woodcutter))
         return;
 
     helpers::erase_if(spots, [&](const auto& spot) {
@@ -3226,6 +3357,7 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
 
     bool placed = false;
     std::size_t debugCands = 0;
+    std::vector<std::tuple<int, MapPoint, BuildingType>> unreachable;
 
     for(BuildingType bt : buildTypes)
     {
@@ -3336,11 +3468,29 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
                 break;
             }
             unreachableSites_[gwb.GetIdx(c.second)] = currentGF_;
+            unreachable.emplace_back(c.first, c.second, bt);
             if(++tries >= 15)
                 break;
         }
         if(placed)
             break;
+    }
+    // Ohne Erz im eigenen Land gibt es keine Waffen, dann lohnt sich auch eine lange Straße zu neuem Land
+    const auto missesOre = [&](BuildingType mine, AIResource ore) {
+        return total(mine) == 0 && mineableSpots(ore) == 0;
+    };
+    if(!placed && AIParams::get().longRoadsForLand != 0 && soldiersAvailable() > totalMilitary()
+       && (missesOre(BuildingType::IronMine, AIResource::Ironore)
+           || missesOre(BuildingType::CoalMine, AIResource::Coal)))
+    {
+        constexpr std::size_t kMaxTries = 5;
+        std::stable_sort(unreachable.begin(), unreachable.end(),
+                         [](const auto& a, const auto& b) { return std::get<0>(a) > std::get<0>(b); });
+        if(unreachable.size() > kMaxTries)
+            unreachable.resize(kMaxTries);
+        placed = std::any_of(unreachable.begin(), unreachable.end(), [&](const auto& spot) {
+            return placeAt(std::get<2>(spot), std::get<1>(spot), false, kLongConnectRadius);
+        });
     }
 
     if(std::getenv("RTTR_AI_DEBUG"))
@@ -3784,6 +3934,23 @@ void AdvancedAIPlayer::limitToolDemand(helpers::EnumArray<int, Tool>& demand) co
     demand = limited;
 }
 
+bool AdvancedAIPlayer::isIronOreScarce() const
+{
+    const int limit = AIParams::get().scarceIronOre;
+    if(limit <= 0 || total(BuildingType::IronMine) == 0)
+        return false;
+    int amount = 0;
+    RTTR_FOREACH_PT(MapPoint, gwb.GetSize())
+    {
+        const Resource resource = gwb.GetNode(pt).resources;
+        if(aii.IsOwnTerritory(pt) && resource.getType() == ResourceType::Iron)
+            amount += resource.getAmount();
+        if(amount >= limit)
+            return false;
+    }
+    return true;
+}
+
 void AdvancedAIPlayer::adjustToolProduction()
 {
     // Die WIRTSCHAFTLICH ESSENZIELLEN Werkzeuge (fÃ¼r Holz/Bretter/Stein/Nahrung/Bau).
@@ -3816,9 +3983,10 @@ void AdvancedAIPlayer::adjustToolProduction()
 
     const bool canProduceToolsSoon = total(BuildingType::Metalworks) > 0 || desiredCount(BuildingType::Metalworks) > 0;
     const bool toolsBeforeWeapons =
-      P.toolPlan != 0 ? crucibleFirst || (demand[Tool::PickAxe] > 0 && staffableMiners < P.minersBeforeWeapons)
-                          || (toolPressure > 0 && growsEconomyFirst(P.economyBeforeWeapons)) :
-                        toolPressure >= 8 && basicToolPressure >= 4;
+      P.toolPlan != 0 ?
+        crucibleFirst || (demand[Tool::PickAxe] > 0 && staffableMiners < P.minersBeforeWeapons && !isIronOreScarce())
+          || (toolPressure > 0 && growsEconomyFirst(P.economyBeforeWeapons)) :
+        toolPressure >= 8 && basicToolPressure >= 4;
     const bool pauseArmoriesForTools = canProduceToolsSoon && toolsBeforeWeapons && stock(GoodType::Iron) < 8;
     for(const nobUsual* armory : aii.GetBuildings(BuildingType::Armory))
     {

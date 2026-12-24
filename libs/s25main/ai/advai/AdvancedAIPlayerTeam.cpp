@@ -83,13 +83,6 @@ void AdvancedAIPlayer::answerHuman(const unsigned other, const std::string& germ
         aii.Chat(isGermanGame() ? german : english, ChatDestination::Allies);
 }
 
-void AdvancedAIPlayer::OnChatMessage(const unsigned sendPlayerId, const ChatDestination destination,
-                                     const std::string& msg)
-{
-    if(destination == ChatDestination::Allies)
-        onTeamChat(sendPlayerId, msg);
-}
-
 void AdvancedAIPlayer::onTeamChat(const unsigned sender, const std::string& text)
 {
     if(!isTeammate(sender) || text.size() > kMaxChatLength || teamInbox_.size() >= kMaxPendingMessages)
@@ -341,6 +334,8 @@ void AdvancedAIPlayer::sendGoods(const unsigned receiver, GoodType good, unsigne
                   << " available=" << available << " donkeys=" << stock(Job::PackDonkey) << "\n";
     if(amount <= 0)
     {
+        if(spareGoods(good) > 0)
+            tradeNeedsDonkeys_ = true;
         answerHuman(receiver, goodName(good, true) + " kann ich gerade nicht abgeben.",
                     "I can't spare any " + goodName(good, false) + " right now.");
         return;

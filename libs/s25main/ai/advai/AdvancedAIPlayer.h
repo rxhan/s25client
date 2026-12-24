@@ -11,6 +11,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
+#include "ChatComments.h"
 #include "OpeningPlan.h"
 #include "Tactics.h"
 #include "TeamChat.h"
@@ -36,6 +37,7 @@
 #include <unordered_map>
 #include <vector>
 
+struct BuildingNote;
 class GameWorldBase;
 class nobBaseMilitary;
 class nobMilitary;
@@ -91,6 +93,16 @@ private:
     std::vector<unsigned> walkDistancesToCutOff() const;
     /// Wald auf dem Weg nach vorn lässt weder Straßen noch Militärgebäude zu
     void clearForestAhead(bool foundMilitarySite);
+    /// Pflanzt ein Förster hier in einen Wald, der gerade gerodet wird?
+    bool isNearClearing(MapPoint pt) const;
+    /// Reicht das Eisenerz im eigenen Land nur noch für wenige Waffen?
+    bool isIronOreScarce() const;
+
+    // ---- Kommentare im allgemeinen Chat (s. ChatComments.h) ----
+    void initChatComments();
+    void runChatComments();
+    void sendChatComment();
+    void onMilitaryBuildingLost(const BuildingNote& note);
 
     // ---- Reaktive Schicht (AIEvents -> sofortige Reaktion) ----
     void drainEvents();
@@ -232,6 +244,8 @@ private:
     /// Gives up redundant buildings at the front when nobody is left to attack
     void concentrateSoldiers();
     unsigned nextConcentrationGF_ = 0;
+    unsigned cutOffSinceGF_ = 0;      // seit dann sind Gebäude vorn ohne Landverbindung
+    std::vector<MapPoint> clearings_; // Holzfäller, die Wald auf dem Weg nach vorn roden
     /// Soldiers waiting in warehouses who could fight
     int idleSoldiers() const;
     /// Are there more soldiers than the current garrisons need?
@@ -337,6 +351,7 @@ private:
     std::map<GoodType, GoodRequest> goodRequests_;
     unsigned lastRequestGF_ = 0;
     unsigned nextReinforceGF_ = 0;
+    bool tradeNeedsDonkeys_ = false; ///< Eine Lieferung ist an fehlenden Eseln gescheitert
     unsigned lastHelpGF_ = 0;
     unsigned lastProposalGF_ = 0;
     MapPoint proposedTarget_ = MapPoint::Invalid();
@@ -443,7 +458,7 @@ private:
 
     // ---- Reaktive Schicht: Ereignis-Queue + Notification-Abos ----
     AIEventManager eventManager_;
-    Subscription subBuilding_, subExpedition_, subResource_, subRoad_, subShip_;
+    Subscription subBuilding_, subExpedition_, subResource_, subRoad_, subShip_, subLostBuilding_;
     // Pro-Tick gesetzte Reaktionswünsche (durch Ereignisse ausgelöst).
     bool reactEconomy_ = false;
     bool reactExpansion_ = false;
@@ -464,6 +479,9 @@ private:
     // ---- Zustand ----
     bool initialized_ = false;
     bool surrendered_ = false;
+    ChatComments chatComments_;
+    bool hadHeadquarters_ = false;
+    std::vector<bool> defeatedPlayers_; ///< je Spieler, was beim letzten Kommentar schon bekannt war
     unsigned currentGF_ = 0;
     struct PendingSite
     {
