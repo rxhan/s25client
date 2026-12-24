@@ -626,6 +626,17 @@ std::vector<unsigned> AdvancedAIPlayer::walkDistancesToEnemy() const
     return walkDistancesFrom(std::move(sources));
 }
 
+std::vector<unsigned> AdvancedAIPlayer::walkDistancesToFreeGold() const
+{
+    std::vector<MapPoint> sources;
+    RTTR_FOREACH_PT(MapPoint, gwb.getSize())
+    {
+        if(gwb.getNode(pt).owner == 0 && aii.getResourceRating(pt, AIResource::Gold) > 0)
+            sources.push_back(pt);
+    }
+    return walkDistancesFrom(std::move(sources));
+}
+
 bool AdvancedAIPlayer::isCutOff(MapPoint flagPos) const
 {
     if(AIParams::get().joinCutOffLand == 0)
@@ -3474,9 +3485,10 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
     // Ohne Goldbergwerk keine Generäle: Liegt noch kein Gold im eigenen Land, dorthin ausbreiten.
     const bool missesGoldLand =
       ggs.getMaxMilitaryRank() > 0 && total(BuildingType::GoldMine) == 0 && mineableSpots(AIResource::Gold) == 0;
-    // Münzen lohnen sich erst neben Waffen, bis dahin zählt jedes Land
+    // Bis die ersten Münzen fertig sind, vergeht viel Zeit, deshalb nicht erst auf Waffen warten
     const bool claimsFirstGold = missesGoldLand && !isOpeningBuilding && AIParams::get().claimFirstGold != 0
-                                 && total(BuildingType::CoalMine) > 0 && total(BuildingType::IronMine) > 0;
+                                 && (AIParams::get().claimFirstGold >= 3 || total(BuildingType::CoalMine) > 0)
+                                 && (AIParams::get().claimFirstGold >= 2 || total(BuildingType::IronMine) > 0);
     const int goldWeight =
       claimsFirstGold || (missesGoldLand && goldMinesForPrivates() > 0) ? AIParams::get().goldLandWeight : 0;
     auto numCoalFields = [&](MapPoint p, unsigned radius) {
@@ -3510,6 +3522,29 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
             if(gwb.getNode(n).owner == 0 && aii.getResourceRating(n, AIResource::Gold) > 0)
                 ++fields;
         return fields * goldWeight;
+    };
+
+    // Reicht noch kein Platz bis zum Gold, ihm mit jedem Militärgebäude näher kommen
+    std::vector<unsigned> goldDistances;
+    unsigned closestToGold = 0;
+    if(claimsFirstGold && !isGoldClaimed && AIParams::get().goldApproachWeight > 0)
+    {
+        goldDistances = walkDistancesToFreeGold();
+        closestToGold = hqPos.isValid() ? goldDistances[gwb.getIdx(hqPos)] : UINT_MAX;
+        for(const auto& land : futureLand)
+            closestToGold = std::min(closestToGold, goldDistances[gwb.getIdx(land.first)]);
+        for(const nobMilitary* mb : aii.getMilitaryBuildings())
+            closestToGold = std::min(closestToGold, goldDistances[gwb.getIdx(mb->getPos())]);
+        // Kein Gold zu Fuß erreichbar
+        if(closestToGold == UINT_MAX)
+            goldDistances.clear();
+    }
+    const auto goldApproach = [&](MapPoint pt) {
+        constexpr unsigned kMinGoldApproach = 5;
+        const unsigned distance = goldDistances.empty() ? UINT_MAX : goldDistances[gwb.getIdx(pt)];
+        return distance < closestToGold && closestToGold - distance >= kMinGoldApproach ?
+                 static_cast<int>(closestToGold - distance) :
+                 0;
     };
 
     // RICHTUNGS-BALANCE: Ohne GegenmaÃŸnahme verstÃ¤rkt sich eine zufÃ¤llige
@@ -3597,7 +3632,9 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
                 const int coalFields = inColony ? 0 : numCoalFields(pt, claimR);
                 // Neben Bergen ist oft nur an wenigen Stellen Platz: Dann genügt der Mindestabstand der Spielregeln
                 const int goldLandValue = goldWeight > 0 ? goldValue(pt, claimR) : 0;
+                const int goldProgress = inColony ? 0 : goldApproach(pt);
                 const bool claimsScarceSpot = claimsHarborSpot || approachesHarborSpot || coalFields > 0
+                                              || goldProgress > 0
                                               || (claimsFirstGold && !inColony && goldLandValue > 0);
                 // In die Lücke passt oft kein Gebäude, dann zählt auch ein Platz weiter hinten
                 const bool closesGap = !inColony && isNearGap(pt) && (frontDist != 0 || usableLandGain(pt, claimR) > 0);
@@ -3637,7 +3674,7 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
                 const int indirectPenalty = frontDist > 2 && !claimsScarceSpot ? 18 : 0;
                 const int landValue =
                   (scarce ? neutralLandValue(pt, claimR) : 0) + goldLandValue
-                  + coalFields * AIParams::get().coalLandWeight
+                  + goldProgress * AIParams::get().goldApproachWeight + coalFields * AIParams::get().coalLandWeight
                   + (claimsHarborSpot ? AIParams::get().harborSpotWeight : 0)
                   + (approachesHarborSpot ? static_cast<int>(harborApproach) * kHarborApproachWeight : 0)
                   + (inColony ? AIParams::get().colonyWeight : 0)

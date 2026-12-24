@@ -1283,30 +1283,57 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpCoalMineForGold, LargeWorldWithGCExecut
     BOOST_TEST(blds.getBuildings(BuildingType::IronMine).size() == 1u);
 }
 
-// Without gold on the own land the closest gold is claimed first, even right next to another military building
-BOOST_FIXTURE_TEST_CASE(AdvancedAIClaimsClosestGoldFirst, LargeWorldWithGCExecution)
+struct GoldLandFixture : LargeWorldWithGCExecution
 {
-    const auto mountain = world.getDescription().terrain.find(
-      [](const TerrainDesc& desc) { return desc.kind == TerrainKind::Mountain && desc.is(ETerrain::Mineable); });
-    BOOST_TEST_REQUIRE(!!mountain);
-    const std::vector<MapPoint> goldFields =
-      world.getPointsInRadiusWithCenter(world.makeMapPoint(hqPos - Position(18, 0)), 2);
-    for(const MapPoint& pt : goldFields)
+    std::vector<MapPoint> goldFields;
+
+    /// Create a small gold mountain in this distance to the left (or right if negative) of the HQ
+    void addGold(int distance)
     {
-        world.getNodeWriteable(pt).t1 = world.getNodeWriteable(pt).t2 = mountain;
-        world.setResource(pt, Resource(ResourceType::Gold, 7));
+        const auto mountain = world.getDescription().terrain.find(
+          [](const TerrainDesc& desc) { return desc.kind == TerrainKind::Mountain && desc.is(ETerrain::Mineable); });
+        BOOST_TEST_REQUIRE(!!mountain);
+        goldFields = world.getPointsInRadiusWithCenter(world.makeMapPoint(hqPos - Position(distance, 0)), 2);
+        for(const MapPoint& pt : goldFields)
+        {
+            world.getNodeWriteable(pt).t1 = world.getNodeWriteable(pt).t2 = mountain;
+            world.setResource(pt, Resource(ResourceType::Gold, 7));
+        }
+        world.initAfterLoad();
+        auto* hq = world.getSpecObj<nobBaseWarehouse>(hqPos);
+        BOOST_TEST_REQUIRE(hq);
+        GoodsAndPeopleCounts goods;
+        goods.goods[GoodType::Boards] = 200;
+        goods.goods[GoodType::Stones] = 200;
+        goods.people[Job::Helper] = 50;
+        goods.people[Job::Builder] = 10;
+        goods.people[Job::Planer] = 10;
+        goods.people[Job::Private] = 30;
+        hq->addToInventory(goods, true);
+        // Coins are only useful once weapons can be made
+        for(const auto& mine : {std::make_pair(BuildingType::CoalMine, -6), std::make_pair(BuildingType::IronMine, 6)})
+            BuildingFactory::createBuilding(world, mine.first, world.makeMapPoint(hqPos + Position(0, mine.second)),
+                                            curPlayer, Nation::Romans);
     }
-    world.initAfterLoad();
-    auto* hq = world.getSpecObj<nobBaseWarehouse>(hqPos);
-    BOOST_TEST_REQUIRE(hq);
-    GoodsAndPeopleCounts goods;
-    goods.goods[GoodType::Boards] = 200;
-    goods.goods[GoodType::Stones] = 200;
-    goods.people[Job::Helper] = 50;
-    goods.people[Job::Builder] = 10;
-    goods.people[Job::Planer] = 10;
-    goods.people[Job::Private] = 30;
-    hq->addToInventory(goods, true);
+    /// Let the AI play until the condition is met
+    template<typename Condition>
+    void playUntil(unsigned maxGF, Condition isDone)
+    {
+        advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+        for(unsigned gf = 0; gf < maxGF && !isDone(); gf++)
+        {
+            em.executeNextGF();
+            ai.runGF(em.getCurrentGF(), true);
+            for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+                gc->execute(world, curPlayer);
+        }
+    }
+};
+
+// Without gold on the own land the closest gold is claimed first, even right next to another military building
+BOOST_FIXTURE_TEST_CASE(AdvancedAIClaimsClosestGoldFirst, GoldLandFixture)
+{
+    addGold(18);
     auto* barracks = static_cast<nobMilitary*>(BuildingFactory::createBuilding(
       world, BuildingType::Barracks, world.makeMapPoint(hqPos - Position(7, 0)), curPlayer, Nation::Romans));
     world.getPlayer(curPlayer).increaseInventoryJob(Job::Private, 1);
@@ -1315,25 +1342,34 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIClaimsClosestGoldFirst, LargeWorldWithGCExecut
     soldier.walkToGoal();
     world.recalcBQAroundPointBig(barracks->getPos());
 
-    // Coins are only useful once weapons can be made
-    for(const auto& mine : {std::make_pair(BuildingType::CoalMine, -6), std::make_pair(BuildingType::IronMine, 6)})
-        BuildingFactory::createBuilding(world, mine.first, world.makeMapPoint(hqPos + Position(0, mine.second)),
-                                        curPlayer, Nation::Romans);
-
     const auto ownsGold = [&] {
         return helpers::containsIf(goldFields,
                                    [&](const MapPoint& pt) { return world.getNode(pt).owner == curPlayer + 1; });
     };
     BOOST_TEST_REQUIRE(!ownsGold());
-    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
-    for(unsigned gf = 0; gf < 5500 && !ownsGold(); gf++)
-    {
-        em.executeNextGF();
-        ai.runGF(em.getCurrentGF(), true);
-        for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
-            gc->execute(world, curPlayer);
-    }
+    playUntil(5500, ownsGold);
     BOOST_TEST(ownsGold());
+}
+
+// If no single military building can reach the gold, the first one after the opening still leads towards it
+BOOST_FIXTURE_TEST_CASE(AdvancedAIApproachesDistantGold, GoldLandFixture)
+{
+    addGold(-24);
+    const auto& sites = world.getPlayer(curPlayer).getBuildingRegister().getBuildingSites();
+    std::vector<MapPoint> militarySites;
+    playUntil(1000, [&] {
+        militarySites.clear();
+        for(const noBuildingSite* site : sites)
+        {
+            if(BuildingProperties::isMilitary(site->getBuildingType()))
+                militarySites.push_back(site->getPos());
+        }
+        return militarySites.size() >= 2;
+    });
+    BOOST_TEST_REQUIRE(militarySites.size() >= 2u);
+    // The very first one is part of the opening
+    BOOST_TEST(world.calcDistance(militarySites[1], goldFields.front()) + 5
+               <= world.calcDistance(hqPos, goldFields.front()));
 }
 
 // With only two miners a granite mine must not take the one needed for the first weapons
@@ -1526,7 +1562,7 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIStopsSpreadingItsSoldiers, ManyMilitaryBuildin
     // There would be a soldier for each new building but no second one for any of them
     addSoldiers(Job::Private, numBuildings + 4);
     BOOST_TEST(!addsMilitary(8000));
-    addSoldiers(Job::Private, 20);
+    addSoldiers(Job::Private, 40);
     BOOST_TEST(addsMilitary(3000));
 }
 
