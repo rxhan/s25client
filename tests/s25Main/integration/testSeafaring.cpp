@@ -23,6 +23,7 @@
 #include "worldFixtures/terrainHelpers.h"
 #include "world/MapLoader.h"
 #include "nodeObjs/noShip.h"
+#include "nodeObjs/noStaticObject.h"
 #include "gameTypes/GameTypesOutput.h"
 #include "gameTypes/Resource.h"
 #include "gameData/BuildingProperties.h"
@@ -1123,6 +1124,122 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIExpandsToCoalOnItsIsland, SeaWorldWithGCExecut
     for(const MapPoint& pt : mountainPts)
         world.SetResource(pt, Resource(ResourceType::Coal, 7));
     BOOST_TEST(addsMilitary());
+}
+
+// The only way from the harbor to the road network ends at the flag of a military building
+BOOST_FIXTURE_TEST_CASE(AdvancedAIConnectsHarborToMilitaryFlag, SeaWorldWithGCExecution<2>)
+{
+    initGameRNG();
+    ggs.setSelection(AddonId::SEA_ATTACK, 0);
+    const MapPoint hqPos = world.GetPlayer(curPlayer).GetHQPos();
+    const MapPoint hqFlagPos = world.GetNeighbour(hqPos, Direction::SouthEast);
+    const MapPoint harborPos = world.GetHarborPoint(HarborId(2));
+    BOOST_TEST_REQUIRE(harborPos.y > hqFlagPos.y + 3);
+
+    // A short road without space for further flags leads to the military building
+    const std::vector<Direction> road{Direction::SouthEast, Direction::SouthEast, Direction::SouthWest};
+    const MapPoint gap = world.GetNeighbour(hqFlagPos, road[0]);
+    MapPoint milFlagPos = hqFlagPos;
+    for(const Direction dir : road)
+        milFlagPos = world.GetNeighbour(milFlagPos, dir);
+    const MapPoint milPos = world.GetNeighbour(milFlagPos, Direction::NorthWest);
+    const auto occupy = [this](const MapPoint pos) {
+        auto* bld = static_cast<nobMilitary*>(
+          BuildingFactory::CreateBuilding(world, BuildingType::Barracks, pos, curPlayer, Nation::Romans));
+        auto& soldier = world.AddFigure(pos, std::make_unique<nofPassiveSoldier>(pos, curPlayer, bld, bld, 0));
+        world.GetPlayer(curPlayer).IncreaseInventoryJob(soldier.GetJobType(), 1);
+        bld->AddPassiveSoldier(world.RemoveFigure(pos, soldier));
+    };
+    occupy(milPos);
+    // Harbors are only built after some land is claimed
+    for(const int x : {-16, -13, -10, 10, 13, 16})
+        occupy(world.MakeMapPoint(hqPos + Position(x, 0)));
+    this->BuildRoad(hqFlagPos, false, road);
+    BOOST_TEST_REQUIRE(world.GetPointRoad(hqFlagPos, road[0]) != PointRoad::None);
+    // Neither the enemy nor the other harbor spot are reachable by land
+    const auto water = world.GetNode(MapPoint(0, 0)).t1;
+    for(const MapCoord y : {hqPos.y + 10, hqPos.y + 11, hqPos.y + 12})
+    {
+        for(MapPoint pt(0, y); pt.x < world.GetWidth(); ++pt.x)
+            world.GetNodeWriteable(pt).t1 = world.GetNodeWriteable(pt).t2 = water;
+    }
+    const MapPoint otherHarborPos = world.GetHarborPoint(HarborId(1));
+    world.SetNO(otherHarborPos, new noStaticObject(otherHarborPos, 500));
+    // Everything else at the height of the first road point is blocked
+    for(MapPoint pt(0, gap.y); pt.x < world.GetWidth(); ++pt.x)
+    {
+        if(pt != gap && !world.IsSeaPoint(pt))
+        {
+            world.DestroyNO(pt, false);
+            world.SetNO(pt, new noStaticObject(pt, 500));
+        }
+    }
+    world.InitAfterLoad();
+
+    GoodsAndPeopleCounts goods;
+    goods[GoodType::Boards] = 100;
+    goods[GoodType::Stones] = 100;
+    goods[Job::Builder] = 5;
+    goods[Job::Helper] = 50;
+    world.GetSpecObj<nobBaseWarehouse>(hqPos)->AddToInventory(goods, true);
+    BOOST_TEST_REQUIRE(world.GetBQ(harborPos, curPlayer) == BuildingQuality::Harbor);
+
+    const BuildingRegister& buildings = world.GetPlayer(curPlayer).GetBuildingRegister();
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    for(unsigned gf = 0; gf < 15000 && buildings.GetHarbors().empty(); gf++)
+    {
+        em.ExecuteNextGF();
+        ai.RunGF(em.GetCurrentGF(), true);
+        for(gc::GameCommandPtr& gc : ai.FetchGameCommands())
+            gc->Execute(world, curPlayer);
+    }
+    BOOST_TEST(buildings.GetHarbors().size() == 1u);
+}
+
+using SeaWorldWide = SeaWorldWithGCExecution<2, 160, 62>;
+
+// The harbor spot is too far away for a single military building, and there is only material for a few
+BOOST_FIXTURE_TEST_CASE(AdvancedAIAdvancesToDistantHarborSpot, SeaWorldWide)
+{
+    initGameRNG();
+    ggs.setSelection(AddonId::SEA_ATTACK, 0);
+    const MapPoint oldHQPos = world.GetPlayer(curPlayer).GetHQPos();
+    // Separate the land at the top from the rest, so only ships reach the enemy
+    const auto water = world.GetNode(MapPoint(0, 0)).t1;
+    for(const MapCoord y : {oldHQPos.y + 10, oldHQPos.y + 11, oldHQPos.y + 12})
+    {
+        for(MapPoint pt(0, y); pt.x < world.GetWidth(); ++pt.x)
+            world.GetNodeWriteable(pt).t1 = world.GetNodeWriteable(pt).t2 = water;
+    }
+    const MapPoint hqPos = world.MakeMapPoint(oldHQPos + Position(-30, 0));
+    BuildingFactory::CreateBuilding(world, BuildingType::Headquarters, hqPos, curPlayer, Nation::Romans);
+    destroyBldAndFire(world, oldHQPos);
+    BOOST_TEST_REQUIRE(world.GetPlayer(curPlayer).GetHQPos() == hqPos);
+    world.InitAfterLoad();
+    BOOST_TEST_REQUIRE(world.GetNode(world.GetHarborPoint(HarborId(1))).owner == 0u);
+    BOOST_TEST_REQUIRE(world.GetNode(world.GetHarborPoint(HarborId(2))).owner == 0u);
+
+    GoodsAndPeopleCounts goods;
+    goods[GoodType::Boards] = 30;
+    goods[GoodType::Stones] = 30;
+    goods[Job::Builder] = 10;
+    goods[Job::Helper] = 50;
+    goods[Job::Private] = 45;
+    world.GetSpecObj<nobBaseWarehouse>(hqPos)->AddToInventory(goods, true);
+
+    const auto ownsHarborSpot = [&]() {
+        return world.GetNode(world.GetHarborPoint(HarborId(1))).owner == curPlayer + 1u
+               || world.GetNode(world.GetHarborPoint(HarborId(2))).owner == curPlayer + 1u;
+    };
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    for(unsigned gf = 0; gf < 20000 && !ownsHarborSpot(); gf++)
+    {
+        em.ExecuteNextGF();
+        ai.RunGF(em.GetCurrentGF(), true);
+        for(gc::GameCommandPtr& gc : ai.FetchGameCommands())
+            gc->Execute(world, curPlayer);
+    }
+    BOOST_TEST(ownsHarborSpot());
 }
 
 BOOST_AUTO_TEST_SUITE_END()
