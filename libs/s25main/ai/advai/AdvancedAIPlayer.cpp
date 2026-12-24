@@ -715,6 +715,10 @@ void AdvancedAIPlayer::balanceMines()
         surplus = countBuildings(BuildingType::GoldMine) > 1 && goldYieldsToCoal() ? BuildingType::GoldMine :
                                                                                      BuildingType::IronMine;
         missing = BuildingType::CoalMine;
+    } else if(coal >= kUnusedOreStock && missesFirstGoldMine())
+    {
+        surplus = BuildingType::CoalMine;
+        missing = BuildingType::GoldMine;
     } else
         return;
     // Nur, wenn es allein an Bergleuten liegt
@@ -845,6 +849,15 @@ int AdvancedAIPlayer::staffableCount(BuildingType bt) const
     return std::max(0, n);
 }
 
+bool AdvancedAIPlayer::missesFirstGoldMine() const
+{
+    // So viele Bergleute versorgen Kohle, Eisen und Gold zugleich
+    constexpr int kEnoughMiners = 5;
+    return AIParams::get().earlyGoldMine != 0 && total(BuildingType::GoldMine) == 0
+           && wantedCount(BuildingType::GoldMine) > 0 && maxWorkers(aii.GetInventory(), Job::Miner) >= kEnoughMiners
+           && !goldYieldsToCoal();
+}
+
 int AdvancedAIPlayer::desiredCount(BuildingType bt) const
 {
     if(AIParams::get().openingPlan == 0)
@@ -859,7 +872,11 @@ int AdvancedAIPlayer::desiredCount(BuildingType bt) const
         const int miners = maxWorkers(aii.GetInventory(), Job::Miner);
         const int ironMines = std::min(wantedCount(BuildingType::IronMine), miners / 2);
         staffable -= std::max(0, ironMines - total(BuildingType::IronMine));
-    } else if(bt == BuildingType::GoldMine)
+        if(missesFirstGoldMine())
+            --staffable;
+    } else if(bt == BuildingType::IronMine && total(bt) > 0 && missesFirstGoldMine())
+        --staffable;
+    else if(bt == BuildingType::GoldMine)
     {
         // Ohne Waffen nützt Gold nichts: je ein Bergmann bleibt für Kohle und Eisen frei
         staffable -= std::max(0, 1 - total(BuildingType::CoalMine)) + std::max(0, 1 - total(BuildingType::IronMine));
