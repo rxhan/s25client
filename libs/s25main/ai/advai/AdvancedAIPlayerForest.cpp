@@ -186,6 +186,47 @@ bool AdvancedAIPlayer::isVacatedForMilitary(MapPoint pt) const
     return vacatedSite_.isValid() && currentGF_ < nextGiveUpGF_ && gwb.calcDistance(pt, vacatedSite_) <= 2;
 }
 
+void AdvancedAIPlayer::reserveMilitarySpots()
+{
+    const AIParams& P = AIParams::get();
+    if(P.reservedMilitarySpots <= 0 || militarySpotsGF_ == currentGF_)
+        return;
+    militarySpotsGF_ = currentGF_;
+    militarySpots_.clear();
+    const int numMilitaryBlds = totalMilitary();
+    if(numMilitaryBlds >= P.reserveSpotsUntilMilitary || numMilitaryBlds >= soldiersAvailable())
+        return;
+
+    constexpr unsigned kClaimRadius = 8; // Baracke
+    std::vector<std::pair<int, MapPoint>> spots;
+    for(const MapPoint pt : possibleMilitarySites())
+    {
+        if(aii.getBuildingQuality(pt) < BuildingQuality::Hut || aii.getBuildingQuality(pt) == BuildingQuality::Mine
+           || isKnownUnreachable(pt) || isCutOff(gwb.getNeighbour(pt, Direction::SouthEast)))
+            continue;
+        const std::vector<MapPoint> land = collectPoints(pt, kClaimRadius);
+        const auto landGain =
+          std::count_if(land.begin(), land.end(), [&](MapPoint n) { return gwb.getNode(n).owner == 0; });
+        spots.emplace_back(static_cast<int>(landGain), pt);
+    }
+    std::stable_sort(spots.begin(), spots.end(),
+                     [](const auto& lhs, const auto& rhs) { return lhs.first > rhs.first; });
+    for(const auto& spot : spots)
+    {
+        if(static_cast<int>(militarySpots_.size()) >= P.reservedMilitarySpots)
+            break;
+        if(!helpers::containsIf(militarySpots_,
+                                [&](MapPoint other) { return gwb.calcDistance(spot.second, other) < P.milSpacing; }))
+            militarySpots_.push_back(spot.second);
+    }
+}
+
+bool AdvancedAIPlayer::isReservedForMilitary(MapPoint pt) const
+{
+    constexpr unsigned kRadius = 2; // Auch die Nachbarn eines großen Hauses kosten den Platz
+    return helpers::containsIf(militarySpots_, [&](MapPoint spot) { return gwb.calcDistance(pt, spot) <= kRadius; });
+}
+
 void AdvancedAIPlayer::clearObstacles(BuildingType bt, std::vector<MapPoint> obstacles,
                                       const std::vector<int>& numBlockedSites, int maxHuts)
 {
