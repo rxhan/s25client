@@ -31,15 +31,15 @@ struct AIParams
     unsigned expandInterval = 98;
     unsigned militaryInterval = 422;
     unsigned scoutInterval = 669;
-    unsigned seaInterval = 600;       // (nicht optimiert)
+    unsigned seaInterval = 600; // (nicht optimiert)
     unsigned settingsInterval = 855;
     unsigned roadOptInterval = 672;
 
     // Expansion / Militär
-    int expandPerTick = 4;       // Militärbauten je Expansions-Takt (optimiert)
-    unsigned milSpacing = 5;     // optimiert
-    int attackMinSoldiers = 8;   // optimiert: höhere Angriffsschwelle (weniger riskant)
-    int attackFractionPct = 33;  // optimiert: kleinere Angriffswellen
+    int expandPerTick = 4;      // Militärbauten je Expansions-Takt (optimiert)
+    unsigned milSpacing = 5;    // optimiert
+    int attackMinSoldiers = 8;  // optimiert: höhere Angriffsschwelle (weniger riskant)
+    int attackFractionPct = 33; // optimiert: kleinere Angriffswellen
     // Mindest-Landgewinn (nutzbare, noch nicht eigene Landfelder im Militärradius),
     // damit ein Expansions-Militärgebäude überhaupt gebaut wird. Verhindert
     // sinnlose Posten am Wasser-/Gebirgsrand, deren Radius nur Wasser/Felsen
@@ -64,8 +64,8 @@ struct AIParams
     // auf normalen Karten wird die Kette in Einheiten (1 Säge + 2 Holzfäller + 1 Förster)
     // bis zur verfügbaren Fläche hochgezogen. "Sehr kleine" Karten bleiben genügsam
     // (dort ist der Güterdurchsatz der Engpass, s. ITERATION-BEFUNDE).
-    int woodChainScaling = 1;      // 1 = karten-skalierte Holzkette an (Default), 0 = altes Verhalten (für A/B-Messung)
-    int woodMaxUnits = 3;          // max. Holzketten-Einheiten (je 2 Holzfäller / 1 Förster / 1 Säge)
+    int woodChainScaling = 1; // 1 = karten-skalierte Holzkette an (Default), 0 = altes Verhalten (für A/B-Messung)
+    int woodMaxUnits = 3;     // max. Holzketten-Einheiten (je 2 Holzfäller / 1 Förster / 1 Säge)
     int foresterPlantReserve = 14; // geforderte freie Pflanzplätze je Förster (vorher fix 10)
     int smallMapArea = 4096;       // Karten mit Fläche x*y < diesem Wert gelten als "sehr klein"
 
@@ -85,17 +85,27 @@ struct AIParams
     unsigned milSpacingSurplus = 2;
 
     // Spiel nach der ersten Stunde, je 1 = an (Default), 0 = altes Verhalten (für A/B-Messung).
-    int miningPlan = 1;          // Bergwerke nach Erzvorrat im Umkreis setzen, doppelt so viel Kohle wie Eisen
-    int soldierBudget = 1;       // Militärgebäude nur, wenn sie sich besetzen lassen, dann nach Landgewinn
-    int attackPlan = 1;          // Angriffsziel nach Kräfteverhältnis wählen statt das erstbeste
-    int goldSpread = 1;      // ohne Kaserne: Münzen an alle Militärgebäude statt nur an ein Beförderungs-Gebäude
-    int promotionHub = 1;    // Kaserne: Münzen dort bündeln, wo jede bis zu vier Soldaten befördert
-    int hubSupply = 1;       // Fehlen der Kaserne Gefreite, schicken die übrigen Gebäude ihre dorthin
-    int denseFrom = 20;      // ab so vielen Militärgebäuden braucht jedes weitere mehrere Soldaten, 0 = aus
-    int denseSoldiers = 3;   // so viele sind es dann je weiterem Gebäude
-    int idleArmyGF = 6000;   // erreicht eine starke Armee so lange keinen Gegner, rückt sie trotzdem vor, 0 = aus
+    int miningPlan = 1;        // Bergwerke nach Erzvorrat im Umkreis setzen, doppelt so viel Kohle wie Eisen
+    int soldierBudget = 1;     // Militärgebäude nur, wenn sie sich besetzen lassen, dann nach Landgewinn
+    int attackPlan = 1;        // Angriffsziel nach Kräfteverhältnis wählen statt das erstbeste
+    int goldSpread = 1;        // ohne Kaserne: Münzen an alle Militärgebäude statt nur an ein Beförderungs-Gebäude
+    int promotionHub = 1;      // Kaserne: Münzen dort bündeln, wo jede bis zu vier Soldaten befördert
+    int hubSupply = 1;         // Fehlen der Kaserne Gefreite, schicken die übrigen Gebäude ihre dorthin
+    int denseFrom = 20;        // ab so vielen Militärgebäuden braucht jedes weitere mehrere Soldaten, 0 = aus
+    int denseSoldiers = 3;     // so viele sind es dann je weiterem Gebäude
+    int idleArmyGF = 6000;     // erreicht eine starke Armee so lange keinen Gegner, rückt sie trotzdem vor, 0 = aus
     int idleGeneralsPct = 100; // stark heißt: so viele Generäle je 100 Militärgebäude
-    int hubMinPrivates = 10; // so viele Gefreite braucht es, damit sich eine Kaserne lohnt
+    int idleSoldiers = 10;     // ab so vielen untätigen Soldaten in den Lagern rückt die Armee vor, 0 = aus
+    int advanceStrengthPct = 130;  // und nur, wenn sie im Vergleich zum stärksten Gegner so stark ist
+    int concentrateSoldiers = 1;   // bei Übermacht entbehrliche Gebäude an der Front aufgeben
+    int dominantStrengthPct = 300; // ab dieser Übermacht genügt für Angriffe dominantAttackPct, 0 = aus
+    int dominantAttackPct = 90;
+    int fillMidGarrisons = 1;     // dann auch Gebäude in Angriffsreichweite des Gegners voll besetzen
+    int connectFront = 1;         // dann auch eroberte Gebäude an der Front ans Wegenetz anschließen
+    int advanceToEnemy = 1;       // dann neue Militärgebäude in Richtung des Gegners bauen
+    int lookoutTowers = 1;        // Spähturm, wenn nahe Ziele nicht zu sehen sind
+    int joinRoadNetworks = 1;     // getrennte Wegenetze der Lager wieder verbinden
+    int hubMinPrivates = 10;      // so viele Gefreite braucht es, damit sich eine Kaserne lohnt
     int privatesPerGoldMine = 40; // je so viele unbeförderte Soldaten ein Goldbergwerk mehr, 0 = aus
     int goldLandWeight = 3;       // Zuschlag je Goldfeld beim Expandieren, solange ein Goldbergwerk fehlt
     int inlandReserve = 0;        // Besatzung im Hinterland ohne Kaserne (0 = je ein Soldat), -1 = Regler mil4
@@ -263,6 +273,16 @@ private:
         getI("denseSoldiers", p.denseSoldiers);
         getI("idleArmyGF", p.idleArmyGF);
         getI("idleGeneralsPct", p.idleGeneralsPct);
+        getI("idleSoldiers", p.idleSoldiers);
+        getI("advanceStrengthPct", p.advanceStrengthPct);
+        getI("concentrateSoldiers", p.concentrateSoldiers);
+        getI("dominantStrengthPct", p.dominantStrengthPct);
+        getI("dominantAttackPct", p.dominantAttackPct);
+        getI("fillMidGarrisons", p.fillMidGarrisons);
+        getI("connectFront", p.connectFront);
+        getI("advanceToEnemy", p.advanceToEnemy);
+        getI("lookoutTowers", p.lookoutTowers);
+        getI("joinRoadNetworks", p.joinRoadNetworks);
         getI("hubMinPrivates", p.hubMinPrivates);
         getI("privatesPerGoldMine", p.privatesPerGoldMine);
         getI("goldLandWeight", p.goldLandWeight);

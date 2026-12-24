@@ -829,6 +829,79 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAISendsPrivatesFromTheFrontToPromotion, LargeWor
     BOOST_TEST(inland->GetNumCoins() + player.GetInventory()[GoodType::Coins] > 0u);
 }
 
+// Generals waiting in the HQ win nothing: They have to get to buildings from which they can attack, even if those were
+// conquered and hence aren't connected to any road
+BOOST_FIXTURE_TEST_CASE(AdvancedAISendsIdleArmyToTheFront, LargeWorldWithGCExecution2P)
+{
+    GamePlayer& player = world.GetPlayer(curPlayer);
+    const MapPoint hqPos = player.GetHQPos();
+    auto* hq = world.GetSpecObj<nobBaseWarehouse>(hqPos);
+    BOOST_TEST_REQUIRE(hq);
+    GoodsAndPeopleCounts goods;
+    goods.goods[GoodType::Boards] = 200;
+    goods.goods[GoodType::Stones] = 200;
+    goods.people[Job::Helper] = 50;
+    goods.people[Job::General] = 40;
+    hq->AddToInventory(goods, true);
+
+    const auto addMilitary = [&](BuildingType type, MapPoint pos, unsigned owner) {
+        auto* bld = static_cast<nobMilitary*>(BuildingFactory::CreateBuilding(world, type, pos, owner, Nation::Romans));
+        BOOST_TEST_REQUIRE(bld);
+        world.AddFigure(pos, std::make_unique<nofPassiveSoldier>(pos, owner, bld, bld, 0)).WalkToGoal();
+        world.GetPlayer(owner).IncreaseInventoryJob(Job::Private, 1);
+        return bld;
+    };
+    const MapPoint frontPos = world.MakeMapPoint(hqPos + Position(12, 0));
+    nobMilitary* front = addMilitary(BuildingType::Fortress, frontPos, curPlayer);
+    // In attack range but not at the border
+    const MapPoint enemyPos = world.MakeMapPoint(frontPos + Position(23, 0));
+    addMilitary(BuildingType::Barracks, enemyPos, curPlayer + 1);
+    front->LookForEnemyBuildings();
+    BOOST_TEST_REQUIRE((front->GetFrontierDistance() == FrontierDistance::Mid));
+    BOOST_TEST_REQUIRE(front->GetNumTroops() == 1u);
+
+    auto ai = AIFactory::Create(AI::Info(AI::Type::Advanced, AI::Level::Hard), curPlayer, world);
+    const unsigned maxTroops = front->GetMaxTroopsCt();
+    for(unsigned gf = 0; gf < 20000 && front->GetNumTroops() < maxTroops; ++gf)
+    {
+        em.ExecuteNextGF();
+        if(gf % 750 == 0)
+        {
+            for(unsigned i = 0; i < world.GetNumPlayers(); i++)
+                world.GetPlayer(i).StatisticStep();
+        }
+        ai->RunGF(em.GetCurrentGF(), true);
+        for(gc::GameCommandPtr& gc : ai->FetchGameCommands())
+            gc->Execute(world, curPlayer);
+        BOOST_TEST_REQUIRE(world.GetSpecObj<nobMilitary>(frontPos) == front);
+    }
+    BOOST_TEST(front->GetNumTroops() == maxTroops);
+}
+
+// Soldiers in a warehouse without a connection to the others would never get to the front
+BOOST_FIXTURE_TEST_CASE(AdvancedAIConnectsItsWarehouses, LargeWorldWithGCExecution)
+{
+    GamePlayer& player = world.GetPlayer(curPlayer);
+    const MapPoint storehousePos = world.MakeMapPoint(hqPos + Position(6, 0));
+    const auto* storehouse = static_cast<nobBaseWarehouse*>(
+      BuildingFactory::CreateBuilding(world, BuildingType::Storehouse, storehousePos, curPlayer, Nation::Romans));
+    BOOST_TEST_REQUIRE(storehouse);
+    const auto* hqFlag = world.GetSpecObj<nobBaseWarehouse>(hqPos)->GetFlag();
+
+    auto ai = AIFactory::Create(AI::Info(AI::Type::Advanced, AI::Level::Hard), curPlayer, world);
+    const auto isConnected = [&]() { return ai->getAIInterface().FindPathOnRoads(*storehouse->GetFlag(), *hqFlag); };
+    BOOST_TEST_REQUIRE(player.GetBuildingRegister().GetStorehouses().size() == 2u);
+    BOOST_TEST_REQUIRE(!isConnected());
+    for(unsigned gf = 0; gf < 2000 && !isConnected(); ++gf)
+    {
+        em.ExecuteNextGF();
+        ai->RunGF(em.GetCurrentGF(), true);
+        for(gc::GameCommandPtr& gc : ai->FetchGameCommands())
+            gc->Execute(world, curPlayer);
+    }
+    BOOST_TEST(isConnected());
+}
+
 BOOST_FIXTURE_TEST_CASE(AdvancedAIFinishesSawmillWithVeryLowWares, BiggerWorldWithGCExecution)
 {
     ggs.startWares = StartWares::VLow;
