@@ -1670,7 +1670,8 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIKeepsFortressAtHarbor, HomeHarborFixture)
     const auto occupy = [&](const BuildingType type, const MapPoint pos) {
         auto* bld =
           static_cast<nobMilitary*>(BuildingFactory::createBuilding(world, type, pos, curPlayer, Nation::Romans));
-        auto& soldier = world.addFigure(pos, std::make_unique<nofPassiveSoldier>(pos, curPlayer, bld, bld, 0));
+        // Already arrived, so the building is no goal anymore
+        auto& soldier = world.addFigure(pos, std::make_unique<nofPassiveSoldier>(pos, curPlayer, nullptr, bld, 0));
         world.getPlayer(curPlayer).increaseInventoryJob(soldier.getJobType(), 1);
         bld->addPassiveSoldier(world.removeFigure(pos, soldier));
     };
