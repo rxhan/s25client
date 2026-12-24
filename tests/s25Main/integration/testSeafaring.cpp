@@ -914,6 +914,55 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAISuppliesBridgehead, ShipAndHarborsReadyFixture
     BOOST_TEST(bridgehead->GetNumTroops() >= 3u);
 }
 
+// The harbor would order the missing scout from itself and wait forever
+BOOST_FIXTURE_TEST_CASE(AdvancedAIExploresWithTooFewScoutsInHarbor, ShipReadyFixture<2>)
+{
+    ggs.setSelection(AddonId::SEA_ATTACK, 0);
+    const GamePlayer& player = world.GetPlayer(curPlayer);
+    // Separate the land at the top with our HQ from the rest, so only ships reach the enemy
+    const auto water = world.GetNode(MapPoint(0, 0)).t1;
+    for(const MapCoord y : {player.GetHQPos().y + 10, player.GetHQPos().y + 11, player.GetHQPos().y + 12})
+    {
+        for(MapPoint pt(0, y); pt.x < world.GetWidth(); ++pt.x)
+            world.GetNodeWriteable(pt).t1 = world.GetNodeWriteable(pt).t2 = water;
+    }
+    world.InitAfterLoad();
+    auto* harbor = player.GetBuildingRegister().GetHarbors().front();
+    BOOST_TEST_REQUIRE(ggs.GetNumScoutsExpedition() == 3u);
+    GoodsAndPeopleCounts goods;
+    goods[Job::Scout] = 2;
+    harbor->AddToInventory(goods, true);
+    goods = GoodsAndPeopleCounts();
+    goods[GoodType::Bow] = 1;
+    goods[Job::Helper] = 50;
+    world.GetSpecObj<nobBaseWarehouse>(player.GetHQPos())->AddToInventory(goods, true);
+    // Exploring is only useful if there is somebody who can attack
+    for(const int x : {-6, 6})
+    {
+        const MapPoint milPos = world.MakeMapPoint(harbor->GetPos() + Position(x, 0));
+        auto* bld = static_cast<nobMilitary*>(
+          BuildingFactory::CreateBuilding(world, BuildingType::Watchtower, milPos, curPlayer, Nation::Romans));
+        for(unsigned i = 0; i < 6; i++)
+        {
+            auto& soldier =
+              world.AddFigure(milPos, std::make_unique<nofPassiveSoldier>(milPos, curPlayer, bld, bld, 0));
+            world.GetPlayer(curPlayer).IncreaseInventoryJob(soldier.GetJobType(), 1);
+            bld->AddPassiveSoldier(world.RemoveFigure(milPos, soldier));
+        }
+    }
+
+    const noShip& ship = *player.GetShipByID(0);
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    for(unsigned gf = 0; gf < 20000 && !ship.IsOnExplorationExpedition(); gf++)
+    {
+        em.ExecuteNextGF();
+        ai.RunGF(em.GetCurrentGF(), true);
+        for(gc::GameCommandPtr& gc : ai.FetchGameCommands())
+            gc->Execute(world, curPlayer);
+    }
+    BOOST_TEST(ship.IsOnExplorationExpedition());
+}
+
 // On an island without enemies new land with coal is worth more than soldiers guarding the old one
 BOOST_FIXTURE_TEST_CASE(AdvancedAIExpandsToCoalOnItsIsland, SeaWorldWithGCExecution<2>)
 {

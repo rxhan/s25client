@@ -370,6 +370,7 @@ void AdvancedAIPlayer::runInit()
 
     for(unsigned i = 0; i < gwb.GetNumPlayers(); ++i)
         startPositions_.push_back(gwb.GetPlayer(i).GetHQPos());
+    enemyPositions_ = startPositions_;
     calcWalkDistances();
     calcLandRegions();
     updateTactic();
@@ -2536,7 +2537,7 @@ void AdvancedAIPlayer::concentrateSoldiers()
     constexpr unsigned kWaitGF = 400;
     constexpr int kMaxLoss = 40;
     if(AIParams::get().concentrateSoldiers == 0 || currentGF_ < nextConcentrationGF_
-       || currentGF_ - lastAttackGF_ < kMaxCalmGF || !isSuperior() || hasIdleArmy())
+       || currentGF_ - lastAttackGF_ < kMaxCalmGF || hasEnemyOnlyBySea() || !isSuperior() || hasIdleArmy())
         return;
     nextConcentrationGF_ = currentGF_ + kWaitGF;
     const nobMilitary* cheapest = nullptr;
@@ -2560,7 +2561,8 @@ void AdvancedAIPlayer::concentrateSoldiers()
 bool AdvancedAIPlayer::hasIdleArmy() const
 {
     const AIParams& P = AIParams::get();
-    return P.idleSoldiers > 0 && idleSoldiers() >= P.idleSoldiers && isSuperior();
+    // Ist der Gegner nur per Schiff zu erreichen, bringen Gebäude und Besatzungen daheim die Armee nicht näher heran
+    return P.idleSoldiers > 0 && idleSoldiers() >= P.idleSoldiers && isSuperior() && !hasEnemyOnlyBySea();
 }
 
 void AdvancedAIPlayer::adjustMidGarrisons()
@@ -2576,7 +2578,8 @@ void AdvancedAIPlayer::adjustMidGarrisons()
 
 void AdvancedAIPlayer::buildLookoutTower()
 {
-    if(AIParams::get().lookoutTowers == 0 || !openingPlaced_ || !profile_.attack
+    // Ist der Gegner nur per Schiff zu erreichen, werden die Erkunder für Erkundungsfahrten gebraucht
+    if(AIParams::get().lookoutTowers == 0 || hasEnemyOnlyBySea() || !openingPlaced_ || !profile_.attack
        || !aii.CanBuildBuildingtype(BuildingType::LookoutTower) || countSites(BuildingType::LookoutTower) > 0
        || countPendingSites(BuildingType::LookoutTower) > 0 || !canAfford(BuildingType::LookoutTower))
         return;
