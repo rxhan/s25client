@@ -88,6 +88,10 @@ private:
     std::vector<unsigned> walkDistancesToCutOff() const;
     /// Wald auf dem Weg nach vorn lässt weder Straßen noch Militärgebäude zu
     void clearForestAhead(bool foundMilitarySite);
+    /// Pflanzt ein Förster hier in einen Wald, der gerade gerodet wird?
+    bool isNearClearing(MapPoint pt) const;
+    /// Reicht das Eisenerz im eigenen Land nur noch für wenige Waffen?
+    bool isIronOreScarce() const;
 
     // ---- Reaktive Schicht (AIEvents -> sofortige Reaktion) ----
     void drainEvents();
@@ -229,6 +233,8 @@ private:
     /// Gives up redundant buildings at the front when nobody is left to attack
     void concentrateSoldiers();
     unsigned nextConcentrationGF_ = 0;
+    unsigned cutOffSinceGF_ = 0;      // seit dann sind Gebäude vorn ohne Landverbindung
+    std::vector<MapPoint> clearings_; // Holzfäller, die Wald auf dem Weg nach vorn roden
     /// Soldiers waiting in warehouses who could fight
     int idleSoldiers() const;
     /// Are there more soldiers than the current garrisons need?

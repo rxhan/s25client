@@ -475,6 +475,16 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIPausesArmoryForFirstMiners, BiggerWorldWithGCE
     };
     BOOST_TEST(runUntilDisabledIs(true));
 
+    // When there is only little ore, all of it would be used for tools
+    const MapPoint minePos = world.MakeMapPoint(hqPos + Position(0, 4));
+    BOOST_TEST_REQUIRE(
+      BuildingFactory::CreateBuilding(world, BuildingType::IronMine, minePos, curPlayer, Nation::Romans));
+    world.GetNodeWriteable(minePos).resources = Resource(ResourceType::Iron, 5);
+    BOOST_TEST(runUntilDisabledIs(false));
+    for(const MapPoint pt : world.GetPointsInRadiusWithCenter(minePos, 3))
+        world.GetNodeWriteable(pt).resources = Resource(ResourceType::Iron, 15);
+    BOOST_TEST(runUntilDisabledIs(true));
+
     GoodsAndPeopleCounts miners;
     miners.people[Job::Miner] = 10;
     hq->AddToInventory(miners, true);
@@ -1226,6 +1236,38 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAICarriesToolsFirst, FrontFixture)
     BOOST_TEST(player.GetTransportPriority(GoodType::Sword) < player.GetTransportPriority(GoodType::PickAxe));
 }
 
+// Without new land there is no ore either, even when all free spots are far from the existing roads
+BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsLongRoadsForNewLand, FrontFixture)
+{
+    GoodsAndPeopleCounts goods;
+    goods.people[Job::Private] = 5;
+    world.GetSpecObj<nobBaseWarehouse>(hqPos)->AddToInventory(goods, true);
+    // Too strong to advance towards
+    goods.people[Job::General] = 30;
+    const unsigned enemy = curPlayer + 1;
+    world.GetSpecObj<nobBaseWarehouse>(world.GetPlayer(enemy).GetHQPos())->AddToInventory(goods, true);
+    addMilitary(BuildingType::Fortress, world.MakeMapPoint(hqPos + Position(14, -4)), curPlayer, 1, 0);
+    // Only a narrow lane leads through the forest to the open land in the east
+    const int laneY = world.GetNeighbour(hqPos, Direction::SouthEast).y - hqPos.y;
+    for(int y = -20; y <= 20; ++y)
+    {
+        for(int x = -20; x <= 30; ++x)
+        {
+            const MapPoint pt = world.MakeMapPoint(hqPos + Position(x, y));
+            const bool isOpen = x >= 19 || (y == laneY && x >= 0);
+            if(!isOpen && !world.GetNode(pt).obj)
+                world.SetNO(pt, new noTree(pt, 0, 3));
+        }
+    }
+    world.InitAfterLoad();
+    const AIInterface& aii = ai->getAIInterface();
+    BOOST_TEST(runUntil(20000, [&]() {
+        return helpers::contains_if(aii.GetBuildingSites(), [](const noBuildingSite* site) {
+            return BuildingProperties::IsMilitary(site->GetBuildingType());
+        });
+    }));
+}
+
 // The last soldier of a building never attacks: Buildings whose land is also held by others only tie down soldiers
 BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpNeedlessBuildingsInTheHinterland, FrontFixture)
 {
@@ -1339,6 +1381,23 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIClearsForestOnOwnLand, CutOffLandFixture)
         BOOST_TEST_REQUIRE(world.GetNode(world.MakeMapPoint(hqPos + Position(x, 0))).owner == curPlayer + 1);
     plantForest(6, 16);
     BOOST_TEST(runUntilConnected(45000));
+}
+
+BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpForesterWhereItClearsForest, CutOffLandFixture)
+{
+    const MapPoint pos = world.MakeMapPoint(hqPos + Position(19, 4));
+    auto* bld = static_cast<nobMilitary*>(
+      BuildingFactory::CreateBuilding(world, BuildingType::Fortress, pos, curPlayer, Nation::Romans));
+    world.AddFigure(pos, std::make_unique<nofPassiveSoldier>(pos, curPlayer, bld, bld, 0)).WalkToGoal();
+    world.GetPlayer(curPlayer).IncreaseInventoryJob(Job::Private, 1);
+    // It would replant the forest as fast as it gets cleared
+    const MapPoint foresterPos = world.MakeMapPoint(hqPos + Position(11, 2));
+    BOOST_TEST_REQUIRE(
+      BuildingFactory::CreateBuilding(world, BuildingType::Forester, foresterPos, curPlayer, Nation::Romans));
+    plantForest(6, 16);
+    runUntilConnected(25000);
+    const auto* forester = world.GetSpecObj<noBuilding>(foresterPos);
+    BOOST_TEST((!forester || forester->GetBuildingType() != BuildingType::Forester));
 }
 
 // Soldiers in a warehouse without a connection to the others would never get to the front
