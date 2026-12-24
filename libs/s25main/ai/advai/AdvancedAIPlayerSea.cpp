@@ -719,7 +719,7 @@ bool AdvancedAIPlayer::trySeaAttack()
         const auto numBoarding = std::count_if(seaTargets_.begin(), seaTargets_.end(), [&](const SeaTarget& target) {
             return currentGF_ < target.gf + boardingGF;
         });
-        if(numBoarding >= (numIdle > 0 ? numIdle : static_cast<decltype(numIdle)>(hasTransporter)))
+        if(numBoarding >= (numIdle > 0 ? numIdle : (hasTransporter ? 1 : 0)))
             return false;
     }
 

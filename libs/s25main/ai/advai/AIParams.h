@@ -127,10 +127,12 @@ struct AIParams
     int scarceIronOre = 60;       // liegt weniger Eisenerz im eigenen Land, geht das Eisen zuerst in Waffen, 0 = aus
     int longRoadsForLand = 1;     // ohne Kohle oder Eisen im Land Militärgebäude auch mit langer Straße bauen
     int minersBeforeWeapons = 5;  // bis zu so vielen Bergleuten geht das Eisen zuerst in Spitzhacken, 0 = aus
-    int economyBeforeWeapons = 80; // bis zu so vielen Betrieben geht Eisen zuerst in fehlendes Werkzeug, 0 = aus
-    int weaponsFromEconomy = 60;   // ab so vielen Betrieben Schmiede, Brauerei und Eselzucht bauen, 0 = sofort
+    int economyBeforeWeapons = 60; // bis zu so vielen Betrieben geht Eisen zuerst in fehlendes Werkzeug, 0 = aus
+    int weaponsFromEconomy = 40;   // ab so vielen Betrieben Schmiede, Brauerei und Eselzucht bauen, 0 = sofort
     int economyFirstUntilGF = 72000; // spätestens dann enden beide Regeln, auf kleinen Karten ist der Platz begrenzt
     int economyFirstStrength = 70; // ... und sobald die eigene Stärke unter so viel Prozent des stärksten Gegners liegt
+    int armoryPctPerBrewery = 400; // eine Brauerei je so viel Prozent Auslastung aller Schmieden zusammen
+    int swordsPerBrewery = 6;      // eine Brauerei mehr je so viele Schwerter, für die kein Bier da ist, 0 = aus
     int mintBeforeWeapons = 1;    // Tiegel für eine unbesetzte Münzprägerei vor den Waffen
     int toolTransport = 1;        // Werkzeuge vor den Massenwaren tragen, sonst bleiben sie auf vollen Straßen liegen
     int foodPlan = 1;             // Nahrung an die Bergwerke verteilen, deren Erz gerade fehlt
@@ -321,6 +323,8 @@ private:
         getI("weaponsFromEconomy", p.weaponsFromEconomy);
         getI("economyFirstUntilGF", p.economyFirstUntilGF);
         getI("economyFirstStrength", p.economyFirstStrength);
+        getI("armoryPctPerBrewery", p.armoryPctPerBrewery);
+        getI("swordsPerBrewery", p.swordsPerBrewery);
         getI("mintBeforeWeapons", p.mintBeforeWeapons);
         getI("foodPlan", p.foodPlan);
         getI("toolTransport", p.toolTransport);

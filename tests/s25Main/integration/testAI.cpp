@@ -525,6 +525,49 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIGrowsEconomyBeforeWeapons, BiggerWorldWithGCEx
     BOOST_TEST(buildsArmory());
 }
 
+// Swords only become soldiers with beer
+BOOST_FIXTURE_TEST_CASE(AdvancedAIPlansBreweriesForUnusedSwords, BiggerWorldWithGCExecution)
+{
+    ggs.startWares = StartWares::VLow; // Otherwise the economy goes first
+    auto* hq = world.GetSpecObj<nobBaseWarehouse>(hqPos);
+    GoodsAndPeopleCounts goods;
+    goods.goods[GoodType::Boards] = 200;
+    goods.goods[GoodType::Stones] = 200;
+    goods.goods[GoodType::Sword] = 30;
+    for(const Tool tool : helpers::enumRange<Tool>())
+        goods.goods[TOOL_TO_GOOD[tool]] = 20;
+    goods.people[Job::Helper] = 100;
+    hq->AddToInventory(goods, true);
+    int x = -6;
+    for(const BuildingType bt : {BuildingType::Armory, BuildingType::Farm, BuildingType::Well, BuildingType::Brewery,
+                                 BuildingType::Ironsmelter})
+    {
+        x += 3;
+        if(x == 0)
+            x += 3;
+        BOOST_TEST_REQUIRE(BuildingFactory::CreateBuilding(world, bt, world.MakeMapPoint(hqPos + Position(x, 4)),
+                                                           curPlayer, Nation::Romans));
+    }
+
+    const BuildingRegister& blds = world.GetPlayer(curPlayer).GetBuildingRegister();
+    const auto countWells = [&]() {
+        return blds.GetBuildings(BuildingType::Well).size()
+               + helpers::count_if(blds.GetBuildingSites(), [](const noBuildingSite* site) {
+                     return site->GetBuildingType() == BuildingType::Well;
+                 });
+    };
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    for(unsigned gf = 0; gf < 6000 && countWells() < 4u; gf++)
+    {
+        em.ExecuteNextGF();
+        ai.RunGF(em.GetCurrentGF(), true);
+        for(gc::GameCommandPtr& gc : ai.FetchGameCommands())
+            gc->Execute(world, curPlayer);
+    }
+    // One brewery is enough for a single armory, the others need water too
+    BOOST_TEST(countWells() >= 4u);
+}
+
 // Iron ore is useless without coal, so the food goes to the coal mines if ore is piling up
 BOOST_FIXTURE_TEST_CASE(AdvancedAIFeedsCoalMinesIfOreIsLeft, BiggerWorldWithGCExecution)
 {

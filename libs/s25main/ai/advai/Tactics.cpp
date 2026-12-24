@@ -144,6 +144,7 @@ TacticProfile getProfile(Tactic tactic)
             p.extraFarms = 1;
             p.armoriesPer100Smelters = 75;
             p.pickaxesFirst = true;
+            p.economyFirst = false; // wer früh kämpft, braucht früh Waffen und Münzen
             p.milSettingsBonus = {{2, 0, 0, 0, 0, 0, 0, 0}};
             break;
         case Tactic::LandElite:
@@ -183,6 +184,7 @@ void applyProfileOverrides(TacticProfile& p, const std::map<std::string, int>& o
     apply("extraFarms", p.extraFarms);
     apply("armoriesPer100Smelters", p.armoriesPer100Smelters);
     apply("pickaxesFirst", p.pickaxesFirst);
+    apply("economyFirst", p.economyFirst);
     for(unsigned i = 0; i < p.milSettingsBonus.size(); ++i)
         apply(("mil" + std::to_string(i)).c_str(), p.milSettingsBonus[i]);
 }

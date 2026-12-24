@@ -1077,11 +1077,23 @@ int AdvancedAIPlayer::wantedCount(BuildingType bt) const
     const bool tooEarly = growsEconomyFirst(AIParams::get().weaponsFromEconomy);
     if(tooEarly && (bt == BuildingType::Armory || bt == BuildingType::Brewery || bt == BuildingType::DonkeyBreeder))
         return total(bt);
+    // Schwerter ohne Bier werden nicht zu Soldaten
+    auto breweriesForSwords = [&]() {
+        const AIParams& P = AIParams::get();
+        if(P.swordsPerBrewery <= 0)
+            return 0;
+        constexpr int kMaxExtraBreweries = 3;
+        const int withoutBeer = stock(GoodType::Sword) - stock(GoodType::Beer);
+        return std::clamp(withoutBeer / P.swordsPerBrewery, 0, kMaxExtraBreweries);
+    };
+    auto breweriesForArmories = [&]() {
+        return productivePct(BuildingType::Armory) / std::max(1, AIParams::get().armoryPctPerBrewery)
+               + breweriesForSwords();
+    };
     auto plannedBreweries = [&]() {
         if(total(BuildingType::Armory) == 0 || tooEarly)
             return 0;
-        const int armoryProductivity = productivePct(BuildingType::Armory);
-        return std::max(1, armoryProductivity / 400);
+        return std::max(1, breweriesForArmories());
     };
     auto plannedDonkeyBreeders = [&]() {
         int n = total(BuildingType::DonkeyBreeder);
@@ -1153,9 +1165,7 @@ int AdvancedAIPlayer::wantedCount(BuildingType bt) const
                 return 0;
             const int farmProductivity = productivePct(BuildingType::Farm);
             const int grainLimited = farmProductivity / 400; // about one brewery per four productive farms
-            const int armoryProductivity = productivePct(BuildingType::Armory);
-            const int armoryLimited = armoryProductivity / 400;
-            return std::max(1, std::min(grainLimited, armoryLimited));
+            return std::max(1, std::min(grainLimited, breweriesForArmories()));
         }
         case BuildingType::Well:
         {
@@ -2936,7 +2946,7 @@ void AdvancedAIPlayer::relocateSoldiers()
 bool AdvancedAIPlayer::growsEconomyFirst(int numWorkplaces) const
 {
     // Mit sehr wenigen Startwaren fehlen Soldaten, um überhaupt Land für weitere Betriebe zu nehmen
-    if(numEconomy() >= numWorkplaces || ggs.startWares == StartWares::VLow
+    if(!profile_.economyFirst || numEconomy() >= numWorkplaces || ggs.startWares == StartWares::VLow
        || currentGF_ >= static_cast<unsigned>(AIParams::get().economyFirstUntilGF))
         return false;
     const boost::optional<unsigned> strength = strengthPercent();
