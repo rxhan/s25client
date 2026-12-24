@@ -951,6 +951,69 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIMovesSoldiersToTheBorder, LargeWorldWithGCExec
     }
 }
 
+// A second warehouse is no replacement for the connection to the goods in the first one
+BOOST_FIXTURE_TEST_CASE(AdvancedAIKeepsWarehousesConnected, LargeWorldWithGCExecution)
+{
+    const auto mountain = world.GetDescription().terrain.find(
+      [](const TerrainDesc& desc) { return desc.kind == TerrainKind::Mountain && desc.Is(ETerrain::Mineable); });
+    BOOST_TEST_REQUIRE(!!mountain);
+    for(const MapPoint& pt : world.GetPointsInRadiusWithCenter(world.MakeMapPoint(hqPos + Position(17, 0)), 4))
+    {
+        world.GetNodeWriteable(pt).t1 = world.GetNodeWriteable(pt).t2 = mountain;
+        world.SetResource(pt, Resource(ResourceType::Coal, 7));
+    }
+    world.InitAfterLoad();
+    auto* hq = world.GetSpecObj<nobBaseWarehouse>(hqPos);
+    BOOST_TEST_REQUIRE(hq);
+    GoodsAndPeopleCounts goods;
+    goods.people[Job::Helper] = 50;
+    goods.people[Job::Private] = 1; // One is kept as reserve
+    hq->AddToInventory(goods, true);
+
+    const auto addBuilding = [&](BuildingType type, MapPoint pos) {
+        BuildingFactory::CreateBuilding(world, type, pos, curPlayer, Nation::Romans);
+    };
+    const auto addMannedBarracks = [&](MapPoint pos) {
+        addBuilding(BuildingType::Barracks, pos);
+        auto* bld = world.GetSpecObj<nobMilitary>(pos);
+        world.GetPlayer(curPlayer).IncreaseInventoryJob(Job::Private, 1);
+        world.AddFigure(pos, std::make_unique<nofPassiveSoldier>(pos, curPlayer, bld, bld, 0)).WalkToGoal();
+    };
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    const auto isManned = [&](MapPoint pos) {
+        const auto* bld = world.GetSpecObj<nobMilitary>(pos);
+        return bld && !bld->IsNewBuilt();
+    };
+    const auto runUntilManned = [&](MapPoint pos, unsigned maxGFs) {
+        for(unsigned gf = 0; gf < maxGFs && !isManned(pos); gf++)
+        {
+            em.ExecuteNextGF();
+            ai.RunGF(em.GetCurrentGF(), true);
+            for(gc::GameCommandPtr& gc : ai.FetchGameCommands())
+                gc->Execute(world, curPlayer);
+        }
+    };
+    // Only the barracks in the middle holds the land between both warehouses
+    const MapPoint middlePos = world.MakeMapPoint(hqPos - Position(8, 0));
+    const MapPoint outerPos = world.MakeMapPoint(hqPos - Position(19, 0));
+    const MapPoint storehousePos = world.MakeMapPoint(hqPos - Position(15, 0));
+    addMannedBarracks(middlePos);
+    this->BuildRoad(hq->GetFlagPos(), false, std::vector<Direction>(8, Direction::West));
+    addBuilding(BuildingType::Storehouse, storehousePos);
+    this->BuildRoad(world.GetNeighbour(middlePos, Direction::SouthEast), false,
+                    std::vector<Direction>(7, Direction::West));
+    addMannedBarracks(outerPos);
+
+    const MapPoint orePos = world.MakeMapPoint(hqPos + Position(8, 0));
+    addBuilding(BuildingType::Barracks, orePos);
+    this->BuildRoad(hq->GetFlagPos(), false, std::vector<Direction>(8, Direction::East));
+    runUntilManned(orePos, 10000);
+    BOOST_TEST(isManned(middlePos));
+    const auto* storehouse = world.GetSpecObj<nobBaseWarehouse>(storehousePos);
+    BOOST_TEST_REQUIRE(storehouse);
+    BOOST_TEST((world.FindHumanPathOnRoads(*storehouse, *hq) != RoadPathDirection::None));
+}
+
 // Capturing land can destroy the only road to a building site
 BOOST_FIXTURE_TEST_CASE(AdvancedAIReconnectsBuildingSites, LargeWorldWithGCExecution)
 {

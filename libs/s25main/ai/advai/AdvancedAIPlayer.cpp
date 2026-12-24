@@ -2892,16 +2892,24 @@ boost::optional<int> AdvancedAIPlayer::landLostWithout(const nobMilitary& buildi
     if(!unusable.empty())
     {
         // Kein anderes Gebäude darf den Anschluss an ein Lager verlieren
-        const std::set<const noRoadNode*> before = connectedNodes({});
-        const std::set<const noRoadNode*> after = connectedNodes(unusable);
-        for(const noRoadNode* node : before)
+        const auto losesBuilding = [&](const std::set<const noRoadNode*>& before,
+                                       const std::set<const noRoadNode*>& after) {
+            return std::any_of(before.begin(), before.end(), [&](const noRoadNode* node) {
+                const noBase* obj = gwb.GetNO(gwb.GetNeighbour(node->GetPos(), Direction::NorthWest));
+                return obj != &building
+                       && (obj->GetType() == NodalObjectType::Building
+                           || obj->GetType() == NodalObjectType::Buildingsite)
+                       && after.count(node) == 0 && lostBuildings.count(obj) == 0;
+            });
+        };
+        if(AIParams::get().keepNetworkWhole != 0)
         {
-            const noBase* obj = gwb.GetNO(gwb.GetNeighbour(node->GetPos(), Direction::NorthWest));
-            if(obj != &building
-               && (obj->GetType() == NodalObjectType::Building || obj->GetType() == NodalObjectType::Buildingsite)
-               && after.count(node) == 0 && lostBuildings.count(obj) == 0)
-                return boost::none;
-        }
+            // Auch die Lager müssen verbunden bleiben, sonst liegen Nahrung und Bretter im falschen Teil
+            for(const nobBaseWarehouse* wh : aii.GetStorehouses())
+                if(losesBuilding(connectedNodes({wh->GetFlag()}, {}), connectedNodes({wh->GetFlag()}, unusable)))
+                    return boost::none;
+        } else if(losesBuilding(connectedNodes({}), connectedNodes(unusable)))
+            return boost::none;
     }
     return value;
 }
