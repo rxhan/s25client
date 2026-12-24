@@ -3,6 +3,9 @@
 // Auf engem Land gibt es nur wenige Plätze für Militärgebäude. Stehen dort überall Bäume, Granit oder eigene
 // Betriebe, kommt die Expansion zum Erliegen, bis sie weggeräumt sind.
 //
+// Holz ist aber auch die Grundlage von allem: Sind die Bäume in Reichweite der Holzfäller gefällt und kein
+// Förster pflanzt nach, gibt es keine Bretter mehr, und ohne Bretter auch keinen neuen Holzfäller.
+//
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "AIParams.h"
@@ -14,16 +17,22 @@
 #include "buildings/nobHQ.h"
 #include "buildings/nobMilitary.h"
 #include "buildings/nobUsual.h"
+#include "figures/nofForester.h"
+#include "helpers/EnumRange.h"
 #include "helpers/containerUtils.h"
+#include "pathfinding/PathConditionHuman.h"
 #include "world/GameWorldBase.h"
+#include "nodeObjs/noTree.h"
 #include "gameTypes/BuildingQuality.h"
 #include "gameData/BuildingConsts.h"
 #include "gameData/BuildingProperties.h"
 #include "gameData/TerrainDesc.h"
 
 #include <algorithm>
+#include <climits>
 #include <cstdlib>
 #include <numeric>
+#include <unordered_map>
 
 namespace advai {
 
@@ -157,8 +166,9 @@ void AdvancedAIPlayer::giveUpBlockingBuilding(const std::vector<MapPoint>& sites
         {BuildingType::Woodcutter, BuildingType::Forester, BuildingType::Quarry, BuildingType::Fishery,
          BuildingType::Hunter, BuildingType::Well, BuildingType::Farm, BuildingType::Mill, BuildingType::Sawmill})
     {
-        // Das einzige seiner Art hält die Versorgung am Laufen
-        if(countBuildings(bt) < 2)
+        // Das einzige seiner Art hält die Versorgung am Laufen, ein Sägewerk braucht zwei Holzfäller
+        const int needed = AIParams::get().woodPlan != 0 && bt == BuildingType::Woodcutter ? 2 : 1;
+        if(countBuildings(bt) <= needed)
             continue;
         for(const nobUsual* bld : aii.getBuildings(bt))
             if(helpers::contains(sites, bld->getPos()) && (!best || cost(bt) < cost(best->getBuildingType())))
@@ -243,6 +253,204 @@ bool AdvancedAIPlayer::isNearBlockingTree(MapPoint pt) const
     constexpr unsigned kForesterRadius = 7;
     return std::any_of(blockingTrees_.begin(), blockingTrees_.end(),
                        [&](MapPoint tree) { return gwb.calcDistance(pt, tree) <= kForesterRadius; });
+}
+
+bool AdvancedAIPlayer::canPlantTree(MapPoint pt) const
+{
+    return nofForester::getNewTreePointQuality(gwb, pt, playerId) != nofFarmhand::PointQuality::NotPossible;
+}
+
+bool AdvancedAIPlayer::isWoodTree(MapPoint pt) const
+{
+    const auto* tree = gwb.getSpecObj<noTree>(pt);
+    return tree && tree->producesWood();
+}
+
+std::vector<MapPoint> AdvancedAIPlayer::pointsInReach(const MapPoint pos, const unsigned radius) const
+{
+    constexpr unsigned kMaxDetour = 2; // so weit darf der Weg aus dem Umkreis herausführen
+    constexpr unsigned kMaxWay = 20;   // wie nofFarmhand
+    const unsigned maxDistance = radius + kMaxDetour;
+    const PathConditionHuman condition(gwb);
+    // Kleines Feld um die Hütte statt der ganzen Karte, das läuft für jeden möglichen Bauplatz
+    const std::vector<MapPoint> area = collectPoints(pos, maxDistance);
+    std::unordered_map<unsigned, unsigned> way;
+    way.reserve(area.size());
+    for(const MapPoint pt : area)
+        way.emplace(gwb.getIdx(pt), UINT_MAX);
+
+    std::vector<MapPoint> result;
+    std::vector<MapPoint> queue = {gwb.getNeighbour(pos, Direction::SouthEast)};
+    way[gwb.getIdx(queue.front())] = 1;
+    for(std::size_t i = 0; i < queue.size(); ++i)
+    {
+        const MapPoint pt = queue[i];
+        const unsigned nextWay = way[gwb.getIdx(pt)] + 1;
+        if(gwb.calcDistance(pt, pos) <= radius)
+            result.push_back(pt);
+        // Häuser und Granit versperren den Weg
+        if(nextWay > kMaxWay || (i > 0 && !condition.isNodeOk(pt)))
+            continue;
+        for(const Direction dir : helpers::enumRange<Direction>())
+        {
+            const MapPoint next = gwb.getNeighbour(pt, dir);
+            const auto it = way.find(gwb.getIdx(next));
+            if(it == way.end() || it->second != UINT_MAX || !condition.isEdgeOk(pt, dir))
+                continue;
+            it->second = nextWay;
+            queue.push_back(next);
+        }
+    }
+    return result;
+}
+
+AdvancedAIPlayer::WoodArea AdvancedAIPlayer::woodAreaOfForester(MapPoint pos) const
+{
+    const MapPoint flag = gwb.getNeighbour(pos, Direction::SouthEast);
+    WoodArea result;
+    for(const MapPoint pt : pointsInReach(pos, nofFarmhand::getWorkRadius(ggs, Job::Forester)))
+    {
+        if(isWoodTree(pt))
+            ++result.trees;
+        else if(gwb.calcDistance(pt, pos) > 1 && pt != flag && canPlantTree(pt))
+            ++result.plantSpots;
+    }
+    return result;
+}
+
+int AdvancedAIPlayer::woodcutterValue(MapPoint pos) const
+{
+    const unsigned radius = nofFarmhand::getWorkRadius(ggs, Job::Woodcutter);
+    std::vector<MapPoint> others = positionsOf(BuildingType::Woodcutter);
+    helpers::eraseIf(others, [&](MapPoint other) { return gwb.calcDistance(pos, other) > 2 * radius; });
+    std::vector<MapPoint> foresters = positionsOf(BuildingType::Forester);
+    helpers::eraseIf(foresters, [&](MapPoint forester) { return gwb.calcDistance(pos, forester) > radius; });
+    double value = 0;
+    for(const MapPoint pt : pointsInReach(pos, radius))
+    {
+        // Wo ein Förster arbeitet, steht bald auch auf den freien Plätzen etwas
+        if(!isWoodTree(pt) && (foresters.empty() || !canPlantTree(pt)))
+            continue;
+        const auto sharing = std::count_if(others.begin(), others.end(),
+                                           [&](MapPoint other) { return gwb.calcDistance(pt, other) <= radius; });
+        value += 1. / static_cast<double>(1 + sharing);
+    }
+    return static_cast<int>(value);
+}
+
+int AdvancedAIPlayer::foresterValue(MapPoint pos) const
+{
+    const unsigned radius = nofFarmhand::getWorkRadius(ggs, Job::Forester);
+    std::vector<MapPoint> others = positionsOf(BuildingType::Forester);
+    helpers::eraseIf(others, [&](MapPoint other) { return gwb.calcDistance(pos, other) > 2 * radius; });
+    const std::vector<MapPoint> woodcutters = positionsOf(BuildingType::Woodcutter);
+    double value = 0;
+    for(const MapPoint pt : pointsInReach(pos, radius))
+    {
+        if(gwb.calcDistance(pt, pos) <= 1 || !canPlantTree(pt))
+            continue;
+        const auto sharing = std::count_if(others.begin(), others.end(),
+                                           [&](MapPoint other) { return gwb.calcDistance(pt, other) <= radius; });
+        value += 1. / static_cast<double>(1 + sharing);
+    }
+    // Was er pflanzt, soll auch jemand fällen
+    const bool hasWoodcutter = std::any_of(woodcutters.begin(), woodcutters.end(),
+                                           [&](MapPoint other) { return gwb.calcDistance(pos, other) <= radius; });
+    constexpr int kWoodcutterBonus = 5;
+    return static_cast<int>(value) + (hasWoodcutter ? kWoodcutterBonus : 0);
+}
+
+int AdvancedAIPlayer::reachableWood() const
+{
+    if(reachableWoodGF_ == currentGF_)
+        return reachableWood_;
+    const unsigned radius = nofFarmhand::getWorkRadius(ggs, Job::Woodcutter);
+    constexpr int kWoodPerForester = 10;
+    std::vector<char> seen(static_cast<std::size_t>(gwb.getWidth()) * gwb.getHeight(), 0);
+    int wood = 0;
+    const std::vector<MapPoint> woodcutters = positionsOf(BuildingType::Woodcutter);
+    for(const MapPoint woodcutter : woodcutters)
+    {
+        for(const MapPoint pt : pointsInReach(woodcutter, radius))
+        {
+            char& alreadySeen = seen[gwb.getIdx(pt)];
+            if(alreadySeen || !isWoodTree(pt))
+                continue;
+            alreadySeen = 1;
+            ++wood;
+        }
+    }
+    for(const nobUsual* forester : aii.getBuildings(BuildingType::Forester))
+    {
+        constexpr unsigned kProductive = 30;
+        if(forester->getProductivity() >= kProductive
+           && std::any_of(woodcutters.begin(), woodcutters.end(),
+                          [&](MapPoint pt) { return gwb.calcDistance(pt, forester->getPos()) <= radius; }))
+            wood += kWoodPerForester;
+    }
+    reachableWood_ = wood;
+    reachableWoodGF_ = currentGF_;
+    return wood;
+}
+
+int AdvancedAIPlayer::boardOutlook() const
+{
+    return uncommittedMaterial().boards + stock(GoodType::Wood) + reachableWood();
+}
+
+bool AdvancedAIPlayer::canMakeBoards() const
+{
+    return staffableCount(BuildingType::Woodcutter) > 0 && staffableCount(BuildingType::Sawmill) > 0;
+}
+
+bool AdvancedAIPlayer::isWoodShort() const
+{
+    return AIParams::get().woodPlan != 0 && canMakeBoards() && boardOutlook() < AIParams::get().woodReserve;
+}
+
+bool AdvancedAIPlayer::isWoodScarce() const
+{
+    return total(BuildingType::Woodcutter) > 0 && boardOutlook() < AIParams::get().woodScarce;
+}
+
+void AdvancedAIPlayer::manageWoodSupply()
+{
+    if(AIParams::get().woodPlan == 0)
+        return;
+    constexpr unsigned kIdleGF = 3000;
+    constexpr unsigned kOpeningGF = 6000; // so lange kommen die Bretter für den Eröffnungsplan noch zusammen
+    std::map<unsigned, unsigned> idle;
+    const nobUsual* useless = nullptr;
+    for(const nobUsual* forester : aii.getBuildings(BuildingType::Forester))
+    {
+        if(forester->getProductivity() > 0 || !forester->hasWorker()
+           || woodAreaOfForester(forester->getPos()).capacity() >= AIParams::get().foresterMinCapacity)
+            continue;
+        const unsigned idx = gwb.getIdx(forester->getPos());
+        const auto it = idleForesters_.find(idx);
+        const unsigned since = it == idleForesters_.end() ? currentGF_ : it->second;
+        idle[idx] = since;
+        if(currentGF_ - since >= kIdleGF)
+            useless = forester;
+    }
+    idleForesters_ = std::move(idle);
+    if(useless)
+        aii.DestroyBuilding(useless->getPos());
+
+    // Jedes Brett, das jetzt noch auf eine andere Baustelle geht, fehlt für den nächsten Holzfäller
+    const bool isOpening = !openingPlaced_ && currentGF_ < kOpeningGF && total(BuildingType::Woodcutter) > 0;
+    if(isOpening || !isWoodShort()
+       || uncommittedMaterial().boards >= static_cast<int>(BUILDING_COSTS[BuildingType::Woodcutter].boards))
+        return;
+    for(const noBuildingSite* site : aii.getBuildingSites())
+    {
+        const BuildingType bt = site->getBuildingType();
+        if(bt == BuildingType::Woodcutter || bt == BuildingType::Forester || bt == BuildingType::Sawmill
+           || BUILDING_COSTS[bt].boards == 0 || site->getBoards() + site->getUsedBoards() > 0)
+            continue;
+        aii.DestroyBuilding(site->getPos());
+        break;
+    }
 }
 
 } // namespace advai
