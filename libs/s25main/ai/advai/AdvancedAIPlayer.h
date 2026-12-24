@@ -501,6 +501,8 @@ private:
     bool findRoadAroundHarborSpots(MapPoint start, MapPoint target, std::vector<Direction>& route,
                                    unsigned& length) const;
     /// Steht an diesem Hafenplatz weder ein Hafen noch dessen Baustelle?
+    /// Hat ein Gegner einen Hafen, von dem aus er übers Meer angreifen kann?
+    bool enemyCanLand() const;
     bool isFreeHarborSpot(HarborId harborId) const;
     bool buildOnHarborSpot();
     bool buildShipyardNearHarbor();

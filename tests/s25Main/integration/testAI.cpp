@@ -35,6 +35,7 @@
 #include "notifications/NodeNote.h"
 #include "worldFixtures/WorldWithGCExecution.h"
 #include "worldFixtures/terrainHelpers.h"
+#include "world/MapLoader.h"
 #include "nodeObjs/noFlag.h"
 #include "nodeObjs/noTree.h"
 #include "gameTypes/GameTypesOutput.h"
@@ -1158,8 +1159,7 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIOrdersOnlyAllowedMilitaryBuildings, LargeWorld
                 if(BuildingProperties::isMilitary(helpers::popEnum<BuildingType>(ser)))
                 {
                     ++numOrders;
-                    if(world.isMilitaryBuildingNearNode(pt, curPlayer))
-                        ++numRefused;
+                    numRefused += world.isMilitaryBuildingNearNode(pt, curPlayer) ? 1u : 0u;
                 }
             }
             gc->execute(world, curPlayer);
@@ -2093,22 +2093,52 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsLongRoadsForNewLand, FrontFixture)
     }));
 }
 
-// The last soldier of a building never attacks: Buildings whose land is also held by others only tie down soldiers
-BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpNeedlessBuildingsInTheHinterland, FrontFixture)
+namespace {
+/// Two of the buildings behind the front hold the same land
+struct HinterlandFixture : FrontFixture
 {
-    const MapPoint frontPos = world.makeMapPoint(hqPos + Position(12, 0));
-    addMilitary(BuildingType::Barracks, world.makeMapPoint(frontPos + Position(16, 0)), curPlayer + 1, 1, 0);
-    addMilitary(BuildingType::Fortress, frontPos, curPlayer, 1, 4);
-    const MapPoint rearPos = world.makeMapPoint(hqPos - Position(7, 0));
-    addMilitary(BuildingType::Guardhouse, rearPos, curPlayer, 1, 4);
-    const MapPoint needlessPos = world.makeMapPoint(hqPos - Position(3, 0));
-    addMilitary(BuildingType::Barracks, needlessPos, curPlayer, 1, 4);
-    connectEastwards(rearPos, 4);
-    // Weapons can be made, so no soldier is moved to claim more land
-    for(const auto& mine : {std::make_pair(BuildingType::CoalMine, -6), std::make_pair(BuildingType::IronMine, 6)})
-        BuildingFactory::createBuilding(world, mine.first, world.makeMapPoint(hqPos + Position(0, mine.second)),
-                                        curPlayer, Nation::Romans);
-    connectEastwards(needlessPos, 3);
+    MapPoint needlessPos;
+
+    void addBuildings()
+    {
+        const MapPoint frontPos = world.makeMapPoint(hqPos + Position(12, 0));
+        addMilitary(BuildingType::Barracks, world.makeMapPoint(frontPos + Position(16, 0)), curPlayer + 1, 1, 0);
+        addMilitary(BuildingType::Fortress, frontPos, curPlayer, 1, 4);
+        const MapPoint rearPos = world.makeMapPoint(hqPos - Position(7, 0));
+        addMilitary(BuildingType::Guardhouse, rearPos, curPlayer, 1, 4);
+        needlessPos = addMilitary(BuildingType::Barracks, world.makeMapPoint(hqPos - Position(3, 0)), curPlayer, 1, 4);
+        connectEastwards(rearPos, 4);
+        // Weapons can be made, so no soldier is moved to claim more land
+        for(const auto& mine : {std::make_pair(BuildingType::CoalMine, -6), std::make_pair(BuildingType::IronMine, 6)})
+            BuildingFactory::createBuilding(world, mine.first, world.makeMapPoint(hqPos + Position(0, mine.second)),
+                                            curPlayer, Nation::Romans);
+        connectEastwards(needlessPos, 3);
+    }
+};
+} // namespace
+
+// The last soldier of a building never attacks: Buildings whose land is also held by others only tie down soldiers
+BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpNeedlessBuildingsInTheHinterland, HinterlandFixture)
+{
+    addBuildings();
+    BOOST_TEST(runUntil(30000, [&] { return world.getSpecObj<nobMilitary>(needlessPos) == nullptr; }));
+}
+
+// Nobody attacks from the sea unless there is an enemy harbor
+BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpNeedlessBuildingsOnMapWithHarbors, HinterlandFixture)
+{
+    ggs.setSelection(AddonId::SEA_ATTACK, 0);
+    BOOST_TEST_REQUIRE(ggs.isEnabled(AddonId::SEA_ATTACK));
+    const auto water = getWaterTerrain(world.getDescription());
+    for(MapPoint pt(0, 0); pt.y < 4; ++pt.y)
+    {
+        for(pt.x = 0; pt.x < world.getWidth(); ++pt.x)
+            world.getNodeWriteable(pt).t1 = world.getNodeWriteable(pt).t2 = water;
+    }
+    BOOST_TEST_REQUIRE(MapLoader::initSeasAndHarbors(world, {MapPoint(hqPos.x, 5)}));
+    world.initAfterLoad();
+    BOOST_TEST_REQUIRE(world.getNumHarborPoints() == 1u);
+    addBuildings();
     BOOST_TEST(runUntil(30000, [&] { return world.getSpecObj<nobMilitary>(needlessPos) == nullptr; }));
 }
 
@@ -2345,7 +2375,8 @@ struct CutOffLandFixture : LargeWorldWithGCExecution2P
     {
         const auto ai = AIFactory::create(AI::Info(AI::Type::Advanced, AI::Level::Hard), curPlayer, world);
         const noFlag& hqFlag = *world.getSpecObj<nobBaseWarehouse>(hqPos)->getFlag();
-        for(unsigned gf = 0; gf < maxGFs; ++gf)
+        bool isConnected = false;
+        for(unsigned gf = 0; gf < maxGFs && !isConnected; ++gf)
         {
             em.executeNextGF();
             if(gf % 750 == 0)
@@ -2360,10 +2391,9 @@ struct CutOffLandFixture : LargeWorldWithGCExecution2P
                 for(gc::GameCommandPtr& gc : ai->fetchGameCommands())
                     gc->execute(world, curPlayer);
             }
-            if(ai->getAIInterface().findPathOnRoads(*cutOff->getFlag(), hqFlag))
-                return true;
+            isConnected = ai->getAIInterface().findPathOnRoads(*cutOff->getFlag(), hqFlag);
         }
-        return false;
+        return isConnected;
     }
 };
 } // namespace

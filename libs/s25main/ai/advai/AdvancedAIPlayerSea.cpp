@@ -191,6 +191,18 @@ bool AdvancedAIPlayer::fightsFromHarbors() const
               });
 }
 
+bool AdvancedAIPlayer::enemyCanLand() const
+{
+    if(!ggs.isEnabled(AddonId::SEA_ATTACK))
+        return false;
+    return helpers::containsIf(helpers::idRange<HarborId>(gwb.getNumHarborPoints()), [&](const HarborId harborId) {
+        const MapPoint pt = gwb.getHarborPoint(harborId);
+        const unsigned owner = gwb.getNode(pt).owner;
+        return owner != 0 && aii.isPlayerAttackable(owner - 1)
+               && aii.isBuildingOnNode(pt, BuildingType::HarborBuilding);
+    });
+}
+
 bool AdvancedAIPlayer::isFreeHarborSpot(HarborId harborId) const
 {
     return !aii.isBuildingOnNode(gwb.getHarborPoint(harborId), BuildingType::HarborBuilding);

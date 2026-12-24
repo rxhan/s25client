@@ -3063,13 +3063,12 @@ void AdvancedAIPlayer::concentrateSoldiers()
     constexpr int kMaxLoss = 40;
     // Weit hinter der Front ist ein Gebäude auch während der Angriffe entbehrlich, es sei denn, der Gegner
     // kann dort mit Schiffen landen
-    const bool enemyCanLand = ggs.isEnabled(AddonId::SEA_ATTACK) && gwb.getNumHarborPoints() > 0;
     // Mit erdrückender Übermacht entscheidet nur noch der Angriff, dafür dürfen auch Betriebe wegfallen
     const AIParams& P = AIParams::get();
     const std::optional<unsigned> strength = strengthPercent();
     const bool isDominant = P.dominantHinterland > 0 && P.dominantStrengthPct > 0 && strength
                             && static_cast<int>(*strength) >= P.dominantStrengthPct;
-    const int maxHinterlandLoss = enemyCanLand ? 0 : (isDominant ? P.dominantHinterland : P.freeHinterland);
+    const int maxHinterlandLoss = enemyCanLand() ? 0 : (isDominant ? P.dominantHinterland : P.freeHinterland);
     const bool isCalm = currentGF_ - lastAttackGF_ >= kMaxCalmGF;
     const bool freeHinterland = maxHinterlandLoss > 0;
     if(AIParams::get().concentrateSoldiers == 0 || currentGF_ < nextConcentrationGF_ || (!isCalm && !freeHinterland)
