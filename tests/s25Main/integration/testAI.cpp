@@ -1229,6 +1229,21 @@ struct CutOffLandFixture : LargeWorldWithGCExecution2P
         cutOff = bld;
     }
 
+    /// Across the whole height of the land
+    void plantForest(int fromX, int toX)
+    {
+        for(int y = -20; y <= 20; ++y)
+        {
+            for(int x = fromX; x <= toX; ++x)
+            {
+                const MapPoint pt = world.MakeMapPoint(hqPos + Position(x, y));
+                if(!world.GetNode(pt).obj)
+                    world.SetNO(pt, new noTree(pt, 0, 3));
+            }
+        }
+        world.InitAfterLoad();
+    }
+
     bool runUntilConnected(unsigned maxGFs)
     {
         const auto ai = AIFactory::Create(AI::Info(AI::Type::Advanced, AI::Level::Hard), curPlayer, world);
@@ -1265,16 +1280,21 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIJoinsCutOffLand, CutOffLandFixture)
 // Neither roads nor military buildings can be built in a dense forest
 BOOST_FIXTURE_TEST_CASE(AdvancedAIClearsForestTowardsCutOffLand, CutOffLandFixture)
 {
-    for(int y = -20; y <= 20; ++y)
-    {
-        for(int x = 7; x <= 20; ++x)
-        {
-            const MapPoint pt = world.MakeMapPoint(hqPos + Position(x, y));
-            if(!world.GetNode(pt).obj)
-                world.SetNO(pt, new noTree(pt, 0, 3));
-        }
-    }
-    world.InitAfterLoad();
+    plantForest(7, 20);
+    BOOST_TEST(runUntilConnected(45000));
+}
+
+// The same applies if the own land isn't interrupted
+BOOST_FIXTURE_TEST_CASE(AdvancedAIClearsForestOnOwnLand, CutOffLandFixture)
+{
+    const MapPoint pos = world.MakeMapPoint(hqPos + Position(19, 4));
+    auto* bld = static_cast<nobMilitary*>(
+      BuildingFactory::CreateBuilding(world, BuildingType::Fortress, pos, curPlayer, Nation::Romans));
+    world.AddFigure(pos, std::make_unique<nofPassiveSoldier>(pos, curPlayer, bld, bld, 0)).WalkToGoal();
+    world.GetPlayer(curPlayer).IncreaseInventoryJob(Job::Private, 1);
+    for(int x = 0; x <= 24; ++x)
+        BOOST_TEST_REQUIRE(world.GetNode(world.MakeMapPoint(hqPos + Position(x, 0))).owner == curPlayer + 1);
+    plantForest(6, 16);
     BOOST_TEST(runUntilConnected(45000));
 }
 

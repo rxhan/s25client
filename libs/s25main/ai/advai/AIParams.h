@@ -106,7 +106,7 @@ struct AIParams
     int advanceToEnemy = 1;       // dann neue Militärgebäude in Richtung des Gegners bauen
     int lookoutTowers = 1;        // Spähturm, wenn nahe Ziele nicht zu sehen sind
     int joinRoadNetworks = 1;     // getrennte Wegenetze der Lager wieder verbinden
-    int joinCutOffLand = 1;       // zu eroberten Gebäuden ohne Landverbindung hin bauen
+    int joinCutOffLand = 2; // Land ohne Verbindung zum Wegenetz anschließen, 2 = auch hinter dichtem Wald, 0 = aus
     int earlyGoldMine = 1;        // einen Bergmann für das erste Goldbergwerk freihalten
     int claimFirstGold = 1;       // mit Kohle und Eisen, aber ohne Gold im eigenen Land, zuerst dorthin ausbreiten
     int weaponsBeforeGranite = 1; // Granitbergwerk erst, wenn Kohle und Eisen je einen Bergmann haben

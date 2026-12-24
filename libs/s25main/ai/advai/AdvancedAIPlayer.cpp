@@ -468,12 +468,15 @@ void AdvancedAIPlayer::updateRoadLand() const
         queue.push_back(node->GetPos());
     }
     const PathConditionReachable condition(gwb);
+    const bool blockedByTrees = AIParams::get().joinCutOffLand > 1;
     for(std::size_t i = 0; i < queue.size(); ++i)
     {
         const MapPoint pt = queue[i];
         for(const Direction dir : helpers::enumRange<Direction>())
         {
             const MapPoint next = gwb.GetNeighbour(pt, dir);
+            if(blockedByTrees && gwb.GetNO(next)->GetType() == NodalObjectType::Tree)
+                continue;
             // Über Grenzsteine führt keine Straße
             if(roadLand_[gwb.GetIdx(next)] || !aii.IsOwnTerritory(next)
                || gwb.GetNode(next).boundary_stones[BorderStonePos::OnPoint] || !condition.IsNodeOk(next)
@@ -2349,7 +2352,9 @@ bool AdvancedAIPlayer::planConnection(MapPoint bldFlag, std::vector<Direction>& 
             if(cand->GetPlayer() != playerId)
                 continue;
             // Keine Fahne direkt an einem MilitÃ¤rgebÃ¤ude als Ziel verwenden.
-            if(gwb.IsMilitaryBuildingOnNode(gwb.GetNeighbour(pt, Direction::NorthWest), true))
+            // Weit draußen enden die Straßen aber oft an einem, und jede Verbindung ist besser als keine.
+            if(gwb.CalcDistance(bldFlag, pt) <= kConnectRadius
+               && gwb.IsMilitaryBuildingOnNode(gwb.GetNeighbour(pt, Direction::NorthWest), true))
                 continue;
             // Fahne muss selbst ans Lager angebunden sein (sonst nutzlos).
             if(cand != whFlag && !aii.FindPathOnRoads(*cand, *whFlag, &distance))
