@@ -1645,7 +1645,8 @@ bool AdvancedAIPlayer::placeNear(BuildingType bt, const std::vector<MapPoint>& c
         if(!canUseBq(aii.GetBuildingQuality(pt), ci.size) || isCutOff(gwb.GetNeighbour(pt, Direction::SouthEast)))
             continue;
         if(isNearPendingSite(pt) || isReservedForHarbor(bt, pt) || !placementAllowed(bt, pt)
-           || (bt == BuildingType::Forester && isNearClearing(pt)))
+           || (!BuildingProperties::IsMilitary(bt) && isVacatedForMilitary(pt))
+           || (bt == BuildingType::Forester && (isNearClearing(pt) || isNearBlockingTree(pt))))
             continue; // typ-spezifischer Freiraum/Abstand (z.B. Bauernhof)
         if(minDistToWarehouse > 0)
         {
@@ -2669,6 +2670,7 @@ void AdvancedAIPlayer::runExpansion()
     while(numPlaced < per && placeMilitary())
         ++numPlaced;
     clearForestAhead(numPlaced > 0);
+    clearMilitarySites(numPlaced > 0);
 }
 
 std::vector<unsigned> AdvancedAIPlayer::walkDistancesToCutOff() const
