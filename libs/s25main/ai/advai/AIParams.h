@@ -101,6 +101,9 @@ struct AIParams
     std::array<int, MAX_PLAYERS> playerEconomyGoals = make_filled(1);
     int economyGoalsFrom = 45;       // zusätzliche Betriebe dafür erst ab so vielen Wirtschaftsgebäuden
     int economyGoalsStopMinutes = 7; // so lange vor der Wertung enden Verbrauch und Ausbau ohne Nutzen dafür
+    int economyGoalsSoldierStopMinutes = 3; // ... und so lange davor Waffen, Bier und Beförderungen
+    int economyGoalsLastMinutes = 45;       // ... und nur in den letzten Minuten vor der Wertung, 0 = von Anfang an
+    int economyGoalsMinStrength = 0;        // ... und nur mit so viel Prozent der Stärke des stärksten Gegners
     int economyGoalsTools = 3;       // so viele gesuchte Werkzeuge werden zusätzlich bestellt
     int goldSpread = 1;        // ohne Kaserne: Münzen an alle Militärgebäude statt nur an ein Beförderungs-Gebäude
     int promotionHub = 1;      // Kaserne: Münzen dort bündeln, wo jede bis zu vier Soldaten befördert
@@ -327,6 +330,9 @@ private:
             getI(("economyGoals" + std::to_string(i)).c_str(), p.playerEconomyGoals[i]);
         getI("economyGoalsFrom", p.economyGoalsFrom);
         getI("economyGoalsStopMinutes", p.economyGoalsStopMinutes);
+        getI("economyGoalsSoldierStopMinutes", p.economyGoalsSoldierStopMinutes);
+        getI("economyGoalsLastMinutes", p.economyGoalsLastMinutes);
+        getI("economyGoalsMinStrength", p.economyGoalsMinStrength);
         getI("economyGoalsTools", p.economyGoalsTools);
         getI("goldSpread", p.goldSpread);
         getI("wellPlan", p.wellPlan);

@@ -31,7 +31,8 @@ struct EconomyGoals
 
 /// minutesLeft: Restzeit bis zur Wertung, leer ohne Zeitlimit.
 /// stopMinutes: So lange vor der Wertung enden Verbrauch und Ausbau, die dem Ziel nicht mehr dienen.
+/// soldierStopMinutes: Dasselbe für Betriebe, die Soldaten versorgen, und für Beförderungen.
 EconomyGoals planEconomyGoals(const std::vector<GoodType>& goodsToCollect, boost::optional<unsigned> minutesLeft,
-                              unsigned stopMinutes);
+                              unsigned stopMinutes, unsigned soldierStopMinutes);
 
 } // namespace advai
