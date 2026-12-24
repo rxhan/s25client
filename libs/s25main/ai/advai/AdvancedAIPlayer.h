@@ -109,6 +109,10 @@ private:
     bool shouldKeepDepletedWoodcutter(MapPoint pos) const;
     bool shouldDestroyDepletedWoodcutter(MapPoint pos);
     void forgetDepletedWoodcutter(MapPoint pos);
+    /// Genug Bäume im Jagdgebiet, dass regelmäßig neues Wild entsteht
+    bool hasForestForGame(MapPoint pos) const;
+    /// Jäger ohne Wild: nur abreißen, wenn er lange nichts findet und zu wenig Wald in der Nähe ist
+    bool shouldDestroyIdleHunter(MapPoint pos);
 
     // ---- Eröffnung aus dem Startbestand (s. OpeningPlan.h) ----
     /// Arbeitet den Eröffnungsplan in Reihenfolge ab. true, solange noch bezahlt
@@ -497,6 +501,12 @@ private:
         unsigned firstGF = 0;
     };
     std::vector<DepletedWoodcutter> depletedWoodcutters_;
+    struct IdleHunter
+    {
+        MapPoint pos;
+        unsigned firstGF, lastGF; ///< erste und letzte erfolglose Suche seit der letzten Jagd
+    };
+    std::vector<IdleHunter> idleHunters_;
     /// Sperre (in settingsInterval-Takten) nach dem Bau eines Upgrade-Turms, bis er
     /// fertig ist und das Territorium ihn zum Inland macht – kein Doppelbau.
     int upgradeBuildCd_ = 0;

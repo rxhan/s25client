@@ -148,6 +148,8 @@ struct AIParams
     int maxMetalworks = 2;        // so viele Schlossereien, solange mehrere Werkzeuge fehlen
     int quarriesBeforeMines = 4;  // ab so vielen Steinbrüchen gehen Spitzhacken zuerst an Bergleute, 0 = aus
     int armoryIronPlan = 1;       // Schmieden nach dem Eisen, das sie wirklich brauchen (halbe Kosten per Addon)
+    int hunterMinTrees = 20;      // ab so vielen Bäumen kommt stets neues Wild, 0 = Jäger ohne Wild gleich abreißen
+    unsigned hunterMaxIdleGF = 12000; // mit weniger Bäumen so lange auf Wild warten
     int graniteMines = 1;         // Granitbergwerke, wenn die Steinbrüche nicht mehr reichen
     int attackStrengthPct = 130;  // so stark müssen die Angreifer im Vergleich zu den Verteidigern sein
 
@@ -326,6 +328,8 @@ private:
         getI("inlandReserve", p.inlandReserve);
         getI("duelStrength", p.duelStrength);
         getI("graniteMines", p.graniteMines);
+        getI("hunterMinTrees", p.hunterMinTrees);
+        getU("hunterMaxIdleGF", p.hunterMaxIdleGF);
         getI("toolPlan", p.toolPlan);
         getI("ordersPerMetalworks", p.ordersPerMetalworks);
         getI("minersBeforeWeapons", p.minersBeforeWeapons);
