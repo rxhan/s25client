@@ -121,18 +121,45 @@ bool AdvancedAIPlayer::isReachableBySea(MapPoint target) const
     return false;
 }
 
+void AdvancedAIPlayer::updateEnemyPositions()
+{
+    const auto isOwnedBy = [&](MapPoint pt, unsigned player) { return gwb.GetNode(pt).owner == player + 1; };
+    constexpr unsigned kIntervalGF = 1000;
+    if(currentGF_ < nextEnemyPositionsGF_)
+        return;
+    nextEnemyPositionsGF_ = currentGF_ + kIntervalGF;
+    for(unsigned i = 0; i < gwb.GetNumPlayers(); ++i)
+    {
+        MapPoint& position = enemyPositions_[i];
+        if(i == playerId || !position.isValid() || gwb.GetPlayer(i).IsDefeated() || isOwnedBy(position, i))
+            continue;
+        MapPoint remaining = MapPoint::Invalid();
+        RTTR_FOREACH_PT(MapPoint, gwb.GetSize())
+        {
+            if(!isOwnedBy(pt, i) || landRegions_[gwb.GetIdx(pt)] == 0)
+                continue;
+            remaining = pt;
+            // Ein Gegner auf dem eigenen Land geht vor
+            if(onSameLand(pt, startPositions_[playerId]))
+                break;
+        }
+        if(remaining.isValid())
+            position = remaining;
+    }
+}
+
 bool AdvancedAIPlayer::hasEnemyOnlyBySea() const
 {
     bool bySea = false;
     for(unsigned i = 0; i < gwb.GetNumPlayers(); ++i)
     {
         const GamePlayer& other = gwb.GetPlayer(i);
-        if(i == playerId || !other.isUsed() || other.IsDefeated() || !startPositions_[i].isValid()
+        if(i == playerId || !other.isUsed() || other.IsDefeated() || !enemyPositions_[i].isValid()
            || !aii.IsPlayerAttackable(i))
             continue;
-        if(onSameLand(startPositions_[playerId], startPositions_[i]))
+        if(onSameLand(startPositions_[playerId], enemyPositions_[i]))
             return false;
-        bySea |= isReachableBySea(startPositions_[i]);
+        bySea |= isReachableBySea(enemyPositions_[i]);
     }
     return bySea;
 }
@@ -230,6 +257,7 @@ void AdvancedAIPlayer::runSea()
         return;
 
     const AIParams& P = AIParams::get();
+    updateEnemyPositions();
     clearHarborSpots();
     if(numMilitary() >= (hasEnemyOnlyBySea() ? P.seaMinMilitary : P.seaMinMilitaryLand))
         buildOnHarborSpot();
@@ -392,8 +420,8 @@ unsigned AdvancedAIPlayer::bridgeheadBuildings(HarborId harborId) const
     for(unsigned i = 0; i < gwb.GetNumPlayers(); ++i)
     {
         const GamePlayer& other = gwb.GetPlayer(i);
-        enemyNearby |= i != playerId && other.isUsed() && !other.IsDefeated() && startPositions_[i].isValid()
-                       && aii.IsPlayerAttackable(i) && onSameLand(startPositions_[i], spot);
+        enemyNearby |= i != playerId && other.isUsed() && !other.IsDefeated() && enemyPositions_[i].isValid()
+                       && aii.IsPlayerAttackable(i) && onSameLand(enemyPositions_[i], spot);
     }
     for(const nobMilitary* building : aii.GetMilitaryBuildings())
     {
@@ -561,16 +589,24 @@ void AdvancedAIPlayer::connectHarborGarrisons()
 
 void AdvancedAIPlayer::scoutEnemyCoast()
 {
-    if(currentGF_ < nextSeaAttackGF_
-       || std::none_of(aii.GetShips().begin(), aii.GetShips().end(),
-                       [](const noShip* ship) { return ship->IsIdling(); })
+    // Ist der Gegner auch an Land zu erreichen, wird nur nebenbei gespäht
+    const bool onlyBySea = hasEnemyOnlyBySea();
+    if(currentGF_ < nextSeaAttackGF_ || aii.GetNumShips() == 0
+       || (!onlyBySea
+           && std::none_of(aii.GetShips().begin(), aii.GetShips().end(),
+                           [](const noShip* ship) { return ship->IsIdling(); }))
        || std::any_of(aii.GetShips().begin(), aii.GetShips().end(),
                       [](const noShip* ship) { return ship->IsOnExplorationExpedition(); }))
         return;
     for(const nobHarborBuilding* harbor : aii.GetHarbors())
     {
-        if(harbor->IsExplorationExpeditionActive())
-            return;
+        if(!harbor->IsExplorationExpeditionActive())
+            continue;
+        // Kommt ein Erkunder nicht an, wartet der Hafen sonst für immer
+        constexpr unsigned kMaxWaitGF = 6000;
+        if(onlyBySea && currentGF_ >= explorationStartGF_ + kMaxWaitGF)
+            aii.StartStopExplorationExpedition(harbor->GetPos(), false);
+        return;
     }
     // Erst spähen, wenn auch jemand angreifen könnte
     for(const nobHarborBuilding* harbor : aii.GetHarbors())
@@ -582,11 +618,36 @@ void AdvancedAIPlayer::scoutEnemyCoast()
                && static_cast<int>(gwb.GetNumSoldiersForSeaAttackAtSea(playerId, seaId))
                     >= AIParams::get().seaMinAttackers)
             {
-                aii.StartStopExplorationExpedition(harbor->GetPos(), true);
+                if(!onlyBySea || !sendScoutsAway(*harbor))
+                {
+                    aii.StartStopExplorationExpedition(harbor->GetPos(), true);
+                    explorationStartGF_ = currentGF_;
+                }
                 return;
             }
         }
     }
+}
+
+bool AdvancedAIPlayer::sendScoutsAway(const nobHarborBuilding& harbor)
+{
+    // Hat der Hafen nur einen Teil der Erkunder oder der Bögen für neue, fordert das Spiel einen Erkunder bei
+    // ihm selbst an und wartet dann für immer auf den letzten. Aus anderen Lagern kommen alle
+    const unsigned needed = ggs.GetNumScoutsExpedition();
+    const unsigned scouts = harbor.GetNumRealFigures(Job::Scout);
+    const unsigned bows = harbor.GetNumRealWares(GoodType::Bow);
+    if(scouts >= needed || (scouts == 0 && (bows == 0 || bows >= needed)))
+        return false;
+    // Das Auslagern beginnt nur beim Umschalten, später eingetroffene blieben sonst liegen
+    const auto sendAway = [&](const auto what) {
+        aii.SetInventorySetting(harbor.GetPos(), what, InventorySetting());
+        aii.SetInventorySetting(harbor.GetPos(), what, EInventorySetting::Send);
+    };
+    if(scouts > 0)
+        sendAway(Job::Scout);
+    if(bows > 0)
+        sendAway(GoodType::Bow);
+    return true;
 }
 
 bool AdvancedAIPlayer::trySeaAttack()
