@@ -203,8 +203,8 @@ struct AIParams
     int leatherFromEconomy = 45;     // ... und erst ab so vielen Betrieben
     int leatherPigs = 1;             // 1 = mit eigener Schweinezucht, 0 = nur Felle von erlegtem Wild
     int armorLimit = 30;             // ab so vielen Rüstungen im Lager pausiert die Kette, 0 = nie
-    int templeFromEconomy = 25;      // Tempel erst ab so vielen Betrieben
-    unsigned templeWaitGF = 12000;   // ... und wenn das Erz schon so lange fehlt
+    int templeFromEconomy = 60;      // Tempel erst ab so vielen Betrieben
+    unsigned templeWaitGF = 36000;   // ... und wenn das Erz schon so lange fehlt
     int maxTemples = 3;
     int vineyardsPerTemple = 2;
 
