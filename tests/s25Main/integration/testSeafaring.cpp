@@ -2273,7 +2273,7 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIClearsGraniteFromHarborSpot, SeaWorldWithGCExe
     const auto numNearer = helpers::countIf(world.getPointsInRadius(quarryPos, distance), [&](const MapPoint pt) {
         return world.getNO(pt)->getType() == NodalObjectType::Granite && world.calcDistance(quarryPos, pt) < distance;
     });
-    BOOST_TEST(numNearer <= 8);
+    BOOST_TEST(numNearer <= 8u);
 }
 
 // The harbor would wait forever for the missing scout, and without a target the whole army stays at home

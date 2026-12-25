@@ -455,7 +455,7 @@ bool AdvancedAIPlayer::quarryClearsHarborSpot(MapPoint pt) const
         return false;
     const auto isGranite = [&](MapPoint cur) { return gwb.getNO(cur)->getType() == NodalObjectType::Granite; };
     // Der Steinmetz nimmt zuerst, was am nächsten liegt
-    constexpr int kMaxNearer = 8;
+    constexpr unsigned kMaxNearer = 8;
     const auto clears = [&](MapPoint hut, MapPoint granite) {
         const unsigned distance = gwb.calcDistance(hut, granite);
         if(distance > nofFarmhand::getWorkRadius(ggs, Job::Stonemason))
