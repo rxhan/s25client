@@ -31,18 +31,22 @@ namespace {
     constexpr unsigned kWellDistance = 8; // So nah am Abnehmer gilt ein Brunnen als seiner
 } // namespace
 
-int AdvancedAIPlayer::wantedWells() const
+int AdvancedAIPlayer::countWaterConsumers() const
 {
     int consumers = 0;
     for(const BuildingType bt : waterConsumers)
         consumers += std::max(0, total(bt) - economyGoals_.extra[bt]);
-    if(consumers == 0)
-        return 0;
+    return consumers;
+}
+
+int AdvancedAIPlayer::wantedWells(const int plannedConsumers) const
+{
+    const int wanted = std::max({1, plannedConsumers, countWaterConsumers()});
     // Abnehmer arbeiten selten durchgehend. Solange Wasser übrig bleibt, genügen die vorhandenen Brunnen
     const int wells = std::max(0, total(BuildingType::Well) - economyGoals_.extra[BuildingType::Well]);
     if(wells > 0 && unusedStock(BuildingType::Well) >= AIParams::get().wellMaxWater)
-        return std::min(consumers, wells);
-    return consumers;
+        return std::min(wanted, wells);
+    return wanted;
 }
 
 std::vector<MapPoint> AdvancedAIPlayer::wellCenters() const
@@ -52,6 +56,12 @@ std::vector<MapPoint> AdvancedAIPlayer::wellCenters() const
     {
         const std::vector<MapPoint> positions = positionsOf(bt);
         consumers.insert(consumers.end(), positions.begin(), positions.end());
+    }
+    if(consumers.empty())
+    {
+        // Die Bäckerei entsteht später bei der Mühle, und die beim Bauernhof
+        const std::vector<MapPoint> mills = positionsOf(BuildingType::Mill);
+        return mills.empty() ? positionsOf(BuildingType::Farm) : mills;
     }
     const std::vector<MapPoint> wells = positionsOf(BuildingType::Well);
     std::vector<MapPoint> withoutWell;
@@ -70,7 +80,9 @@ void AdvancedAIPlayer::giveUpNeedlessWell()
         return;
     nextWellCheckGF_ = currentGF_ + kInterval;
     const auto& wells = aii.getBuildings(BuildingType::Well);
-    if(countSites(BuildingType::Well) > 0 || static_cast<int>(wells.size()) <= wantedCount(BuildingType::Well)
+    // Hier zählt nur, wer schon da ist, nicht wie in wantedWells auch, wer noch geplant ist
+    const int neededWells = std::max(1, countWaterConsumers()) + economyGoals_.extra[BuildingType::Well];
+    if(countSites(BuildingType::Well) > 0 || static_cast<int>(wells.size()) <= neededWells
        || unusedStock(BuildingType::Well) < 2 * P.wellMaxWater)
         return;
     std::vector<MapPoint> consumers;

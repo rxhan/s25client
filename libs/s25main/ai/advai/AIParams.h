@@ -182,8 +182,8 @@ struct AIParams
     int inlandReserve = 0;         // Besatzung im Hinterland ohne Kaserne (0 = je ein Soldat), -1 = Regler mil4
     int duelStrength = 1;          // Kampfstärke nach Zweikampf-Chancen statt nach Trefferpunkten
     int wellPlan = 1;              // ein Brunnen je Bäckerei, Brauerei und Eselzucht statt einer für zwei
-    int wellsAtConsumers = 1;      // Brunnen nur für vorhandene Abnehmer und in deren Nähe, sonst wie wellPlan
-    int wellMaxWater = 30;         // ... und nur, solange nicht so viel Wasser ungenutzt im Lager liegt
+    int wellsAtConsumers = 1;      // Brunnen bei den Abnehmern, der erste schon vorher beim Hof, sonst wie wellPlan
+    int wellMaxWater = 30;         // ... und weitere nur, solange nicht so viel Wasser ungenutzt im Lager liegt
     int workplaceClearers = 2;     // so viele Hütten je Art machen Plätze für mittlere Häuser frei, 0 = aus
     int pauseForesters = 1;        // ... und Förster daneben pflanzen solange nicht nach
     int mineBalance = 1;           // Bergleute zwischen Kohle und Eisen umverteilen, wenn eines davon liegen bleibt

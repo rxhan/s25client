@@ -952,6 +952,20 @@ BOOST_DATA_TEST_CASE_F(DistantBakeryFixture, AdvancedAIBuildsWellNextToConsumer,
     BOOST_TEST(distance <= 4u);
 }
 
+// The bakery would have to wait for the first well, and it is going to be built near the farm
+BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsFirstWellBeforeConsumer, DistantBakeryFixture)
+{
+    const MapPoint farmPos = bakeryPos;
+    BOOST_TEST_REQUIRE(BuildingFactory::createBuilding(world, BuildingType::Farm, farmPos, curPlayer, Nation::Romans));
+    world.recalcBQAroundPointBig(farmPos);
+    BOOST_TEST_REQUIRE(runUntil(6000, [&] { return !getWellSites().empty(); }));
+    BOOST_TEST(world.calcDistance(getWellSites().front(), farmPos) <= 5u);
+    const BuildingRegister& blds = world.getPlayer(curPlayer).getBuildingRegister();
+    BOOST_TEST(!helpers::containsIf(blds.getBuildingSites(), [](const noBuildingSite* site) {
+        return site->getBuildingType() == BuildingType::Bakery;
+    }));
+}
+
 // Without any use for more water the wells only take away space
 BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpNeedlessWell, DistantBakeryFixture)
 {

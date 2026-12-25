@@ -1480,11 +1480,14 @@ int AdvancedAIPlayer::basicCount(BuildingType bt) const
         }
         case BuildingType::Well:
         {
-            if(AIParams::get().wellsAtConsumers != 0)
-                return wantedWells();
             const int waterConsumers = withoutExtra(BuildingType::Bakery)
                                        + std::max(total(BuildingType::Brewery), plannedBreweries())
                                        + plannedDonkeyBreeders() + addonWaterConsumers();
+            // Schon vor dem ersten Abnehmer: Wartet der Brunnen auf die Bäckerei, bleibt die KI anfangs zurück
+            if(AIParams::get().wellsAtConsumers != 0)
+                return total(BuildingType::Farm) > 0 || mines || countWaterConsumers() > 0 ?
+                         wantedWells(waterConsumers) :
+                         0;
             return (total(BuildingType::Farm) > 0 || mines) ?
                      std::max(1, AIParams::get().wellPlan != 0 ? waterConsumers : (waterConsumers + 1) / 2) :
                      0;
