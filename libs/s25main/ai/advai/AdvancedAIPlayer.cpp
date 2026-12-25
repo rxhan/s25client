@@ -1157,6 +1157,16 @@ bool AdvancedAIPlayer::missesFirstGoldMine() const
            && !goldYieldsToCoal();
 }
 
+bool AdvancedAIPlayer::keepsMinerForGold() const
+{
+    const int minMiners = AIParams::get().minersForNextGold;
+    if(total(BuildingType::GoldMine) == 0 || minMiners <= 0)
+        return missesFirstGoldMine();
+    // Kohle und Eisen stehen in der Bauliste vorn und bekämen sonst jeden neuen Bergmann
+    return maxWorkers(aii.getInventory(), Job::Miner) >= minMiners
+           && total(BuildingType::GoldMine) < wantedCount(BuildingType::GoldMine) && !goldYieldsToCoal();
+}
+
 int AdvancedAIPlayer::desiredCount(BuildingType bt) const
 {
     if(hasSurplus_[bt])
@@ -1174,18 +1184,22 @@ int AdvancedAIPlayer::desiredCount(BuildingType bt) const
         // Eisenerz nützt sie aber nichts. Bis zur Hälfte für Eisen freihalten.
         if(staffable < wanted)
             ironMines = std::max(ironMines, std::min(wantedCount(BuildingType::IronMine), miners / 2));
-        const bool keepsForGold = staffable < wanted && missesFirstGoldMine();
+        const bool keepsForGold = staffable < wanted && keepsMinerForGold();
         staffable -= std::max(0, ironMines - total(BuildingType::IronMine));
         if(keepsForGold)
             --staffable;
-    } else if(bt == BuildingType::IronMine && total(bt) > 0 && missesFirstGoldMine())
+    } else if(bt == BuildingType::IronMine && total(bt) > 0 && keepsMinerForGold())
         --staffable;
     else if(bt == BuildingType::Mint)
     {
         // Ohne Eisenschmelze gibt es auch keine neuen Schmelztiegel mehr. Bei sehr wenigen Schmelztiegeln muss einer
         // für Eisen reichen, sonst wartet das Gold zu lange auf die erste Münzprägerei
         const auto keepForIron = [&](int num) { return staffable - std::max(0, num - stock(Job::IronFounder)); };
-        const int numForIron = AIParams::get().cruciblesForIron;
+        int numForIron = AIParams::get().cruciblesForIron;
+        // Schmilzt schon jemand Eisen, bringt der nächste Schmelztiegel bei ungenutztem Gold mehr
+        const bool missesMint = total(bt) > 0 && total(BuildingType::GoldMine) > total(bt);
+        if(AIParams::get().mintPerGoldMine != 0 && missesMint && stock(Job::IronFounder) > 0)
+            numForIron = std::min(1, numForIron);
         staffable = std::max(keepForIron(numForIron), std::min(1, keepForIron(std::min(1, numForIron))));
     } else if(bt == BuildingType::GraniteMine)
         staffable -= isFirstMineMissing(BuildingType::CoalMine)
@@ -1631,11 +1645,11 @@ int AdvancedAIPlayer::basicCount(BuildingType bt) const
                 return stock(GoodType::Gold) > 0 ? 1 : withoutExtra(bt);
             if(AIParams::get().miningPlan == 0)
                 return std::min(1, goldMines);
-            // Eine Münzprägerei verarbeitet das Gold von etwa zwei Bergwerken. Bleibt
-            // trotzdem Gold liegen, kommt eine dazu.
+            // Ein gut versorgtes Goldbergwerk lastet eine Münzprägerei aus. Bleibt trotzdem
+            // Gold liegen, kommt eine dazu.
             const AIParams& P = AIParams::get();
             const int gold = stock(GoodType::Gold);
-            const int wanted = (goldMines + 1) / 2;
+            const int wanted = P.mintPerGoldMine != 0 ? goldMines : (goldMines + 1) / 2;
             if(gold < P.goldForNextMint || countSites(bt) > 0)
                 return wanted;
             // Ein großer Vorrat beschäftigt auch mehr Prägereien, als es Bergwerke gibt

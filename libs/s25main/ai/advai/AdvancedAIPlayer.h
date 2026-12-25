@@ -193,6 +193,8 @@ private:
     bool keepsMinerForIron() const;
     /// Gold liegt im eigenen Land, aber alle Bergleute graben nach Kohle und Eisen
     bool missesFirstGoldMine() const;
+    /// Ob Kohle- und Eisenbergwerke den nächsten Bergmann einem gewünschten Goldbergwerk überlassen
+    bool keepsMinerForGold() const;
     /// Reicht das Material für ein weiteres Gebäude? Zieht ab, was offene Baustellen
     /// noch brauchen und was für den Eröffnungsplan zurückgelegt ist. Verhindert, dass
     /// sich wenige Bretter auf viele Baustellen verteilen und keine fertig wird.

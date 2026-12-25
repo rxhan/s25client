@@ -1716,6 +1716,88 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsMoreMintsForUnusedGold, LargeWorldWithGC
     BOOST_TEST(mints.size() == 2u);
 }
 
+// A well supplied gold mine keeps one mint busy, so a second one must not wait for unused gold
+BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsOneMintPerGoldMine, LargeWorldWithGCExecution)
+{
+    for(const int y : {0, 4})
+        BuildingFactory::createBuilding(world, BuildingType::GoldMine, world.makeMapPoint(hqPos + Position(4, y)),
+                                        curPlayer, Nation::Romans);
+    world.initAfterLoad();
+    GoodsAndPeopleCounts goods;
+    goods.goods[GoodType::Boards] = 200;
+    goods.goods[GoodType::Stones] = 200;
+    goods.goods[GoodType::Coal] = 60;
+    goods.goods[GoodType::Crucible] = 2;
+    goods.people[Job::IronFounder] = 1;
+    goods.people[Job::Helper] = 50;
+    goods.people[Job::Builder] = 10;
+    goods.people[Job::Planer] = 10;
+    world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
+
+    const auto& mints = world.getPlayer(curPlayer).getBuildingRegister().getBuildings(BuildingType::Mint);
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    for(unsigned gf = 0; gf < 20000 && mints.size() < 2u; gf++)
+    {
+        em.executeNextGF();
+        ai.runGF(em.getCurrentGF(), true);
+        for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+            gc->execute(world, curPlayer);
+    }
+    BOOST_TEST(mints.size() == 2u);
+}
+
+// Coal and iron mines are planned first and would take every new miner, so there would never be a second gold mine
+BOOST_FIXTURE_TEST_CASE(AdvancedAIKeepsMinerForNextGoldMine, LargeWorldWithGCExecution)
+{
+    const auto mountain = world.getDescription().terrain.find(
+      [](const TerrainDesc& desc) { return desc.kind == TerrainKind::Mountain && desc.is(ETerrain::Mineable); });
+    BOOST_TEST_REQUIRE(!!mountain);
+    const auto addOre = [&](Position offset, ResourceType ore) {
+        for(const MapPoint& pt : world.getPointsInRadiusWithCenter(world.makeMapPoint(hqPos + offset), 2))
+        {
+            world.getNodeWriteable(pt).t1 = world.getNodeWriteable(pt).t2 = mountain;
+            world.setResource(pt, Resource(ore, 7));
+        }
+    };
+    addOre(Position(-6, 0), ResourceType::Gold);
+    addOre(Position(0, -7), ResourceType::Coal);
+    addOre(Position(0, 7), ResourceType::Iron);
+    world.initAfterLoad();
+    const auto addBuilding = [&](BuildingType type, Position offset) {
+        BuildingFactory::createBuilding(world, type, world.makeMapPoint(hqPos + offset), curPlayer, Nation::Romans);
+    };
+    for(const int y : {-6, -4, -2, 0, 2})
+        addBuilding(BuildingType::CoalMine, Position(7, y));
+    addBuilding(BuildingType::IronMine, Position(7, 4));
+    addBuilding(BuildingType::GoldMine, Position(7, 6));
+    // So many military buildings make further mines of each kind worthwhile
+    for(const int x : {-12, -9, 10})
+    {
+        for(const int y : {-8, -4, 0, 4, 8})
+            addBuilding(BuildingType::Barracks, Position(x, y));
+    }
+    GoodsAndPeopleCounts goods;
+    goods.goods[GoodType::Boards] = 200;
+    goods.goods[GoodType::Stones] = 200;
+    goods.goods[GoodType::Coal] = 20;
+    goods.people[Job::Helper] = 50;
+    goods.people[Job::Builder] = 10;
+    goods.people[Job::Planer] = 10;
+    goods.people[Job::Miner] = 8;
+    world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
+
+    const auto& goldMines = world.getPlayer(curPlayer).getBuildingRegister().getBuildings(BuildingType::GoldMine);
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    for(unsigned gf = 0; gf < 15000 && goldMines.size() < 2u; gf++)
+    {
+        em.executeNextGF();
+        ai.runGF(em.getCurrentGF(), true);
+        for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+            gc->execute(world, curPlayer);
+    }
+    BOOST_TEST(goldMines.size() == 2u);
+}
+
 // With only two crucibles one has to be enough for the iron, otherwise the gold would wait far too long for a mint
 BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsFirstMintWithFewCrucibles, LargeWorldWithGCExecution)
 {
