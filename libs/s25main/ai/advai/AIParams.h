@@ -77,6 +77,8 @@ struct AIParams
       12000; // Kam so lange kein Seeangriff zustande, Lager mit halb so vielen Soldaten angreifen, 0 = nie
     int keepHarborGarrison = 1; // Militärgebäude, aus denen Schiffe Angreifer holen, nicht für andere aufgeben
     int roadsViaOutposts = 1;   // Wartet eine Armee, Straßen notfalls an der Fahne eines Militärgebäudes beginnen
+    int scoutsForShips = 1;     // Sobald ein Hafen steht, gehen die Erkunder für ein Schiff vor Jägern
+    int clearBridgehead = 1;    // Eroberte Militärgebäude abreißen, die am Brückenkopf den Hafenplatz verbauen
     int recallShips = 1; // Schiffe zurückholen, die vor einer fremden Küste liegen und dort die Erkundung verhindern
     int concentrateOverseas = 1; // Hinterland auch dann räumen, wenn die Front jenseits des Meeres liegt
     int reserveStock = 8;        // so viele Bretter und Steine auch in einem zweiten Lager halten, 0 = aus
@@ -262,11 +264,12 @@ struct AIParams
     int harborSpotWeight = 80;   // Zuschlag für Militärgebäude, die den ersten Hafenplatz einnehmen
     int colonyWeight = 60;       // Zuschlag für Militärgebäude in Kolonien, sonst bleiben sie beim Hafen stehen
     int maxShips = 6;
-    int maxShipsBySea = 12;     // ... wenn der Gegner nur per Schiff erreichbar ist
-    int harborGarrison = 24;    // so viele Soldaten sollen am Hafen für Seeangriffe Platz haben
-    int harborArmy = 30;        // ab so vielen Soldaten ohne Aufgabe auch ohne Front an Land, 0 = nur, wenn der Gegner
-                                // allein per Schiff zu erreichen ist
-    int maxHarborGarrison = 80; // ... und bis zu so viele, wenn im Lager Soldaten ohne Platz warten
+    int maxShipsBySea = 12;  // ... wenn der Gegner nur per Schiff erreichbar ist
+    int harborGarrison = 24; // so viele Soldaten sollen am Hafen für Seeangriffe Platz haben
+    int harborArmy = 30;     // ab so vielen Soldaten ohne Aufgabe auch ohne Front an Land, 0 = nur, wenn der Gegner
+                             // allein per Schiff zu erreichen ist
+    int harborArmyBesidesFront = 60; // ab so vielen auch neben einer Front an Land, 0 = nur ohne Front
+    int maxHarborGarrison = 80;      // ... und bis zu so viele, wenn im Lager Soldaten ohne Platz warten
     int maxSitesOverseas = 8; // Betriebe, die jenseits des Meeres gleichzeitig im Bau sein dürfen (0 = beliebig viele)
     int seaMinAttackers = 5;  // kleinere Landungen lohnen die Überfahrt nicht
     int coalLandWeight = 3;   // Zuschlag je freiem Kohlefeld, wenn der Gegner nur per Schiff kommt, 0 = aus
@@ -394,6 +397,8 @@ private:
         getI("seaProbeAfterGF", p.seaProbeAfterGF);
         getI("keepHarborGarrison", p.keepHarborGarrison);
         getI("roadsViaOutposts", p.roadsViaOutposts);
+        getI("scoutsForShips", p.scoutsForShips);
+        getI("clearBridgehead", p.clearBridgehead);
         getI("recallShips", p.recallShips);
         getI("concentrateOverseas", p.concentrateOverseas);
         getI("reserveStock", p.reserveStock);
@@ -566,6 +571,7 @@ private:
         getI("harborGarrison", p.harborGarrison);
         getI("maxHarborGarrison", p.maxHarborGarrison);
         getI("harborArmy", p.harborArmy);
+        getI("harborArmyBesidesFront", p.harborArmyBesidesFront);
         getI("maxSitesOverseas", p.maxSitesOverseas);
         getI("seaMinAttackers", p.seaMinAttackers);
         getI("coalLandWeight", p.coalLandWeight);

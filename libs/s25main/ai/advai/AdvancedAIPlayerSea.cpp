@@ -183,12 +183,16 @@ bool AdvancedAIPlayer::fightsFromHarbors() const
     if(hasEnemyOnlyBySea())
         return true;
     // Ist der Landweg weit, wartet die Armee sonst stundenlang im Lager auf die erste Front
-    const int minIdle = AIParams::get().harborArmy;
-    return minIdle > 0 && allowsSeaAttacks() && ggs.isEnabled(AddonId::SEA_ATTACK) && !aii.getHarbors().empty()
-           && idleSoldiers() >= minIdle
-           && !helpers::containsIf(aii.getMilitaryBuildings(), [](const nobMilitary* building) {
-                  return building->getFrontierDistance() == FrontierDistance::Near;
-              });
+    const AIParams& P = AIParams::get();
+    if(P.harborArmy <= 0 || !allowsSeaAttacks() || !ggs.isEnabled(AddonId::SEA_ATTACK) || aii.getHarbors().empty())
+        return false;
+    // Findet eine große Armee an der Front keinen Platz, ist diese zu schmal
+    const int numIdle = idleSoldiers();
+    if(P.harborArmyBesidesFront > 0 && numIdle >= P.harborArmyBesidesFront)
+        return true;
+    return numIdle >= P.harborArmy && !helpers::containsIf(aii.getMilitaryBuildings(), [](const nobMilitary* building) {
+               return building->getFrontierDistance() == FrontierDistance::Near;
+           });
 }
 
 bool AdvancedAIPlayer::enemyCanLand() const
@@ -393,7 +397,51 @@ void AdvancedAIPlayer::clearHarborSpots()
                && !gwb.getSpecObj<noBuilding>(buildingPt) && !gwb.getSpecObj<noBuildingSite>(buildingPt))
                 aii.DestroyFlag(flag);
         }
+        clearBridgeheadSpot(harborId);
     }
+}
+
+void AdvancedAIPlayer::clearBridgeheadSpot(HarborId harborId)
+{
+    // Ohne Hafen kommt kein Nachschub zu eroberten Gebäuden
+    const MapPoint spot = gwb.getHarborPoint(harborId);
+    if(AIParams::get().clearBridgehead == 0 || aii.getHarbors().empty() || aii.getNumShips() == 0
+       || gwb.getNO(spot)->getBM() != BlockingManner::None || bridgeheadBuildings(harborId) < 2
+       || helpers::containsIf(aii.getHarbors(),
+                              [&](const nobHarborBuilding* harbor) { return isNextToHarbor(*harbor, spot); }))
+        return;
+    const nobMilitary* blocking = nullptr;
+    for(const MapPoint pt : collectPoints(spot, 2))
+    {
+        const BlockingManner bm = gwb.getNO(pt)->getBM();
+        // Bäume und Steine daneben verhindern den Hafen auch ohne das Gebäude
+        if(bm == BlockingManner::Tree || bm == BlockingManner::FlagsAround)
+        {
+            if(gwb.calcDistance(pt, spot) == 1)
+                return;
+        } else if(bm == BlockingManner::Building)
+        {
+            const auto* building = gwb.getSpecObj<nobMilitary>(pt);
+            if(blocking || !building || building->getPlayer() != playerId)
+                return;
+            blocking = building;
+        }
+    }
+    if(!blocking)
+        return;
+    // Der Platz muss danach noch uns gehören
+    unsigned ownDistance = UINT_MAX;
+    unsigned enemyDistance = UINT_MAX;
+    for(const nobBaseMilitary* building : gwb.lookForMilitaryBuildings(spot, 2))
+    {
+        const unsigned distance = gwb.calcDistance(building->getPos(), spot);
+        if(building == blocking || distance > building->getMilitaryRadius())
+            continue;
+        unsigned& nearest = building->getPlayer() == playerId ? ownDistance : enemyDistance;
+        nearest = std::min(nearest, distance);
+    }
+    if(ownDistance < enemyDistance)
+        aii.DestroyBuilding(blocking);
 }
 
 unsigned AdvancedAIPlayer::numStoredSoldiers() const
@@ -828,6 +876,15 @@ unsigned AdvancedAIPlayer::numShipsHidingCoast() const
     }));
 }
 
+int AdvancedAIPlayer::missingScoutsForShip() const
+{
+    if(AIParams::get().scoutsForShips == 0 || aii.getHarbors().empty() || !allowsSeaAttacks()
+       || !ggs.isEnabled(AddonId::SEA_ATTACK))
+        return 0;
+    const int available = stock(Job::Scout) - countBuildings(BuildingType::LookoutTower);
+    return std::max(0, static_cast<int>(ggs.getNumScoutsExpedition()) - available);
+}
+
 void AdvancedAIPlayer::scoutEnemyCoast()
 {
     // Entscheidet sich die Partie an Land, wird nur nebenbei gespäht
@@ -869,7 +926,7 @@ void AdvancedAIPlayer::scoutEnemyCoast()
             const SeaId seaId = gwb.getSeaId(harbor->getHarborPosID(), dir);
             if(seaId && static_cast<int>(gwb.getNumSoldiersForSeaAttackAtSea(playerId, seaId)) >= minAttackers)
             {
-                if(!isThorough || !sendScoutsAway(*harbor))
+                if((!isThorough && AIParams::get().scoutsForShips == 0) || !sendScoutsAway(*harbor))
                 {
                     aii.StartStopExplorationExpedition(harbor->getPos(), true);
                     explorationStartGF_ = currentGF_;

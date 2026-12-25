@@ -1032,55 +1032,108 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIFoundsColony, ShipAndHarborsReadyFixture<2>)
 }
 
 // Conquered buildings on the enemy's island are cut off, only a harbor there can bring reinforcements
-BOOST_FIXTURE_TEST_CASE(AdvancedAISuppliesBridgehead, ShipAndHarborsReadyFixture<2>)
+namespace {
+/// We conquered a building on the island of the enemy, who keeps the other side of it
+struct BridgeheadFixture : ShipAndHarborsReadyFixture<2>
 {
-    initGameRNG();
-    const MapPoint islandPos = world.getPlayer(1).getHQPos();
-    // Split the island: West is conquered, East belongs to the enemy
-    const auto occupy = [this](const MapPoint pos, const BuildingType type, const unsigned char player) {
+    const MapPoint islandPos;
+    nobMilitary* bridgehead;
+    advai::AdvancedAIPlayer ai;
+
+    BridgeheadFixture()
+        : islandPos(world.getPlayer(1).getHQPos()), bridgehead(nullptr), ai(curPlayer, world, AI::Level::Hard)
+    {
+        initGameRNG();
+        // Split the island: West is conquered, East belongs to the enemy
+        occupy(world.makeMapPoint(islandPos + Position(5, 0)), BuildingType::Barracks, 1);
+        destroyBldAndFire(world, islandPos);
+        bridgehead = occupy(world.makeMapPoint(islandPos - Position(4, 0)), BuildingType::Watchtower, curPlayer);
+        BOOST_TEST_REQUIRE(bridgehead->getNumTroops() == 1u);
+        BOOST_TEST_REQUIRE(!world.getPlayer(1).isDefeated());
+
+        GoodsAndPeopleCounts goods;
+        goods[GoodType::Boards] = 200;
+        goods[GoodType::Stones] = 200;
+        goods[Job::Builder] = 5;
+        goods[Job::Helper] = 50;
+        goods[Job::Private] = 50;
+        for(nobHarborBuilding* harbor : getHarbors())
+        {
+            harbor->addToInventory(goods, true);
+            world.recalcBQAroundPointBig(harbor->getPos());
+        }
+    }
+
+    const std::list<nobHarborBuilding*>& getHarbors() const
+    {
+        return world.getPlayer(curPlayer).getBuildingRegister().getHarbors();
+    }
+
+    bool hasHarborOnIsland() const
+    {
+        return helpers::containsIf(getHarbors(), [&](const nobHarborBuilding* harbor) {
+            return world.calcDistance(harbor->getPos(), islandPos) <= 8u;
+        });
+    }
+
+    nobMilitary* occupy(const MapPoint pos, const BuildingType type, const unsigned char player)
+    {
         auto* bld =
           static_cast<nobMilitary*>(BuildingFactory::createBuilding(world, type, pos, player, Nation::Romans));
         auto& soldier = world.addFigure(pos, std::make_unique<nofPassiveSoldier>(pos, player, bld, bld, 0));
         world.getPlayer(player).increaseInventoryJob(soldier.getJobType(), 1);
         bld->addPassiveSoldier(world.removeFigure(pos, soldier));
         return bld;
-    };
-    occupy(world.makeMapPoint(islandPos + Position(5, 0)), BuildingType::Barracks, 1);
-    destroyBldAndFire(world, islandPos);
-    const nobMilitary* bridgehead =
-      occupy(world.makeMapPoint(islandPos - Position(4, 0)), BuildingType::Watchtower, curPlayer);
-    BOOST_TEST_REQUIRE(bridgehead->getNumTroops() == 1u);
-    BOOST_TEST_REQUIRE(!world.getPlayer(1).isDefeated());
-
-    const GamePlayer& player = world.getPlayer(curPlayer);
-    const BuildingRegister& buildings = player.getBuildingRegister();
-    GoodsAndPeopleCounts goods;
-    goods[GoodType::Boards] = 200;
-    goods[GoodType::Stones] = 200;
-    goods[Job::Builder] = 5;
-    goods[Job::Helper] = 50;
-    goods[Job::Private] = 50;
-    for(nobHarborBuilding* harbor : buildings.getHarbors())
-    {
-        harbor->addToInventory(goods, true);
-        world.recalcBQAroundPointBig(harbor->getPos());
     }
 
-    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
-    for(unsigned gf = 0; gf < 30000 && bridgehead->getNumTroops() < 3u; gf++)
+    template<class T_Predicate>
+    void runUntil(unsigned maxGFs, T_Predicate&& predicate)
     {
-        em.executeNextGF();
-        ai.runGF(em.getCurrentGF(), true);
-        for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
-            gc->execute(world, curPlayer);
+        for(unsigned gf = 0; gf < maxGFs && !predicate(); gf++)
+        {
+            em.executeNextGF();
+            ai.runGF(em.getCurrentGF(), true);
+            for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+                gc->execute(world, curPlayer);
+        }
     }
-    BOOST_TEST(helpers::containsIf(buildings.getHarbors(), [&](const nobHarborBuilding* harbor) {
-        return world.calcDistance(harbor->getPos(), islandPos) <= 8u;
-    }));
+};
+} // namespace
+
+BOOST_FIXTURE_TEST_CASE(AdvancedAISuppliesBridgehead, BridgeheadFixture)
+{
+    runUntil(30000, [&] { return bridgehead->getNumTroops() >= 3u; });
+    BOOST_TEST(hasHarborOnIsland());
     BOOST_TEST(bridgehead->getNumTroops() >= 3u);
 }
 
-// Without an enemy harbor the land at home is safe, so its soldiers are of more use at the front on the other island
+// A second conquered building is too close to the only harbor spot
+BOOST_FIXTURE_TEST_CASE(AdvancedAIRemovesGarrisonBlockingHarborOfBridgehead, BridgeheadFixture)
+{
+    MapPoint spot = MapPoint::invalid();
+    for(const HarborId harborId : helpers::idRange<HarborId>(world.getNumHarborPoints()))
+    {
+        if(world.calcDistance(world.getHarborPoint(harborId), islandPos) <= 8u
+           && world.getNode(world.getHarborPoint(harborId)).owner == curPlayer + 1)
+            spot = world.getHarborPoint(harborId);
+    }
+    BOOST_TEST_REQUIRE(spot.isValid());
+    BOOST_TEST_REQUIRE(world.getBQ(spot, curPlayer) == BuildingQuality::Harbor);
+    const std::vector<MapPoint> pts = world.getPointsInRadius(spot, 2);
+    const auto itPos = helpers::findIf(pts, [&](const MapPoint pt) {
+        return world.calcDistance(pt, spot) == 2 && canUseBq(world.getBQ(pt, curPlayer), BuildingQuality::Hut);
+    });
+    BOOST_TEST_REQUIRE((itPos != pts.end()));
+    const MapPoint blockingPos = *itPos;
+    occupy(blockingPos, BuildingType::Barracks, curPlayer);
+    world.recalcBQAroundPointBig(blockingPos);
+    BOOST_TEST_REQUIRE(world.getBQ(spot, curPlayer) != BuildingQuality::Harbor);
+
+    runUntil(30000, [&] { return hasHarborOnIsland(); });
+    BOOST_TEST(!world.getSpecObj<nobMilitary>(blockingPos));
+    BOOST_TEST(hasHarborOnIsland());
+}
+
 BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpHinterlandForFrontOverseas, ShipAndHarborsReadyFixture<2>)
 {
     initGameRNG();
@@ -1873,7 +1926,7 @@ struct HomeHarborFixture : SeaWorldWide
         world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
     }
 
-    void occupy(const BuildingType type, const MapPoint pos, unsigned numSoldiers = 1)
+    nobMilitary* occupy(const BuildingType type, const MapPoint pos, unsigned numSoldiers = 1)
     {
         auto* bld =
           static_cast<nobMilitary*>(BuildingFactory::createBuilding(world, type, pos, curPlayer, Nation::Romans));
@@ -1884,6 +1937,7 @@ struct HomeHarborFixture : SeaWorldWide
             world.getPlayer(curPlayer).increaseInventoryJob(soldier.getJobType(), 1);
             bld->addPassiveSoldier(world.removeFigure(pos, soldier));
         }
+        return bld;
     }
 
     template<class T_Predicate>
@@ -1911,6 +1965,27 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIFillsHarborGarrisonsWithIdleArmy, HomeHarborFi
     addGoods(60);
     runUntil(1000, isFilled);
     BOOST_TEST(isFilled());
+}
+
+// The front is too narrow for such an army
+BOOST_FIXTURE_TEST_CASE(AdvancedAIFillsHarborGarrisonsBesidesFront, HomeHarborFixture)
+{
+    const GamePlayer& player = world.getPlayer(curPlayer);
+    const auto isFilled = [&] { return player.getMilitarySetting(6) == MILITARY_SETTINGS_SCALE[6]; };
+    const std::vector<MapPoint> pts = world.getPointsInRadius(hqPos, 8);
+    const auto itPos = helpers::findIf(pts, [&](const MapPoint pt) {
+        return world.calcDistance(pt, hqPos) >= 5 && world.getBQ(pt, curPlayer) == BuildingQuality::Castle;
+    });
+    BOOST_TEST_REQUIRE((itPos != pts.end()));
+    nobMilitary* outpost = occupy(BuildingType::Barracks, *itPos);
+    outpost->newEnemyMilitaryBuilding(FrontierDistance::Near);
+    addGoods(40);
+    runUntil(1000, [] { return false; });
+    BOOST_TEST(!isFilled());
+    addGoods(40);
+    runUntil(1000, isFilled);
+    BOOST_TEST(isFilled());
+    BOOST_TEST((outpost->getFrontierDistance() == FrontierDistance::Near));
 }
 
 BOOST_FIXTURE_TEST_CASE(AdvancedAIKeepsFortressAtHarbor, HomeHarborFixture)
@@ -1966,6 +2041,20 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsShipyardFurtherAway, HomeHarborFixture)
     };
     runUntil(5000, hasShipyard);
     BOOST_TEST(hasShipyard());
+}
+
+// Without scouts no ship finds the enemy
+BOOST_FIXTURE_TEST_CASE(AdvancedAIMakesBowsForScoutsOfShips, HomeHarborFixture)
+{
+    addGoods(5);
+    const GamePlayer& player = world.getPlayer(curPlayer);
+    runUntil(2000, [] { return false; });
+    BOOST_TEST(player.getToolPriority(Tool::Bow) > 0u);
+    GoodsAndPeopleCounts goods;
+    goods[Job::Scout] = ggs.getNumScoutsExpedition();
+    world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
+    runUntil(2000, [] { return false; });
+    BOOST_TEST(player.getToolPriority(Tool::Bow) == 0u);
 }
 
 // The harbor would wait forever for the missing scout, and without a target the whole army stays at home

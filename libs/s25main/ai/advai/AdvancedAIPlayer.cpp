@@ -1117,6 +1117,9 @@ int AdvancedAIPlayer::staffableCount(BuildingType bt) const
     for(const BuildingType other : helpers::enumRange<BuildingType>())
         if(other != bt && BLD_WORK_DESC[other].job == job && *job != Job::Helper)
             n -= total(other);
+    // Sie brauchen dasselbe Werkzeug. Ohne Erkunder findet kein Schiff den Gegner
+    if(bt == BuildingType::Hunter)
+        n -= missingScoutsForShip();
     return std::max(0, n);
 }
 
@@ -4570,6 +4573,7 @@ void AdvancedAIPlayer::adjustToolProduction()
     }
     if(P.toolPlan != 0)
         limitToolDemand(demand);
+    demand[Tool::Bow] = std::max(demand[Tool::Bow], missingScoutsForShip() - stock(GoodType::Bow));
     int toolPressure = 0;
     int basicToolPressure = 0;
     for(const Tool t : helpers::enumRange<Tool>())
