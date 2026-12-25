@@ -1736,6 +1736,8 @@ bool AdvancedAIPlayer::placeNear(BuildingType bt, const std::vector<MapPoint>& c
 
     const ChainInfo& ci = chainOf(bt);
     const bool canSupplyOverseas = BuildingProperties::isMilitary(bt) || !hasEnoughSitesOverseas();
+    if(!BuildingProperties::isMilitary(bt) && !ci.isMine)
+        reserveMilitarySpots();
 
     // Alle geeigneten BauplÃ¤tze sammeln (nicht nur den besten), nach Score
     // sortieren und der Reihe nach versuchen, bis die StraÃŸenanbindung klappt.
@@ -1777,7 +1779,8 @@ bool AdvancedAIPlayer::placeNear(BuildingType bt, const std::vector<MapPoint>& c
         if(!canSupplyOverseas && !onSameLand(pt, startPositions_[playerId]))
             continue;
         if(isNearPendingSite(pt) || isReservedForHarbor(bt, pt) || !placementAllowed(bt, pt)
-           || (!BuildingProperties::isMilitary(bt) && isVacatedForMilitary(pt))
+           || (!BuildingProperties::isMilitary(bt)
+               && (isVacatedForMilitary(pt) || (!ci.isMine && isReservedForMilitary(pt))))
            || (bt == BuildingType::Forester && (isNearClearing(pt) || isNearBlockingTree(pt))))
             continue; // typ-spezifischer Freiraum/Abstand (z.B. Bauernhof)
         if(minDistToWarehouse > 0)

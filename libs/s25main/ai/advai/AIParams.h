@@ -145,7 +145,9 @@ struct AIParams
     int joinCutOffLand = 2;   // Land ohne Verbindung zum Wegenetz anschließen, 2 = auch hinter dichtem Wald, 0 = aus
     int earlyGoldMine = 1;    // einen Bergmann für das erste Goldbergwerk freihalten
     int cruciblesForIron = 2; // so viele Schmelztiegel lassen die Münzprägereien den Eisenschmelzen übrig
-    int coalForReachableIron = 1; // Kohlebergwerke nur für Eisen planen, das es im eigenen Land gibt, 0 = aus
+    int coalForReachableIron = 1;       // Kohlebergwerke nur für Eisen planen, das es im eigenen Land gibt, 0 = aus
+    int reservedMilitarySpots = 3;      // so viele Plätze für Militärgebäude nicht mit Betrieben verbauen, 0 = aus
+    int reserveSpotsUntilMilitary = 10; // ... solange es weniger Militärgebäude gibt
     int openingSawmills = 2; // so viele Sägewerke gleich zu Beginn, auch bei wenigen Bäumen, 0 = nach Baumbestand
     int firstMinesFirst = 1; // Bretter zuerst für das erste Eisen- und das erste Kohlebergwerk, 0 = aus
     // Ohne Gold im eigenen Land zuerst dorthin ausbreiten: 1 = sobald es ein Kohle- und ein Eisenbergwerk gibt,
@@ -445,6 +447,8 @@ private:
         getI("cruciblesForIron", p.cruciblesForIron);
         getI("claimFirstGold", p.claimFirstGold);
         getI("firstMinesFirst", p.firstMinesFirst);
+        getI("reservedMilitarySpots", p.reservedMilitarySpots);
+        getI("reserveSpotsUntilMilitary", p.reserveSpotsUntilMilitary);
         getI("openingSawmills", p.openingSawmills);
         getI("coalForReachableIron", p.coalForReachableIron);
         getI("goldApproachWeight", p.goldApproachWeight);
