@@ -113,6 +113,11 @@ private:
     void giveUpBlockingBuilding(const std::vector<MapPoint>& sites);
     /// Wurde der Platz gerade für ein Militärgebäude geräumt?
     bool isVacatedForMilitary(MapPoint pt) const;
+    /// Sucht die besten Plätze für die nächsten Militärgebäude. Auf engem Startgelände verbauen Betriebe sie sonst
+    void reserveMilitarySpots();
+    bool isReservedForMilitary(MapPoint pt) const;
+    std::vector<MapPoint> militarySpots_;
+    unsigned militarySpotsGF_ = 0;
     /// Räumt Bäume und Granit weg, wenn sie alle Plätze für neue Militärgebäude versperren
     void clearMilitarySites(bool foundMilitarySite);
     /// Baut eine Hütte dort, wo sie am schnellsten die meisten Plätze frei macht

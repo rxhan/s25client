@@ -1719,6 +1719,63 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIPlansCoalForReachableIron, LargeWorldWithGCExe
     BOOST_TEST(numCoalMines == 2u);
 }
 
+// Next to mountains there are only a few places for military buildings, so workshops must not take the last one
+BOOST_FIXTURE_TEST_CASE(AdvancedAIKeepsSpotsForMilitary, LargeWorldWithGCExecution)
+{
+    const auto mountain = world.getDescription().terrain.find(
+      [](const TerrainDesc& desc) { return desc.kind == TerrainKind::Mountain && desc.is(ETerrain::Mineable); });
+    BOOST_TEST_REQUIRE(!!mountain);
+    // Leave some space around the HQ and at two places close to the border
+    const std::array<MapPoint, 2> borderSpots{world.makeMapPoint(hqPos - Position(7, 0)),
+                                              world.makeMapPoint(hqPos + Position(7, 0))};
+    for(const MapPoint& pt : world.getPointsInRadiusWithCenter(hqPos, 9))
+    {
+        const bool atBorder =
+          helpers::containsIf(borderSpots, [&](const MapPoint spot) { return world.calcDistance(pt, spot) <= 2; });
+        if(world.calcDistance(pt, hqPos) > 2 && !atBorder)
+            world.getNodeWriteable(pt).t1 = world.getNodeWriteable(pt).t2 = mountain;
+    }
+    world.initAfterLoad();
+    auto* hq = world.getSpecObj<nobBaseWarehouse>(hqPos);
+    BOOST_TEST_REQUIRE(hq);
+    GoodsAndPeopleCounts goods;
+    // Not enough for everything at once, so the second military building has to wait
+    goods.goods[GoodType::Boards] = 12;
+    goods.goods[GoodType::Stones] = 200;
+    goods.people[Job::Helper] = 50;
+    goods.people[Job::Builder] = 10;
+    goods.people[Job::Planer] = 10;
+    goods.people[Job::Private] = 20;
+    goods.people[Job::Carpenter] = 2;
+    goods.people[Job::Woodcutter] = 4;
+    goods.people[Job::Forester] = 2;
+    goods.people[Job::Stonemason] = 2;
+    hq->addToInventory(goods, true);
+
+    const BuildingRegister& blds = world.getPlayer(curPlayer).getBuildingRegister();
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    const auto isMilitaryAt = [&](const MapPoint spot) {
+        const auto& sites = blds.getBuildingSites();
+        const auto& military = blds.getMilitaryBuildings();
+        return helpers::containsIf(sites,
+                                   [&](const noBuildingSite* site) {
+                                       return BuildingProperties::isMilitary(site->getBuildingType())
+                                              && world.calcDistance(site->getPos(), spot) <= 2;
+                                   })
+               || helpers::containsIf(
+                 military, [&](const nobMilitary* bld) { return world.calcDistance(bld->getPos(), spot) <= 2; });
+    };
+    const auto numMilitarySpots = [&]() { return std::count_if(borderSpots.begin(), borderSpots.end(), isMilitaryAt); };
+    for(unsigned gf = 0; gf < 6000 && numMilitarySpots() < 2; gf++)
+    {
+        em.executeNextGF();
+        ai.runGF(em.getCurrentGF(), true);
+        for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+            gc->execute(world, curPlayer);
+    }
+    BOOST_TEST(numMilitarySpots() == 2);
+}
+
 // With only two miners a granite mine must not take the one needed for the first weapons
 BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpGraniteMineForIron, LargeWorldWithGCExecution)
 {
