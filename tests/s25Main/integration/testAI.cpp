@@ -1053,6 +1053,38 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIFeedsCoalMinesIfOreIsLeft, BiggerWorldWithGCEx
     BOOST_TEST(getFoodShare(BuildingType::CoalMine) == 10u);
 }
 
+// Swords without beer never become soldiers, so the brewery gets the grain before the mills
+BOOST_FIXTURE_TEST_CASE(AdvancedAIPrefersBreweryIfSwordsAreLeft, BiggerWorldWithGCExecution)
+{
+    auto* hq = world.getSpecObj<nobBaseWarehouse>(hqPos);
+    BOOST_TEST_REQUIRE(hq);
+    const GamePlayer& player = world.getPlayer(curPlayer);
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    const auto getGrainShare = [&](const BuildingType consumer) {
+        for(unsigned gf = 0; gf < 2000; gf++)
+        {
+            em.executeNextGF();
+            ai.runGF(em.getCurrentGF(), true);
+            for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+                gc->execute(world, curPlayer);
+        }
+        VisualSettings settings;
+        player.fillVisualSettings(settings);
+        for(unsigned i = 0; i < distributionMap.size(); i++)
+        {
+            if(std::get<0>(distributionMap[i]) == GoodType::Grain && std::get<1>(distributionMap[i]) == consumer)
+                return static_cast<unsigned>(settings.distribution[i]);
+        }
+        return 0u; // LCOV_EXCL_LINE
+    };
+    BOOST_TEST(getGrainShare(BuildingType::Brewery) < getGrainShare(BuildingType::Mill));
+
+    GoodsAndPeopleCounts goods;
+    goods.goods[GoodType::Sword] = 5;
+    hq->addToInventory(goods, true);
+    BOOST_TEST(getGrainShare(BuildingType::Brewery) > getGrainShare(BuildingType::Mill));
+}
+
 // Military buildings without soldiers don't gain any land
 BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsOnlyMilitaryItCanOccupy, LargeWorldWithGCExecution)
 {
@@ -1944,6 +1976,60 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsFirstMintOnSpotForMilitary, LargeWorldWi
             gc->execute(world, curPlayer);
     }
     BOOST_TEST(isMintAtSpot());
+}
+
+// Swords without beer never become soldiers, so one of the armories has to give way to the first brewery
+BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpArmoryForBrewery, LargeWorldWithGCExecution)
+{
+    ggs.startWares = StartWares::VLow; // Otherwise it grows the economy before making soldiers
+    const std::array<MapPoint, 2> armorySpots{world.makeMapPoint(hqPos + Position(4, 0)),
+                                              world.makeMapPoint(hqPos - Position(4, 0))};
+    for(const MapPoint spot : armorySpots)
+        BuildingFactory::createBuilding(world, BuildingType::Armory, spot, curPlayer, Nation::Romans);
+    for(const Position offset : {Position(-6, -6), Position(0, -6), Position(6, -6)})
+    {
+        BuildingFactory::createBuilding(world, BuildingType::Farm, world.makeMapPoint(hqPos + offset), curPlayer,
+                                        Nation::Romans);
+    }
+    BuildingFactory::createBuilding(world, BuildingType::Ironsmelter, world.makeMapPoint(hqPos + Position(-3, 5)),
+                                    curPlayer, Nation::Romans);
+    BuildingFactory::createBuilding(world, BuildingType::Well, world.makeMapPoint(hqPos + Position(3, 5)), curPlayer,
+                                    Nation::Romans);
+    const auto mountain = world.getDescription().terrain.find(
+      [](const TerrainDesc& desc) { return desc.kind == TerrainKind::Mountain && desc.is(ETerrain::Mineable); });
+    BOOST_TEST_REQUIRE(!!mountain);
+    // Apart from the HQ and the armories there is no place for another building
+    RTTR_FOREACH_PT(MapPoint, world.getSize())
+    {
+        const bool atArmory =
+          helpers::containsIf(armorySpots, [&](const MapPoint spot) { return world.calcDistance(pt, spot) <= 1; });
+        if(world.calcDistance(pt, hqPos) > 1 && !atArmory)
+            world.getNodeWriteable(pt).t1 = world.getNodeWriteable(pt).t2 = mountain;
+    }
+    world.initAfterLoad();
+    auto* hq = world.getSpecObj<nobBaseWarehouse>(hqPos);
+    BOOST_TEST_REQUIRE(hq);
+    GoodsAndPeopleCounts goods;
+    goods.goods[GoodType::Boards] = 200;
+    goods.goods[GoodType::Stones] = 200;
+    goods.goods[GoodType::Sword] = 20;
+    goods.people[Job::Helper] = 50;
+    goods.people[Job::Builder] = 10;
+    goods.people[Job::Planer] = 10;
+    goods.people[Job::Brewer] = 1;
+    hq->addToInventory(goods, true);
+
+    const BuildingRegister& blds = world.getPlayer(curPlayer).getBuildingRegister();
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    const auto& armories = blds.getBuildings(BuildingType::Armory);
+    for(unsigned gf = 0; gf < 6000 && armories.size() == 2u; gf++)
+    {
+        em.executeNextGF();
+        ai.runGF(em.getCurrentGF(), true);
+        for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+            gc->execute(world, curPlayer);
+    }
+    BOOST_TEST(armories.size() == 1u);
 }
 
 struct TwoMinersFixture : LargeWorldWithGCExecution

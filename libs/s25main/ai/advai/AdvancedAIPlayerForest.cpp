@@ -245,6 +245,37 @@ bool AdvancedAIPlayer::isFirstMintUrgent() const
            && stock(GoodType::Coal) >= P.firstMintMinGold && numMilitary() >= P.firstMintMinMilitary;
 }
 
+bool AdvancedAIPlayer::isFirstBreweryUrgent() const
+{
+    const int minSwords = AIParams::get().swordsForBrewerySpot;
+    return minSwords > 0 && total(BuildingType::Brewery) == 0
+           && stock(GoodType::Sword) - stock(GoodType::Beer) >= minSwords;
+}
+
+void AdvancedAIPlayer::buildFirstBrewery()
+{
+    constexpr auto brewery = BuildingType::Brewery;
+    if(AIParams::get().swordsForBrewerySpot == 0 || total(brewery) > 0 || desiredCount(brewery) <= 0
+       || !canAfford(brewery) || buildBuilding(brewery) || !isFirstBreweryUrgent() || currentGF_ < nextGiveUpGF_)
+        return;
+    // Ohne Bier nützt keine Schmiede etwas, von den anderen genügt vorerst einer
+    for(const BuildingType bt : {BuildingType::Armory, BuildingType::Metalworks, BuildingType::Mill,
+                                 BuildingType::Bakery, BuildingType::Sawmill})
+    {
+        const auto& buildings = aii.getBuildings(bt);
+        if(buildings.size() < 2)
+            continue;
+        const nobUsual* worst =
+          *std::min_element(buildings.begin(), buildings.end(), [](const nobUsual* lhs, const nobUsual* rhs) {
+              return lhs->getProductivity() < rhs->getProductivity();
+          });
+        constexpr unsigned kWaitGF = 6000; // bis der Platz frei ist
+        aii.DestroyBuilding(worst->getPos());
+        nextGiveUpGF_ = currentGF_ + kWaitGF;
+        return;
+    }
+}
+
 void AdvancedAIPlayer::clearObstacles(BuildingType bt, std::vector<MapPoint> obstacles,
                                       const std::vector<int>& numBlockedSites, int maxHuts)
 {

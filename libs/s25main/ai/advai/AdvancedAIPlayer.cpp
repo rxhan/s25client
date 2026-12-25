@@ -904,6 +904,8 @@ void AdvancedAIPlayer::runEconomy()
         }
     }
 
+    buildFirstBrewery();
+
     // Bis zu mehreren Bauvorhaben pro Tick (Wirtschaft schneller hochfahren).
     int built = 0;
     for(BuildingType bt : order)
@@ -1754,7 +1756,8 @@ bool AdvancedAIPlayer::placeNear(BuildingType bt, const std::vector<MapPoint>& c
     const bool canSupplyOverseas = BuildingProperties::isMilitary(bt) || !hasEnoughSitesOverseas();
     if(!BuildingProperties::isMilitary(bt) && !ci.isMine)
         reserveMilitarySpots();
-    const bool mayUseMilitarySpot = bt == BuildingType::Mint && isFirstMintUrgent();
+    const bool mayUseMilitarySpot =
+      (bt == BuildingType::Mint && isFirstMintUrgent()) || (bt == BuildingType::Brewery && isFirstBreweryUrgent());
 
     // Alle geeigneten BauplÃ¤tze sammeln (nicht nur den besten), nach Score
     // sortieren und der Reihe nach versuchen, bis die StraÃŸenanbindung klappt.
@@ -4372,12 +4375,14 @@ void AdvancedAIPlayer::adjustDistribution()
     constexpr int kMaxShare = 10;
     constexpr int kUnusedOre = 8;
     constexpr int kTanneryBoards = 4;
+    constexpr int kMillShareForBeer = 2;
     const int coalMines = std::max(1, countBuildings(BuildingType::CoalMine));
     const auto share = [&](const BuildingType mine, const GoodType ore) {
         if(stock(ore) >= kUnusedOre && stock(ore) > stock(GoodType::Coal))
             return 1;
         return std::clamp(countBuildings(mine) * kMaxShare / coalMines, 1, kMaxShare);
     };
+    const bool lacksBeer = P.grainForBeer > 0 && stock(GoodType::Sword) - stock(GoodType::Beer) >= P.grainForBeer;
     Distributions distribution;
     bool changed = false;
     for(unsigned i = 0; i < distribution.size(); ++i)
@@ -4398,6 +4403,16 @@ void AdvancedAIPlayer::adjustDistribution()
             value = kMaxShare;
         else if(good == GoodType::Boards && building == BuildingType::Tannery && usesLeather())
             value = kTanneryBoards;
+        else if(good == GoodType::Grain && lacksBeer)
+        {
+            // Schwerter ohne Bier werden nicht zu Soldaten
+            if(building == BuildingType::Brewery)
+                value = kMaxShare;
+            else if(building == BuildingType::Mill)
+                value = kMillShareForBeer;
+            else
+                value = 1;
+        }
         distribution[i] = static_cast<uint8_t>(value);
         changed |= !distribution_ || (*distribution_)[i] != distribution[i];
     }
