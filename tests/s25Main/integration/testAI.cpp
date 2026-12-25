@@ -946,8 +946,12 @@ BOOST_DATA_TEST_CASE_F(DistantBakeryFixture, AdvancedAIBuildsWellNextToConsumer,
                        boost::unit_test::data::make(waterConsumers), consumer)
 {
     BOOST_TEST_REQUIRE(BuildingFactory::createBuilding(world, consumer, bakeryPos, curPlayer, Nation::Romans));
+    // The AI must not build on top of it
+    world.recalcBQAroundPointBig(bakeryPos);
     BOOST_TEST_REQUIRE(runUntil(6000, [&] { return !getWells().empty(); }));
-    BOOST_TEST(world.calcDistance(getWells().front(), bakeryPos) <= 4u);
+    const unsigned distance = world.calcDistance(getWells().front(), bakeryPos);
+    BOOST_TEST(distance > 0u);
+    BOOST_TEST(distance <= 4u);
 }
 
 // Without any use for more water the wells only take away space
@@ -962,6 +966,8 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpNeedlessWell, DistantBakeryFixture)
     // Dry wells are always given up
     RTTR_FOREACH_PT(MapPoint, world.getSize())
         world.getNodeWriteable(pt).resources = Resource(ResourceType::Water, 7);
+    for(const MapPoint pt : {bakeryPos, nearPos, farPos})
+        world.recalcBQAroundPointBig(pt);
     GoodsAndPeopleCounts goods;
     goods.goods[GoodType::Water] = 100;
     world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
@@ -3040,8 +3046,9 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIPlansBreweriesForUnusedSwords, FrontFixture)
         x += 3;
         if(x == 0)
             x += 3;
-        BOOST_TEST_REQUIRE(BuildingFactory::createBuilding(world, bt, world.makeMapPoint(hqPos + Position(x, 4)),
-                                                           curPlayer, Nation::Romans));
+        const MapPoint pos = world.makeMapPoint(hqPos + Position(x, 4));
+        BOOST_TEST_REQUIRE(BuildingFactory::createBuilding(world, bt, pos, curPlayer, Nation::Romans));
+        world.recalcBQAroundPointBig(pos);
     }
 
     const BuildingRegister& blds = world.getPlayer(curPlayer).getBuildingRegister();
