@@ -623,6 +623,12 @@ private:
     /// Hafenplätze der eigenen Insel, die noch niemandem gehören. Leer, sobald ein Hafen steht
     /// oder wenn der Gegner auch zu Fuß erreichbar ist.
     std::vector<MapPoint> harborSpotsToClaim() const;
+    /// Räumt Steine und Bäume weg, die auf einem eigenen Hafenplatz den ersten Hafen verhindern
+    void clearObstaclesAtHarborSpot();
+    /// Räumt ein Steinbruch hier bald Granit weg, der den ersten Hafen verhindert?
+    bool quarryClearsHarborSpot(MapPoint pt) const;
+    /// Ein Hafen ist da oder im Bau, aber ohne Hammer wird niemand Schiffsbauer
+    bool needsShipwrightHammer() const;
     /// Würde dieses Gebäude den Bauplatz für einen eigenen Hafen verbauen?
     bool isReservedForHarbor(BuildingType bt, MapPoint pt) const;
     /// Ob jenseits des Meeres schon so viele Betriebe im Bau sind, wie die Schiffe versorgen können

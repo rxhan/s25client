@@ -1946,7 +1946,10 @@ int AdvancedAIPlayer::scorePlacement(BuildingType bt, MapPoint pt, MapPoint cent
         if(bt == BuildingType::Farm && rating < 12)
             return INT_MIN; // zu wenig PflanzflÃ¤che im Arbeitsradius -> unproduktiv
         const bool helpsForester = bt == BuildingType::Woodcutter && isNearLonelyForester(pt);
-        return rating * P.placeResourceWeight + (P.placeDistanceBase - dist)
+        const bool clearsHarborSpot =
+          bt == BuildingType::Quarry && P.quarryAtHarborSpot != 0 && quarryClearsHarborSpot(pt);
+        constexpr int kHarborSpotBonus = 100000; // mehr als jedes Steinvorkommen
+        return rating * P.placeResourceWeight + (P.placeDistanceBase - dist) + (clearsHarborSpot ? kHarborSpotBonus : 0)
                + (helpsForester ? P.woodcutterAtForester : 0);
     }
     // sonst: mÃ¶glichst nah am Lager (kurze Wege, weniger TrÃ¤ger)
@@ -4590,6 +4593,13 @@ void AdvancedAIPlayer::limitToolDemand(helpers::EnumArray<int, Tool>& demand) co
         const auto it = std::find(urgency.begin(), urgency.end(), Tool::Crucible);
         std::rotate(urgency.begin(), it, it + 1);
     }
+    // Ohne Schiffsbauer steht die Werft still, und der Hafen nützt nichts
+    if(needsShipwrightHammer())
+    {
+        // NOLINTNEXTLINE(readability-qualified-auto)
+        const auto it = std::find(urgency.begin(), urgency.end(), Tool::Hammer);
+        std::rotate(urgency.begin(), it, it + 1);
+    }
     int free = AIParams::get().ordersPerMetalworks * std::max(1, countBuildings(BuildingType::Metalworks));
     // Erst von jedem Werkzeug eines, damit kein Bedarf auf Dauer leer ausgeht
     helpers::EnumArray<int, Tool> limited{};
@@ -4649,6 +4659,10 @@ void AdvancedAIPlayer::adjustToolProduction()
     const bool crucibleFirst = P.toolPlan != 0 && mintNeedsCrucible();
     if(crucibleFirst)
         demand[Tool::Crucible] = std::max(demand[Tool::Crucible], 1);
+    // Vorhandene Bauarbeiter verdecken diesen Bedarf
+    const bool shipwrightFirst = needsShipwrightHammer();
+    if(shipwrightFirst)
+        demand[Tool::Hammer] = std::max(demand[Tool::Hammer], 1);
     if(numShipsHidingCoast() > 0)
     {
         const int missingScouts =
@@ -4724,6 +4738,8 @@ void AdvancedAIPlayer::adjustToolProduction()
             ts[Tool::PickAxe] = 5;
         if(crucibleFirst || smelterNeedsCrucible())
             ts[Tool::Crucible] = 10;
+        if(shipwrightFirst)
+            ts[Tool::Hammer] = 10;
     } else
     {
         // OHNE Addon: bewÃ¤hrte STETIGE Grundwerkzeug-Produktion. Wichtiger Befund
@@ -4743,6 +4759,8 @@ void AdvancedAIPlayer::adjustToolProduction()
         }
         if(crucibleFirst || smelterNeedsCrucible())
             ts[Tool::Crucible] = 10;
+        if(shipwrightFirst)
+            ts[Tool::Hammer] = 10;
     }
 
     // Nur senden, wenn sich Einstellungen ODER Bestellungen Ã¤ndern (kein GC-Spam).
