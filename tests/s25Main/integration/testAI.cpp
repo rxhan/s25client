@@ -2068,6 +2068,67 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpArmoryForBrewery, LargeWorldWithGCExecu
     BOOST_TEST(armories.size() == 1u);
 }
 
+struct FirstBreweryFixture : LargeWorldWithGCExecution
+{
+    /// Returns how many other workplaces the AI starts before its first brewery
+    unsigned countWorkplacesBeforeBrewery(unsigned numSmelters);
+};
+
+unsigned FirstBreweryFixture::countWorkplacesBeforeBrewery(const unsigned numSmelters)
+{
+    ggs.startWares = StartWares::VLow; // Otherwise it grows the economy before making soldiers
+    const auto addBuilding = [&](const BuildingType type, const Position offset) {
+        BuildingFactory::createBuilding(world, type, world.makeMapPoint(hqPos + offset), curPlayer, Nation::Romans);
+    };
+    addBuilding(BuildingType::Armory, Position(4, 0));
+    addBuilding(BuildingType::Farm, Position(-6, -6));
+    addBuilding(BuildingType::Farm, Position(0, -6));
+    addBuilding(BuildingType::Well, Position(3, 5));
+    for(unsigned i = 0; i < numSmelters; i++)
+        addBuilding(BuildingType::Ironsmelter, Position(-3 - 4 * static_cast<int>(i), 5));
+    auto* hq = world.getSpecObj<nobBaseWarehouse>(hqPos);
+    BOOST_TEST_REQUIRE(hq);
+    GoodsAndPeopleCounts goods;
+    goods.goods[GoodType::Boards] = 200;
+    goods.goods[GoodType::Stones] = 200;
+    goods.goods[GoodType::Hammer] = 10;
+    goods.people[Job::Helper] = 50;
+    goods.people[Job::Builder] = 10;
+    goods.people[Job::Planer] = 10;
+    goods.people[Job::Brewer] = 1;
+    hq->addToInventory(goods, true);
+
+    const BuildingRegister& blds = world.getPlayer(curPlayer).getBuildingRegister();
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    std::set<unsigned> others;
+    for(unsigned gf = 0; gf < 12000; gf++)
+    {
+        em.executeNextGF();
+        ai.runGF(em.getCurrentGF(), true);
+        for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+            gc->execute(world, curPlayer);
+        for(const noBuildingSite* site : blds.getBuildingSites())
+        {
+            if(site->getBuildingType() == BuildingType::Brewery)
+                return others.size();
+            if(BuildingProperties::isUsual(site->getBuildingType()))
+                others.insert(world.getIdx(site->getPos()));
+        }
+    }
+    return UINT_MAX; // LCOV_EXCL_LINE
+}
+
+// The first iron needs the boards more than the brewery does
+BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsOtherWorkplacesBeforeBreweryWithOneSmelter, FirstBreweryFixture)
+{
+    BOOST_TEST(countWorkplacesBeforeBrewery(1) > 0u);
+}
+
+BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsBreweryFirstWithTwoSmelters, FirstBreweryFixture)
+{
+    BOOST_TEST(countWorkplacesBeforeBrewery(2) == 0u);
+}
+
 struct TwoMinersFixture : LargeWorldWithGCExecution
 {
     /// The miners work in a coal mine and the given one, so the first iron mine lacks one
