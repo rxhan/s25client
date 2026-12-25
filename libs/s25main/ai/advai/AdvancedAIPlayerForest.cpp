@@ -186,6 +186,17 @@ bool AdvancedAIPlayer::isVacatedForMilitary(MapPoint pt) const
     return vacatedSite_.isValid() && currentGF_ < nextGiveUpGF_ && gwb.calcDistance(pt, vacatedSite_) <= 2;
 }
 
+bool AdvancedAIPlayer::hasFreeHouseSpot() const
+{
+    RTTR_FOREACH_PT(MapPoint, gwb.getSize())
+    {
+        if(aii.isOwnTerritory(pt) && canUseBq(aii.getBuildingQuality(pt), BuildingQuality::House)
+           && !isReservedForMilitary(pt) && !isNearPendingSite(pt))
+            return true;
+    }
+    return false;
+}
+
 void AdvancedAIPlayer::reserveMilitarySpots()
 {
     const AIParams& P = AIParams::get();
@@ -225,6 +236,13 @@ bool AdvancedAIPlayer::isReservedForMilitary(MapPoint pt) const
 {
     constexpr unsigned kRadius = 2; // Auch die Nachbarn eines großen Hauses kosten den Platz
     return helpers::containsIf(militarySpots_, [&](MapPoint spot) { return gwb.calcDistance(pt, spot) <= kRadius; });
+}
+
+bool AdvancedAIPlayer::isFirstMintUrgent() const
+{
+    const AIParams& P = AIParams::get();
+    return P.firstMintMinGold > 0 && total(BuildingType::Mint) == 0 && stock(GoodType::Gold) >= P.firstMintMinGold
+           && stock(GoodType::Coal) >= P.firstMintMinGold && numMilitary() >= P.firstMintMinMilitary;
 }
 
 void AdvancedAIPlayer::clearObstacles(BuildingType bt, std::vector<MapPoint> obstacles,

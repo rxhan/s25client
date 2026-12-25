@@ -1154,8 +1154,11 @@ int AdvancedAIPlayer::desiredCount(BuildingType bt) const
         --staffable;
     else if(bt == BuildingType::Mint)
     {
-        // Ohne Eisenschmelze gibt es auch keine neuen Schmelztiegel mehr
-        staffable -= std::max(0, AIParams::get().cruciblesForIron - stock(Job::IronFounder));
+        // Ohne Eisenschmelze gibt es auch keine neuen Schmelztiegel mehr. Bei sehr wenigen Schmelztiegeln muss einer
+        // für Eisen reichen, sonst wartet das Gold zu lange auf die erste Münzprägerei
+        const auto keepForIron = [&](int num) { return staffable - std::max(0, num - stock(Job::IronFounder)); };
+        const int numForIron = AIParams::get().cruciblesForIron;
+        staffable = std::max(keepForIron(numForIron), std::min(1, keepForIron(std::min(1, numForIron))));
     } else if(bt == BuildingType::GraniteMine)
         staffable -= isFirstMineMissing(BuildingType::CoalMine) + isFirstMineMissing(BuildingType::IronMine);
     else if(bt == BuildingType::GoldMine)
@@ -1366,6 +1369,11 @@ int AdvancedAIPlayer::basicCount(BuildingType bt) const
     const bool tooEarly = growsEconomyFirst(AIParams::get().weaponsFromEconomy);
     if(tooEarly && (bt == BuildingType::Armory || bt == BuildingType::Brewery || bt == BuildingType::DonkeyBreeder))
         return withoutExtra(bt);
+    // Ohne Platz für Schmelze oder Prägerei braucht niemand Kohle und Erz. Die Bretter bringen im Militär neues Land.
+    // Gold darf sich ansammeln: Es wird zu Münzen, sobald die Prägerei steht
+    if(AIParams::get().minesNeedUsers != 0 && (bt == BuildingType::CoalMine || bt == BuildingType::IronMine)
+       && total(BuildingType::Ironsmelter) + total(BuildingType::Mint) == 0 && !hasFreeHouseSpot())
+        return 0;
     // Schwerter ohne Bier werden nicht zu Soldaten
     auto breweriesForSwords = [&]() {
         const AIParams& P = AIParams::get();
@@ -1746,6 +1754,7 @@ bool AdvancedAIPlayer::placeNear(BuildingType bt, const std::vector<MapPoint>& c
     const bool canSupplyOverseas = BuildingProperties::isMilitary(bt) || !hasEnoughSitesOverseas();
     if(!BuildingProperties::isMilitary(bt) && !ci.isMine)
         reserveMilitarySpots();
+    const bool mayUseMilitarySpot = bt == BuildingType::Mint && isFirstMintUrgent();
 
     // Alle geeigneten BauplÃ¤tze sammeln (nicht nur den besten), nach Score
     // sortieren und der Reihe nach versuchen, bis die StraÃŸenanbindung klappt.
@@ -1788,7 +1797,7 @@ bool AdvancedAIPlayer::placeNear(BuildingType bt, const std::vector<MapPoint>& c
             continue;
         if(isNearPendingSite(pt) || isReservedForHarbor(bt, pt) || !placementAllowed(bt, pt)
            || (!BuildingProperties::isMilitary(bt)
-               && (isVacatedForMilitary(pt) || (!ci.isMine && isReservedForMilitary(pt))))
+               && (isVacatedForMilitary(pt) || (!ci.isMine && !mayUseMilitarySpot && isReservedForMilitary(pt))))
            || (bt == BuildingType::Forester && (isNearClearing(pt) || isNearBlockingTree(pt))))
             continue; // typ-spezifischer Freiraum/Abstand (z.B. Bauernhof)
         if(minDistToWarehouse > 0)
