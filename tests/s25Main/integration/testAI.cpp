@@ -1882,6 +1882,44 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIApproachesDistantGold, GoldLandFixture)
                <= world.calcDistance(hqPos, goldFields.front()));
 }
 
+struct FarmlandFixture : LargeWorldWithGCExecution
+{
+    unsigned countRoadPoints(MapPoint farmPos) const
+    {
+        const auto points = world.getPointsInRadius(farmPos, 2);
+        return static_cast<unsigned>(
+          std::count_if(points.begin(), points.end(), [&](MapPoint pt) { return world.isOnRoad(pt); }));
+    }
+    void play(unsigned numGF)
+    {
+        advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+        for(unsigned gf = 0; gf < numGF; gf++)
+        {
+            em.executeNextGF();
+            ai.runGF(em.getCurrentGF(), true);
+            for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+                gc->execute(world, curPlayer);
+        }
+    }
+};
+
+// Roads across the fields of a farm reduce its harvest
+BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsRoadsAroundFarmland, FarmlandFixture)
+{
+    // The straight road between the woodcutter and the HQ would cross the fields
+    const MapPoint farmPos = world.makeMapPoint(hqPos + Position(7, 0));
+    const MapPoint woodcutterPos = world.makeMapPoint(hqPos + Position(11, 0));
+    BuildingFactory::createBuilding(world, BuildingType::Farm, farmPos, curPlayer, Nation::Romans);
+    BuildingFactory::createBuilding(world, BuildingType::Woodcutter, woodcutterPos, curPlayer, Nation::Romans);
+    world.recalcBQAroundPointBig(farmPos);
+    world.recalcBQAroundPointBig(woodcutterPos);
+    play(1000);
+    BOOST_TEST(world.isOnRoad(world.getNeighbour(woodcutterPos, Direction::SouthEast)));
+    BOOST_TEST(world.isOnRoad(world.getNeighbour(farmPos, Direction::SouthEast)));
+    // The farm itself needs a flag and one more point to leave its fields
+    BOOST_TEST(countRoadPoints(farmPos) <= 2u);
+}
+
 // Coal without iron ore is useless, so more coal mines would only take miners and food
 BOOST_FIXTURE_TEST_CASE(AdvancedAIPlansCoalForReachableIron, LargeWorldWithGCExecution)
 {
