@@ -255,6 +255,9 @@ bool AdvancedAIPlayer::isFirstBreweryUrgent() const
 void AdvancedAIPlayer::buildFirstBrewery()
 {
     constexpr auto brewery = BuildingType::Brewery;
+    // Zu früh nimmt sie den ersten Bergwerken und Schmelzen die Bretter weg
+    if(countBuildings(BuildingType::Ironsmelter) < AIParams::get().breweryMinSmelters && !isFirstBreweryUrgent())
+        return;
     if(AIParams::get().swordsForBrewerySpot == 0 || total(brewery) > 0 || desiredCount(brewery) <= 0
        || !canAfford(brewery) || buildBuilding(brewery) || !isFirstBreweryUrgent() || currentGF_ < nextGiveUpGF_)
         return;
