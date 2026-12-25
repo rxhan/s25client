@@ -1609,7 +1609,7 @@ struct SmallIslandFixture : SeaWorldWithGCExecution<2>
     /// The only place for a workshop
     MapPoint workshopPos = MapPoint::invalid();
 
-    SmallIslandFixture()
+    explicit SmallIslandFixture(const bool isEnemyOnSameLand = false)
     {
         initGameRNG();
         ggs.setSelection(AddonId::SEA_ATTACK, 0);
@@ -1618,6 +1618,8 @@ struct SmallIslandFixture : SeaWorldWithGCExecution<2>
         const auto water = world.getNode(MapPoint(0, 0)).t1;
         for(const MapCoord y : {hqPos.y + 10, hqPos.y + 11, hqPos.y + 12})
         {
+            if(isEnemyOnSameLand)
+                break;
             for(MapPoint pt(0, y); pt.x < world.getWidth(); ++pt.x)
                 world.getNodeWriteable(pt).t1 = world.getNodeWriteable(pt).t2 = water;
         }
@@ -1700,6 +1702,12 @@ struct SmallIslandFixture : SeaWorldWithGCExecution<2>
         }
     }
 };
+
+/// The enemy is on the same land, but there is no space for military buildings on the way
+struct SmallClearingFixture : SmallIslandFixture
+{
+    SmallClearingFixture() : SmallIslandFixture(true) {}
+};
 } // namespace
 
 // Without a harbor there is no way to leave the island, and without a shipyard next to it no ship
@@ -1709,6 +1717,14 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsHarborAndShipyardOnSmallIsland, SmallIsl
     runUntilHasSiteOrBuilding(BuildingType::Shipyard);
     BOOST_TEST(hasSiteOrBuilding(BuildingType::HarborBuilding));
     BOOST_TEST(hasSiteOrBuilding(BuildingType::Shipyard));
+}
+
+// Ships are the only way out of a place without space for military buildings, even if the enemy is on the same land
+BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsHarborInSmallClearing, SmallClearingFixture)
+{
+    addGoods(100);
+    runUntilHasSiteOrBuilding(BuildingType::HarborBuilding);
+    BOOST_TEST(hasSiteOrBuilding(BuildingType::HarborBuilding));
 }
 
 // With only a few boards left the emergency program delivers them to nothing but woodcutters and sawmills

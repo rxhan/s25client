@@ -648,6 +648,8 @@ private:
     bool buildOnHarborSpot();
     bool buildShipyardNearHarbor();
     bool hasHarborOrSite() const;
+    /// Ist der Gegner nur mit Schiffen zu erreichen oder zu Fuß kein einziges Militärgebäude möglich?
+    bool needsShipsToExpand() const;
     /// Der Schiffsbauer braucht Küste an einem Meer mit Häfen in Laufweite
     bool isShipyardAtHarbor(MapPoint pt) const;
     bool isShipyardAtHarbor(MapPoint pt, HarborId harborId) const;

@@ -345,7 +345,7 @@ void AdvancedAIPlayer::runSea()
     clearHarborSpots();
     prioritizeFirstShip();
     // Auf kleinen Inseln geht es ohne Hafen nicht weiter
-    const bool isIslandFull = !hasRoomForMilitary_ && hasEnemyOnlyBySea();
+    const bool isIslandFull = !hasRoomForMilitary_ && needsShipsToExpand();
     if(isIslandFull || numMilitary() >= (hasEnemyOnlyBySea() ? P.seaMinMilitary : P.seaMinMilitaryLand))
         buildOnHarborSpot();
     // Auf kleinen Inseln nicht auf den fertigen Hafen warten, sonst ist der letzte Platz für die Werft weg
@@ -502,6 +502,11 @@ namespace {
     constexpr unsigned kMaxShipyardRadius = 14;
 } // namespace
 
+bool AdvancedAIPlayer::needsShipsToExpand() const
+{
+    return hasEnemyOnlyBySea() || (!hasRoomForMilitary_ && totalMilitary() == 0);
+}
+
 bool AdvancedAIPlayer::hasHarborOrSite() const
 {
     return !aii.getHarbors().empty() || total(BuildingType::HarborBuilding) > 0;
@@ -538,7 +543,7 @@ bool AdvancedAIPlayer::isShipyardAtHarbor(MapPoint pt, HarborId harborId) const
 void AdvancedAIPlayer::reserveShipyardSpot()
 {
     shipyardSpot_ = MapPoint::invalid();
-    if(usefulHarbors_.empty() || total(BuildingType::Shipyard) > 0 || aii.getNumShips() > 0 || !hasEnemyOnlyBySea())
+    if(usefulHarbors_.empty() || total(BuildingType::Shipyard) > 0 || aii.getNumShips() > 0 || !needsShipsToExpand())
         return;
     constexpr unsigned kManySpots = 10;
     unsigned numSpots = 0;

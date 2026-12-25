@@ -696,7 +696,7 @@ void AdvancedAIPlayer::manageWoodSupply()
     sawmillsToKeep_ = std::max(sawmillsToKeep_, sawmills >= kManySawmills ? 2 : std::min(1, sawmills));
     // Auf kleinen Inseln war für das erste Sägewerk vielleicht kein Platz. Ohne eines bekommen andere Baustellen aber
     // keine Bretter mehr, sobald nur noch wenige da sind
-    if(hasEnemyOnlyBySea() && hasHarborOrSite())
+    if(needsShipsToExpand() && hasHarborOrSite())
         sawmillsToKeep_ = std::max(sawmillsToKeep_, 1);
     if(hasLostSawmills())
         saveMaterialForSawmill();
