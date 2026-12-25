@@ -619,6 +619,12 @@ private:
     /// Weg, der freie Hafenplätze umgeht (auch den, den die zugehörige Baustelle gleich belegt)
     bool findRoadAroundHarborSpots(MapPoint start, MapPoint target, std::vector<Direction>& route,
                                    unsigned& length) const;
+    /// Je Feld, ob ein eigener Bauernhof (auch ein geplanter) dort Getreide anbauen kann
+    const std::vector<char>& farmland() const;
+    /// So viele Punkte des Wegs liegen auf Feldern von Bauernhöfen
+    unsigned countFarmland(MapPoint start, const std::vector<Direction>& route) const;
+    /// Ersetzt den Weg durch einen um die Felder herum, wenn sich der Umweg lohnt
+    void avoidFarmland(MapPoint start, MapPoint target, std::vector<Direction>& route, unsigned& length) const;
     /// Hat ein Gegner einen Hafen, von dem aus er übers Meer angreifen kann?
     bool enemyCanLand() const;
     /// Entscheidet sich der Kampf am Brückenkopf, während das Land daheim auch ohne Soldaten sicher ist?
@@ -746,6 +752,8 @@ private:
         unsigned orderedGF;
     };
     std::vector<PendingSite> pendingSites_;
+    mutable std::vector<char> farmland_;
+    mutable std::optional<unsigned> farmlandGF_;                              ///< Stand von farmland_
     mutable unsigned mineableSpotsGF_ = std::numeric_limits<unsigned>::max(); ///< Stand von mineableSpots_
     mutable helpers::EnumArray<int, AIResource> mineableSpots_{};
     std::unordered_map<unsigned, unsigned> unreachableSites_; ///< Kartenpunkt -> GF des letzten Fehlversuchs
