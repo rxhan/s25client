@@ -657,6 +657,8 @@ private:
     ColonyTarget bestColony(HarborId start, MapPoint startPos) const;
     /// Untätige Schiffe vor fremden Häfen, die dort die Erkundung verhindern
     unsigned numShipsHidingCoast() const;
+    /// So viele Erkunder fehlen noch, damit ein Schiff den Gegner suchen kann
+    int missingScoutsForShip() const;
     /// Erkundungsschiff losschicken: Angreifbar ist nur, was man sieht
     void scoutEnemyCoast();
     /// Ob nur noch Schiffe die Partie gewinnen können
@@ -673,6 +675,8 @@ private:
     bool hasBridgeheadHarbor() const;
     /// Reißt eigene Flaggen ab, die einen Hafenplatz blockieren
     void clearHarborSpots();
+    /// Reißt ein Militärgebäude ab, das am Brückenkopf den Bau eines Hafens verhindert
+    void clearBridgeheadSpot(HarborId harborId);
     /// Baumaterial geht zuerst an den ersten Hafen und die erste Werft, bis ein Schiff da ist
     void prioritizeFirstShip();
     bool prioritizesFirstShip_ = false;
