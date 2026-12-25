@@ -892,47 +892,74 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIGrowsEconomyBeforeWeapons, BiggerWorldWithGCEx
     BOOST_TEST(buildsArmory());
 }
 
-// Swords only become soldiers with beer
-BOOST_FIXTURE_TEST_CASE(AdvancedAIPlansBreweriesForUnusedSwords, BiggerWorldWithGCExecution)
+namespace {
+/// A player with material whose bakery is far away from the HQ
+struct DistantBakeryFixture : BiggerWorldWithGCExecution
 {
-    ggs.startWares = StartWares::VLow; // Otherwise the economy goes first
-    auto* hq = world.getSpecObj<nobBaseWarehouse>(hqPos);
-    GoodsAndPeopleCounts goods;
-    goods.goods[GoodType::Boards] = 200;
-    goods.goods[GoodType::Stones] = 200;
-    goods.goods[GoodType::Sword] = 30;
-    for(const Tool tool : helpers::enumRange<Tool>())
-        goods.goods[TOOL_TO_GOOD[tool]] = 20;
-    goods.people[Job::Helper] = 100;
-    hq->addToInventory(goods, true);
-    int x = -6;
-    for(const BuildingType bt : {BuildingType::Armory, BuildingType::Farm, BuildingType::Well, BuildingType::Brewery,
-                                 BuildingType::Ironsmelter})
-    {
-        x += 3;
-        if(x == 0)
-            x += 3;
-        BOOST_TEST_REQUIRE(BuildingFactory::createBuilding(world, bt, world.makeMapPoint(hqPos + Position(x, 4)),
-                                                           curPlayer, Nation::Romans));
-    }
+    const MapPoint bakeryPos;
+    std::unique_ptr<AIPlayer> ai;
 
-    const BuildingRegister& blds = world.getPlayer(curPlayer).getBuildingRegister();
-    const auto countWells = [&]() {
-        return blds.getBuildings(BuildingType::Well).size()
-               + helpers::countIf(blds.getBuildingSites(), [](const noBuildingSite* site) {
-                     return site->getBuildingType() == BuildingType::Well;
-                 });
-    };
-    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
-    for(unsigned gf = 0; gf < 6000 && countWells() < 4u; gf++)
+    DistantBakeryFixture() : bakeryPos(world.makeMapPoint(hqPos + Position(-8, 0)))
     {
-        em.executeNextGF();
-        ai.runGF(em.getCurrentGF(), true);
-        for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
-            gc->execute(world, curPlayer);
+        GoodsAndPeopleCounts goods;
+        goods.goods[GoodType::Boards] = 200;
+        goods.goods[GoodType::Stones] = 200;
+        goods.people[Job::Helper] = 50;
+        goods.people[Job::Builder] = 10;
+        world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
+        ai = AIFactory::create(AI::Info(AI::Type::Advanced, AI::Level::Hard), curPlayer, world);
     }
-    // One brewery is enough for a single armory, the others need water too
-    BOOST_TEST(countWells() >= 4u);
+    std::vector<MapPoint> getWells() const
+    {
+        std::vector<MapPoint> result;
+        const BuildingRegister& blds = world.getPlayer(curPlayer).getBuildingRegister();
+        for(const nobUsual* well : blds.getBuildings(BuildingType::Well))
+            result.push_back(well->getPos());
+        for(const noBuildingSite* site : blds.getBuildingSites())
+            if(site->getBuildingType() == BuildingType::Well)
+                result.push_back(site->getPos());
+        return result;
+    }
+    template<class T_Condition>
+    bool runUntil(unsigned maxGFs, T_Condition&& condition)
+    {
+        for(unsigned gf = 0; gf < maxGFs; ++gf)
+        {
+            em.executeNextGF();
+            ai->runGF(em.getCurrentGF(), true);
+            for(gc::GameCommandPtr& gc : ai->fetchGameCommands())
+                gc->execute(world, curPlayer);
+            if(condition())
+                return true;
+        }
+        return false;
+    }
+};
+} // namespace
+
+// Water has to be carried to the bakeries and breweries
+BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsWellNextToConsumer, DistantBakeryFixture)
+{
+    BOOST_TEST_REQUIRE(
+      BuildingFactory::createBuilding(world, BuildingType::Bakery, bakeryPos, curPlayer, Nation::Romans));
+    BOOST_TEST_REQUIRE(runUntil(6000, [&] { return !getWells().empty(); }));
+    BOOST_TEST(world.calcDistance(getWells().front(), bakeryPos) <= 4u);
+}
+
+// Without any use for more water the wells only take away space
+BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpNeedlessWell, DistantBakeryFixture)
+{
+    const MapPoint nearPos = world.makeMapPoint(hqPos + Position(-8, 3));
+    const MapPoint farPos = world.makeMapPoint(hqPos + Position(5, 0));
+    BOOST_TEST_REQUIRE(
+      BuildingFactory::createBuilding(world, BuildingType::Bakery, bakeryPos, curPlayer, Nation::Romans));
+    for(const MapPoint pt : {nearPos, farPos})
+        BOOST_TEST_REQUIRE(BuildingFactory::createBuilding(world, BuildingType::Well, pt, curPlayer, Nation::Romans));
+    GoodsAndPeopleCounts goods;
+    goods.goods[GoodType::Water] = 100;
+    world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
+    BOOST_TEST(runUntil(6000, [&] { return !world.getSpecObj<nobUsual>(farPos); }));
+    BOOST_TEST(world.getSpecObj<nobUsual>(nearPos));
 }
 
 // Wares nobody needs only block the roads to the warehouse
@@ -1903,6 +1930,8 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsMinesOnlyWithSpaceForTheirUsers, LargeWo
     goods.people[Job::Carpenter] = 2;
     goods.people[Job::Woodcutter] = 4;
     hq->addToInventory(goods, true);
+    BOOST_TEST_REQUIRE(BuildingFactory::createBuilding(
+      world, BuildingType::Well, world.makeMapPoint(hqPos + Position(2, 0)), curPlayer, Nation::Romans));
 
     const BuildingRegister& blds = world.getPlayer(curPlayer).getBuildingRegister();
     advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
@@ -2922,6 +2951,71 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIClearsTreesForMilitary, DistantMilitarySiteFix
             world.setNO(pt, new noTree(pt, 0, 3));
     world.initAfterLoad();
     BOOST_TEST(runUntilExpanded(32000));
+}
+
+// Swords only become soldiers with beer
+BOOST_FIXTURE_TEST_CASE(AdvancedAIPlansBreweriesForUnusedSwords, FrontFixture)
+{
+    ggs.startWares = StartWares::VLow; // Otherwise the economy goes first
+    GoodsAndPeopleCounts goods;
+    goods.goods[GoodType::Sword] = 30;
+    for(const Tool tool : helpers::enumRange<Tool>())
+        goods.goods[TOOL_TO_GOOD[tool]] = 20;
+    goods.people[Job::Helper] = 50;
+    world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
+    // Farms need a lot of land
+    for(const Position& offset : {Position(-14, 0), Position(0, -14), Position(0, 14)})
+        addMilitary(BuildingType::Fortress, world.makeMapPoint(hqPos + offset), curPlayer, 1, 0);
+    int x = -6;
+    for(const BuildingType bt : {BuildingType::Armory, BuildingType::Brewery, BuildingType::Ironsmelter})
+    {
+        x += 3;
+        if(x == 0)
+            x += 3;
+        BOOST_TEST_REQUIRE(BuildingFactory::createBuilding(world, bt, world.makeMapPoint(hqPos + Position(x, 4)),
+                                                           curPlayer, Nation::Romans));
+    }
+
+    const BuildingRegister& blds = world.getPlayer(curPlayer).getBuildingRegister();
+    // One brewery is enough for a single armory, the others need grain too
+    BOOST_TEST(runUntil(8000, [&] {
+        return blds.getBuildings(BuildingType::Farm).size()
+                 + helpers::countIf(
+                   blds.getBuildingSites(),
+                   [](const noBuildingSite* site) { return site->getBuildingType() == BuildingType::Farm; })
+               >= 6u;
+    }));
+}
+
+// Houses do not fit next to trees, so workplaces need somebody to clear them
+BOOST_FIXTURE_TEST_CASE(AdvancedAIClearsTreesForWorkplaces, FrontFixture)
+{
+    const MapPoint sitePos = world.makeMapPoint(hqPos + Position(7, 0));
+    GoodsAndPeopleCounts goods;
+    goods.goods[GoodType::Axe] = 10;
+    world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
+    // Everywhere else there is only space for huts
+    RTTR_FOREACH_PT(MapPoint, world.getSize())
+    {
+        if(world.calcDistance(pt, hqPos) > 2 && world.calcDistance(pt, sitePos) > 3)
+            world.getNodeWriteable(pt).altitude = 10 + (pt.x % 2) * 3;
+    }
+    // Enough woodcutters which are busy elsewhere
+    for(const Position& offset : {Position(-4, 0), Position(-4, 3), Position(-4, -3), Position(-6, 0)})
+        BOOST_TEST_REQUIRE(BuildingFactory::createBuilding(
+          world, BuildingType::Woodcutter, world.makeMapPoint(hqPos + offset), curPlayer, Nation::Romans));
+    for(const MapPoint pt : world.getPointsInRadius(hqPos, 9))
+        if(pt.x + 5 < hqPos.x && !world.getNode(pt).obj)
+            world.setNO(pt, new noTree(pt, 0, 3));
+    for(const MapPoint pt : world.getPointsInRadius(sitePos, 2))
+        if(!world.getNode(pt).obj)
+            world.setNO(pt, new noTree(pt, 0, 3));
+    world.initAfterLoad();
+    BOOST_TEST_REQUIRE(world.getBQ(sitePos, curPlayer) < BuildingQuality::House);
+    BOOST_TEST(runUntil(32000, [&] {
+        return world.getBQ(sitePos, curPlayer) >= BuildingQuality::House || world.getSpecObj<nobUsual>(sitePos)
+               || world.getSpecObj<noBuildingSite>(sitePos);
+    }));
 }
 
 namespace {

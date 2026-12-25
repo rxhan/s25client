@@ -129,9 +129,31 @@ private:
     /// Räumt Bäume und Granit weg, wenn sie alle Plätze für neue Militärgebäude versperren
     void clearMilitarySites(bool foundMilitarySite);
     /// Baut eine Hütte dort, wo sie am schnellsten die meisten Plätze frei macht
-    void clearObstacles(BuildingType bt, std::vector<MapPoint> obstacles, const std::vector<int>& numBlockedSites,
-                        int maxHuts);
+    std::optional<MapPoint> clearObstacles(BuildingType bt, std::vector<MapPoint> obstacles,
+                                           const std::vector<int>& numBlockedSites,
+                                           int maxHuts = std::numeric_limits<int>::max());
     bool isNearBlockingTree(MapPoint pt) const;
+
+    // ---- Sparsamer Umgang mit Bauplätzen (AdvancedAIPlayerSpace.cpp) ----
+    /// Brunnen nach vorhandenen Abnehmern und übrigem Wasser
+    int wantedWells() const;
+    /// Abnehmer von Wasser ohne eigenen Brunnen, sonst alle
+    std::vector<MapPoint> wellCenters() const;
+    /// Reißt den abgelegensten Brunnen ab, wenn viel Wasser übrig ist
+    void giveUpNeedlessWell();
+    /// Blieb vor Kurzem die Suche nach einem Platz für ein mittleres Haus vergeblich?
+    bool lacksHouseSpots() const;
+    /// Bäume und Granit, die hier ein mittleres Haus verhindern. Leer, wenn es noch andere Gründe gibt
+    std::optional<std::vector<MapPoint>> obstaclesToHouse(MapPoint pt) const;
+    /// Bleibt für einen Steinmetz eine Spitzhacke übrig, wenn alle fehlenden Bergleute eine haben?
+    bool hasSparePickaxe() const;
+    /// Räumt Bäume und Granit weg, wenn der Platz für mittlere Häuser fehlt
+    void clearWorkplaceSites();
+    std::optional<unsigned> missingHouseSpotGF_;
+    unsigned nextWellCheckGF_ = 0;
+    unsigned nextWorkplaceClearingGF_ = 0;
+    std::vector<MapPoint> workplaceClearings_; ///< Hütten, die dafür gebaut wurden
+
     /// Reicht das Eisenerz im eigenen Land nur noch für wenige Waffen?
     bool isIronOreScarce() const;
     /// Kohle, die sofort jemand verbrauchen kann
