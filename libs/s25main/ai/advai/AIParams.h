@@ -179,6 +179,7 @@ struct AIParams
     int siteClearers = 3;          // so viele Hütten je Art machen Plätze für Militärgebäude frei, 0 = aus
     int giveUpForMilitary = 1;     // ... und Betriebe weichen, wenn sonst nirgends Platz ist
     int hubMinPrivates = 10;       // so viele Gefreite braucht es, damit sich eine Kaserne lohnt
+    int firstCoinsFirst = 40;      // ab so vielen Gefreiten Baumaterial zuerst für die ersten Münzen, 0 = aus
     int privatesPerGoldMine = 40;  // je so viele unbeförderte Soldaten ein Goldbergwerk mehr, 0 = aus
     int goldLandWeight = 3;        // Zuschlag je Goldfeld beim Expandieren, solange ein Goldbergwerk fehlt
     int inlandReserve = 0;         // Besatzung im Hinterland ohne Kaserne (0 = je ein Soldat), -1 = Regler mil4
@@ -500,6 +501,7 @@ private:
         getI("goldApproachWeight", p.goldApproachWeight);
         getI("weaponsBeforeGranite", p.weaponsBeforeGranite);
         getI("hubMinPrivates", p.hubMinPrivates);
+        getI("firstCoinsFirst", p.firstCoinsFirst);
         getI("privatesPerGoldMine", p.privatesPerGoldMine);
         getI("goldLandWeight", p.goldLandWeight);
         getI("inlandReserve", p.inlandReserve);

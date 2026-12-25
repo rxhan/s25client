@@ -335,7 +335,6 @@ void AdvancedAIPlayer::runSea()
     updateEnemyPositions();
     updateCutOffGarrisons();
     clearHarborSpots();
-    prioritizeFirstShip();
     if(numMilitary() >= (hasEnemyOnlyBySea() ? P.seaMinMilitary : P.seaMinMilitaryLand))
         buildOnHarborSpot();
     if(aii.getHarbors().empty())
@@ -364,20 +363,6 @@ void AdvancedAIPlayer::runSea()
                   << " harbors=" << aii.getHarbors().size() << " ships=" << aii.getNumShips() << " waiting=" << waiting
                   << " expedition=" << expedition << " exploring=" << exploring << " attacking=" << attacking << "\n";
     }
-}
-
-void AdvancedAIPlayer::prioritizeFirstShip()
-{
-    const bool isNeeded = AIParams::get().firstHarborFirst > 1 && aii.getNumShips() == 0
-                          && (countSites(BuildingType::HarborBuilding) > 0 || countSites(BuildingType::Shipyard) > 0);
-    if(isNeeded == prioritizesFirstShip_)
-        return;
-    BuildOrders order = GamePlayer::getStandardBuildOrder();
-    std::stable_partition(order.begin(), order.end(), [](const BuildingType bt) {
-        return bt == BuildingType::HarborBuilding || bt == BuildingType::Shipyard;
-    });
-    if(aii.ChangeBuildOrder(isNeeded, order))
-        prioritizesFirstShip_ = isNeeded;
 }
 
 void AdvancedAIPlayer::clearHarborSpots()

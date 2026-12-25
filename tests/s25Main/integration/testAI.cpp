@@ -1561,6 +1561,46 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpCoalMineForIron, LargeWorldWithGCExecut
     BOOST_TEST(blds.getBuildings(BuildingType::CoalMine).size() == numCoalMines - 1u);
 }
 
+// Many privates at the start: The first generals decide the first fights, so their mine doesn't wait for other sites
+BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsFirstGoldMineDespiteLackOfBoards, LargeWorldWithGCExecution)
+{
+    const auto mountain = world.getDescription().terrain.find(
+      [](const TerrainDesc& desc) { return desc.kind == TerrainKind::Mountain && desc.is(ETerrain::Mineable); });
+    BOOST_TEST_REQUIRE(!!mountain);
+    for(const MapPoint& pt : world.getPointsInRadiusWithCenter(world.makeMapPoint(hqPos - Position(6, 0)), 3))
+    {
+        world.getNodeWriteable(pt).t1 = world.getNodeWriteable(pt).t2 = mountain;
+        world.setResource(pt, Resource(ResourceType::Gold, 7));
+    }
+    world.initAfterLoad();
+    for(const BuildingType type : {BuildingType::CoalMine, BuildingType::IronMine})
+    {
+        BuildingFactory::createBuilding(
+          world, type, world.makeMapPoint(hqPos + Position(4, type == BuildingType::CoalMine ? -4 : 4)), curPlayer,
+          Nation::Romans);
+    }
+    GoodsAndPeopleCounts goods;
+    goods.goods[GoodType::Boards] = 6;
+    goods.goods[GoodType::Stones] = 50;
+    goods.people[Job::Helper] = 50;
+    goods.people[Job::Builder] = 10;
+    goods.people[Job::Planer] = 10;
+    goods.people[Job::Miner] = 5;
+    goods.people[Job::Private] = 60;
+    world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
+
+    const BuildingRegister& blds = world.getPlayer(curPlayer).getBuildingRegister();
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    for(unsigned gf = 0; gf < 15000 && blds.getBuildings(BuildingType::GoldMine).empty(); gf++)
+    {
+        em.executeNextGF();
+        ai.runGF(em.getCurrentGF(), true);
+        for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+            gc->execute(world, curPlayer);
+    }
+    BOOST_TEST(blds.getBuildings(BuildingType::GoldMine).size() == 1u);
+}
+
 // Unused coal is worth less than the first coins: Without them soldiers never get promoted
 BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpCoalMineForGold, LargeWorldWithGCExecution)
 {

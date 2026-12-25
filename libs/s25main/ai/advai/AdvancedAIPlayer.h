@@ -71,6 +71,11 @@ private:
     void runEconomy();
     void runExpansion();
     void runMilitary();
+    /// Ob viele unbeförderte Soldaten auf die ersten Münzen warten
+    bool needsFirstCoins() const;
+    /// Baumaterial geht zuerst an Baustellen, von denen Schiffe oder die ersten Münzen abhängen
+    void prioritizeSites();
+    std::vector<BuildingType> prioritizedSites_;
     void runScouting();
     void adjustSettings();
     void adjustMilitarySettings();
@@ -677,9 +682,6 @@ private:
     void clearHarborSpots();
     /// Reißt ein Militärgebäude ab, das am Brückenkopf den Bau eines Hafens verhindert
     void clearBridgeheadSpot(HarborId harborId);
-    /// Baumaterial geht zuerst an den ersten Hafen und die erste Werft, bis ein Schiff da ist
-    void prioritizeFirstShip();
-    bool prioritizesFirstShip_ = false;
     /// Soldaten, die in Lagern statt in Militärgebäuden sitzen
     unsigned numStoredSoldiers() const;
     bool trySeaAttack();

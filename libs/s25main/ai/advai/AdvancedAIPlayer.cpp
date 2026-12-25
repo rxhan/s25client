@@ -242,7 +242,10 @@ void AdvancedAIPlayer::runGF(unsigned gf, bool gfisnwf)
     if((gf + off) % P.scoutInterval == 0)
         runScouting();
     if((gf + off) % P.seaInterval == 0)
+    {
+        prioritizeSites();
         runSea();
+    }
     if((gf + off) % kSeaAttackInterval == 0)
         trySeaAttack();
     if((gf + off) % P.settingsInterval == 0)
@@ -901,6 +904,16 @@ void AdvancedAIPlayer::runEconomy()
         {
             if(total(bt) == 0 && desiredCount(bt) > 0 && !(canAfford(bt) && buildBuilding(bt)))
                 mineBoardReserve_ += BUILDING_COSTS[bt].boards;
+        }
+    }
+
+    // Sonst ist das Baumaterial stundenlang für andere Baustellen verplant
+    if(needsFirstCoins() && !economyGoals_.stopBuilding)
+    {
+        for(const BuildingType bt : {BuildingType::GoldMine, BuildingType::Mint})
+        {
+            if(total(bt) == 0 && desiredCount(bt) > 0)
+                buildBuilding(bt);
         }
     }
 
@@ -4052,6 +4065,43 @@ bool AdvancedAIPlayer::placeMilitaryInSecondRow(const std::vector<BuildingType>&
 // ===========================================================================
 // Schicht: MilitÃ¤r (opportunistische Angriffe)
 // ===========================================================================
+bool AdvancedAIPlayer::needsFirstCoins() const
+{
+    // Viele Soldaten, aber lauter Gefreite: Generäle entscheiden die ersten Kämpfe, neue Waffen kommen später
+    const int minPrivates = AIParams::get().firstCoinsFirst;
+    return minPrivates > 0 && ggs.getMaxMilitaryRank() > 0 && stock(Job::Private) >= minPrivates
+           && (countBuildings(BuildingType::GoldMine) == 0 || countBuildings(BuildingType::Mint) == 0);
+}
+
+void AdvancedAIPlayer::prioritizeSites()
+{
+    const AIParams& P = AIParams::get();
+    std::vector<BuildingType> types;
+    if(P.firstHarborFirst > 1 && aii.getNumShips() == 0
+       && (countSites(BuildingType::HarborBuilding) > 0 || countSites(BuildingType::Shipyard) > 0))
+        types = {BuildingType::HarborBuilding, BuildingType::Shipyard};
+    if(needsFirstCoins())
+    {
+        types.push_back(BuildingType::GoldMine);
+        types.push_back(BuildingType::Mint);
+        if(total(BuildingType::GoldMine) == 0 && mineableSpots(AIResource::Gold) == 0)
+        {
+            for(const BuildingType bt : helpers::enumRange<BuildingType>())
+            {
+                if(BuildingProperties::isMilitary(bt))
+                    types.push_back(bt);
+            }
+        }
+    }
+    if(types == prioritizedSites_)
+        return;
+    BuildOrders order = GamePlayer::getStandardBuildOrder();
+    std::stable_partition(order.begin(), order.end(),
+                          [&](const BuildingType bt) { return helpers::contains(types, bt); });
+    if(aii.ChangeBuildOrder(!types.empty(), order))
+        prioritizedSites_ = types;
+}
+
 void AdvancedAIPlayer::runMilitary()
 {
     if(ggs.objective == GameObjective::EconomyMode && AIParams::get().playerEconomyAttack[playerId] <= 0)
