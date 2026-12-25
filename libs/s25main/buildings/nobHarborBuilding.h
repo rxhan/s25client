@@ -80,8 +80,6 @@ private:
     void checkExplorationExpeditionReady();
     /// Gibt zurück, ob Expedition vollständig ist
     bool isExpeditionReady() const;
-    /// Gibt zurück, ob Erkundungs-Expedition vollständig ist
-    bool isExplorationExpeditionReady() const;
     /// Abgeleitete kann eine gerade erzeugte Ware ggf. sofort verwenden
     /// (muss in dem Fall true zurückgeben)
     bool useWareAtOnce(std::unique_ptr<Ware>& ware, noBaseBuilding& goal) override;
@@ -137,6 +135,8 @@ public:
     bool isExpeditionActive() const { return expedition.active; }
     /// Ist Erkundungs-Expedition in Vorbereitung?
     bool isExplorationExpeditionActive() const { return exploration_expedition.active; }
+    /// Sind alle Erkunder da, sodass nur noch das Schiff fehlt?
+    bool isExplorationExpeditionReady() const;
     /// Schiff ist angekommen
     void shipArrived(noShip& ship);
     /// Schiff konnte nicht mehr kommen

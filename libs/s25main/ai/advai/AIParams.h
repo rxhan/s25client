@@ -71,9 +71,16 @@ struct AIParams
     // drohender Holznot nur noch die Holzkette bauen. 1 = an (Default), 0 = altes Verhalten (für A/B-Messung)
     int woodPlan = 1;
     int firstMinesBeforeGold = 1; // fehlt der Bergmann für die erste Kohle- oder Eisenmine, weicht eine Goldmine
-    int concentrateOverseas = 1;  // Hinterland auch dann räumen, wenn die Front jenseits des Meeres liegt
-    int reserveStock = 8;         // so viele Bretter und Steine auch in einem zweiten Lager halten, 0 = aus
-    int replaceLastSawmill = 1;   // Bretter zuerst in ein neues Sägewerk, wenn fast alle verloren sind
+    // ersten Hafen und erste Werft auch bauen, wenn das Material schon verplant ist. 2: sie bekommen es auch zuerst
+    int firstHarborFirst = 2;
+    int seaProbeAfterGF =
+      12000; // Kam so lange kein Seeangriff zustande, Lager mit halb so vielen Soldaten angreifen, 0 = nie
+    int keepHarborGarrison = 1; // Militärgebäude, aus denen Schiffe Angreifer holen, nicht für andere aufgeben
+    int roadsViaOutposts = 1;   // Wartet eine Armee, Straßen notfalls an der Fahne eines Militärgebäudes beginnen
+    int recallShips = 1; // Schiffe zurückholen, die vor einer fremden Küste liegen und dort die Erkundung verhindern
+    int concentrateOverseas = 1; // Hinterland auch dann räumen, wenn die Front jenseits des Meeres liegt
+    int reserveStock = 8;        // so viele Bretter und Steine auch in einem zweiten Lager halten, 0 = aus
+    int replaceLastSawmill = 1;  // Bretter zuerst in ein neues Sägewerk, wenn fast alle verloren sind
     int woodScarce = 10;         // bei weniger Holz in Aussicht zählt für Holzfäller und Förster nicht mehr der Weg
     int woodReserve = 6;         // so viele Bretter müssen nach einem anderen Bau noch in Aussicht sein
     int foresterMinSpots = 8;    // so viele Pflanzplätze braucht ein neuer Förster wirklich
@@ -383,6 +390,11 @@ private:
         getI("woodPlan", p.woodPlan);
         getI("replaceLastSawmill", p.replaceLastSawmill);
         getI("firstMinesBeforeGold", p.firstMinesBeforeGold);
+        getI("firstHarborFirst", p.firstHarborFirst);
+        getI("seaProbeAfterGF", p.seaProbeAfterGF);
+        getI("keepHarborGarrison", p.keepHarborGarrison);
+        getI("roadsViaOutposts", p.roadsViaOutposts);
+        getI("recallShips", p.recallShips);
         getI("concentrateOverseas", p.concentrateOverseas);
         getI("reserveStock", p.reserveStock);
         getI("woodScarce", p.woodScarce);

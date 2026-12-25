@@ -612,6 +612,8 @@ private:
     bool buildHarborGarrison();
     /// Können Soldaten aus einem Gebäude an diesem Platz mit Schiffen angreifen?
     bool isGarrisonAtHarbor(MapPoint pt) const;
+    /// Ob von diesem Militärgebäude Soldaten mit Schiffen angreifen sollen
+    bool isNeededAtHarbor(const nobMilitary& building) const;
     /// Für so viele Soldaten fehlt an den Häfen Platz, negativ bei zu viel Platz
     int missingHarborGarrison() const;
     /// Startet Expeditionen, solange sich eine Kolonie lohnt, und bricht vergebliche ab
@@ -631,6 +633,8 @@ private:
     };
     /// Lohnendster freier Hafenplatz, den ein Schiff von hier erreicht, auch über Zwischenstopps
     ColonyTarget bestColony(HarborId start, MapPoint startPos) const;
+    /// Untätige Schiffe vor fremden Häfen, die dort die Erkundung verhindern
+    unsigned numShipsHidingCoast() const;
     /// Erkundungsschiff losschicken: Angreifbar ist nur, was man sieht
     void scoutEnemyCoast();
     /// Ob nur noch Schiffe die Partie gewinnen können
@@ -647,6 +651,9 @@ private:
     bool hasBridgeheadHarbor() const;
     /// Reißt eigene Flaggen ab, die einen Hafenplatz blockieren
     void clearHarborSpots();
+    /// Baumaterial geht zuerst an den ersten Hafen und die erste Werft, bis ein Schiff da ist
+    void prioritizeFirstShip();
+    bool prioritizesFirstShip_ = false;
     /// Soldaten, die in Lagern statt in Militärgebäuden sitzen
     unsigned numStoredSoldiers() const;
     bool trySeaAttack();
