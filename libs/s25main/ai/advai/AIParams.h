@@ -70,7 +70,9 @@ struct AIParams
     // Holzfäller und Förster nach den Bäumen und Pflanzplätzen setzen, die sie wirklich erreichen, und bei
     // drohender Holznot nur noch die Holzkette bauen. 1 = an (Default), 0 = altes Verhalten (für A/B-Messung)
     int woodPlan = 1;
-    int replaceLastSawmill = 1;  // Bretter zuerst in ein neues Sägewerk, wenn fast alle verloren sind
+    int firstMinesBeforeGold = 1; // fehlt der Bergmann für die erste Kohle- oder Eisenmine, weicht eine Goldmine
+    int reserveStock = 8;         // so viele Bretter und Steine auch in einem zweiten Lager halten, 0 = aus
+    int replaceLastSawmill = 1;   // Bretter zuerst in ein neues Sägewerk, wenn fast alle verloren sind
     int woodScarce = 10;         // bei weniger Holz in Aussicht zählt für Holzfäller und Förster nicht mehr der Weg
     int woodReserve = 6;         // so viele Bretter müssen nach einem anderen Bau noch in Aussicht sein
     int foresterMinSpots = 8;    // so viele Pflanzplätze braucht ein neuer Förster wirklich
@@ -374,6 +376,8 @@ private:
         getI("foresterPlantReserve", p.foresterPlantReserve);
         getI("woodPlan", p.woodPlan);
         getI("replaceLastSawmill", p.replaceLastSawmill);
+        getI("firstMinesBeforeGold", p.firstMinesBeforeGold);
+        getI("reserveStock", p.reserveStock);
         getI("woodScarce", p.woodScarce);
         getI("woodReserve", p.woodReserve);
         getI("foresterMinSpots", p.foresterMinSpots);

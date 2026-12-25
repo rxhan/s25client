@@ -941,6 +941,14 @@ void AdvancedAIPlayer::balanceMines()
         nextMineBalanceGF_ = currentGF_ + kWaitGF;
         return;
     }
+    // Gold wird ohne Kohle nicht zu Münzen, und ohne Kohle oder Eisen gibt es auch keine Werkzeuge für mehr Bergleute
+    if(AIParams::get().firstMinesBeforeGold != 0 && countBuildings(BuildingType::GoldMine) > 0
+       && (needsMiner(BuildingType::CoalMine) || needsMiner(BuildingType::IronMine)))
+    {
+        aii.DestroyBuilding(aii.getBuildings(BuildingType::GoldMine).front()->getPos());
+        nextMineBalanceGF_ = currentGF_ + kWaitGF;
+        return;
+    }
     // So wenig ist da, während das andere ungenutzt herumliegt
     constexpr int kMissing = 8;
     const int coal = usableCoal();
