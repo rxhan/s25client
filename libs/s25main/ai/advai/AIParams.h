@@ -194,6 +194,7 @@ struct AIParams
     int minersBeforeWeapons = 5;   // bis zu so vielen Bergleuten geht das Eisen zuerst in Spitzhacken, 0 = aus
     int economyBeforeWeapons = 60; // bis zu so vielen Betrieben geht Eisen zuerst in fehlendes Werkzeug, 0 = aus
     int weaponsFromEconomy = 40;   // ab so vielen Betrieben Schmiede, Brauerei und Eselzucht bauen, 0 = sofort
+    int breweryMinSmelters = 2;    // die erste Brauerei vor allen anderen Betrieben erst ab so vielen Eisenschmelzen
     int grainForBeer = 1; // Getreide zuerst in die Brauerei, solange so viele Schwerter auf Bier warten, 0 = aus
     int economyFirstUntilGF = 72000; // spätestens dann enden beide Regeln, auf kleinen Karten ist der Platz begrenzt
     int economyFirstStrength = 70; // ... und sobald die eigene Stärke unter so viel Prozent des stärksten Gegners liegt
@@ -497,6 +498,7 @@ private:
         getI("longRoadsForLand", p.longRoadsForLand);
         getI("economyBeforeWeapons", p.economyBeforeWeapons);
         getI("weaponsFromEconomy", p.weaponsFromEconomy);
+        getI("breweryMinSmelters", p.breweryMinSmelters);
         getI("grainForBeer", p.grainForBeer);
         getI("economyFirstUntilGF", p.economyFirstUntilGF);
         getI("economyFirstStrength", p.economyFirstStrength);
