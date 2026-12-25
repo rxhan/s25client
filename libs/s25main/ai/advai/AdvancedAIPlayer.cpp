@@ -1146,8 +1146,11 @@ int AdvancedAIPlayer::desiredCount(BuildingType bt) const
         --staffable;
     else if(bt == BuildingType::Mint)
     {
-        // Ohne Eisenschmelze gibt es auch keine neuen Schmelztiegel mehr
-        staffable -= std::max(0, AIParams::get().cruciblesForIron - stock(Job::IronFounder));
+        // Ohne Eisenschmelze gibt es auch keine neuen Schmelztiegel mehr. Bei sehr wenigen Schmelztiegeln muss einer
+        // für Eisen reichen, sonst wartet das Gold zu lange auf die erste Münzprägerei
+        const auto keepForIron = [&](int num) { return staffable - std::max(0, num - stock(Job::IronFounder)); };
+        const int numForIron = AIParams::get().cruciblesForIron;
+        staffable = std::max(keepForIron(numForIron), std::min(1, keepForIron(std::min(1, numForIron))));
     } else if(bt == BuildingType::GraniteMine)
         staffable -= isFirstMineMissing(BuildingType::CoalMine) + isFirstMineMissing(BuildingType::IronMine);
     else if(bt == BuildingType::GoldMine)
