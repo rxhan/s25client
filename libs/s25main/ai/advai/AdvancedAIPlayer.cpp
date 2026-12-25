@@ -3644,7 +3644,7 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
     const bool claimsFirstIron = scarce && AIParams::get().claimFirstIron != 0
                                  && lacksOre(BuildingType::IronMine, AIResource::Ironore) && hasIronInReach(true);
     const bool denseEnough = !isOpeningBuilding && spreadsSoldiersTooThin()
-                             && !(claimsFirstIron && AIParams::get().ironDespiteFewSoldiers != 0);
+                             && (!claimsFirstIron || AIParams::get().ironDespiteFewSoldiers == 0);
     // Neue Gebäude daheim binden Soldaten, die auf der anderen Insel fehlen
     const bool onlyOverseas = !isOpeningBuilding && isFrontOverseas();
     // Kommt der Gegner nur per Schiff, braucht das eigene Land weniger Wachen als die Waffenschmieden Kohle
