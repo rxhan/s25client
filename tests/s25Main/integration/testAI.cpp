@@ -56,6 +56,8 @@
 #include "gameData/WorldDescription.h"
 #include "rttr/test/random.hpp"
 #include "s25util/Serializer.h"
+#include <boost/test/data/monomorphic.hpp>
+#include <boost/test/data/test_case.hpp>
 #include <boost/test/unit_test.hpp>
 #include <cstdlib>
 #include <memory>
@@ -937,11 +939,13 @@ struct DistantBakeryFixture : BiggerWorldWithGCExecution
 };
 } // namespace
 
-// Water has to be carried to the bakeries and breweries
-BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsWellNextToConsumer, DistantBakeryFixture)
+// Water has to be carried to all of its consumers
+const std::array<BuildingType, 5> waterConsumers = {BuildingType::Bakery, BuildingType::Brewery, BuildingType::PigFarm,
+                                                    BuildingType::DonkeyBreeder, BuildingType::Vineyard};
+BOOST_DATA_TEST_CASE_F(DistantBakeryFixture, AdvancedAIBuildsWellNextToConsumer,
+                       boost::unit_test::data::make(waterConsumers), consumer)
 {
-    BOOST_TEST_REQUIRE(
-      BuildingFactory::createBuilding(world, BuildingType::Bakery, bakeryPos, curPlayer, Nation::Romans));
+    BOOST_TEST_REQUIRE(BuildingFactory::createBuilding(world, consumer, bakeryPos, curPlayer, Nation::Romans));
     BOOST_TEST_REQUIRE(runUntil(6000, [&] { return !getWells().empty(); }));
     BOOST_TEST(world.calcDistance(getWells().front(), bakeryPos) <= 4u);
 }
