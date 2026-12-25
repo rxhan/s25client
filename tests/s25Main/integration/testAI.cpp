@@ -1888,7 +1888,8 @@ struct FarmlandFixture : LargeWorldWithGCExecution
     unsigned countRoadPoints(MapPoint farmPos) const
     {
         const auto points = world.getPointsInRadius(farmPos, 2);
-        return std::count_if(points.begin(), points.end(), [&](MapPoint pt) { return world.isOnRoad(pt); });
+        return static_cast<unsigned>(
+          std::count_if(points.begin(), points.end(), [&](MapPoint pt) { return world.isOnRoad(pt); }));
     }
     void play(unsigned numGF)
     {
