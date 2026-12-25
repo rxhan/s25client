@@ -18,15 +18,19 @@
 #include "buildings/nobUsual.h"
 #include "factories/AIFactory.h"
 #include "factories/GameCommandFactory.h"
+#include "figures/nofFarmhand.h"
+#include "helpers/containerUtils.h"
 #include "random/Random.h"
 #include "variant.h"
 #include "world/GameWorld.h"
 #include "nodeObjs/noFlag.h"
+#include "gameTypes/BuildingQuality.h"
 #include "gameTypes/Inventory.h"
 #include "gameTypes/MapInfo.h"
 #include "gameData/GoodConsts.h"
 #include <boost/nowide/fstream.hpp>
 #include <algorithm>
+#include <limits>
 #include <numeric>
 #include <sstream>
 #include <stdexcept>
@@ -334,6 +338,76 @@ void ReplayBattle::writeTraffic(std::ostream& os, const GameWorld& world, unsign
        << ",\"storehouses\":" << world.getPlayer(playerId).getBuildingRegister().getStorehouses().size() << "}";
 }
 
+void ReplayBattle::writeSpace(std::ostream& os, const GameWorld& world, unsigned playerId)
+{
+    // Water has to be carried to these buildings, so wells should be close to them
+    constexpr std::array<BuildingType, 5> waterConsumers = {BuildingType::Bakery, BuildingType::Brewery,
+                                                            BuildingType::DonkeyBreeder, BuildingType::PigFarm,
+                                                            BuildingType::Vineyard};
+    constexpr unsigned farAway = 12;
+    const GamePlayer& player = world.getPlayer(playerId);
+    const BuildingRegister& buildings = player.getBuildingRegister();
+    std::vector<MapPoint> consumers;
+    for(const BuildingType bt : waterConsumers)
+    {
+        for(const nobUsual* building : buildings.getBuildings(bt))
+            consumers.push_back(building->getPos());
+    }
+    unsigned sumDistance = 0, numFar = 0;
+    for(const nobUsual* well : buildings.getBuildings(BuildingType::Well))
+    {
+        unsigned distance = std::numeric_limits<unsigned>::max();
+        for(const MapPoint pt : consumers)
+            distance = std::min(distance, world.calcDistance(well->getPos(), pt));
+        if(distance > farAway)
+            ++numFar;
+        if(!consumers.empty())
+            sumDistance += distance;
+    }
+    unsigned huts = 0, houses = 0, castles = 0, trees = 0, granite = 0;
+    RTTR_FOREACH_PT(MapPoint, world.getSize())
+    {
+        if(world.getNode(pt).owner != playerId + 1)
+            continue;
+        const auto got = world.getNO(pt)->getType();
+        trees += got == NodalObjectType::Tree;
+        granite += got == NodalObjectType::Granite;
+        const BuildingQuality bq = world.getBQ(pt, playerId);
+        huts += canUseBq(bq, BuildingQuality::Hut);
+        houses += canUseBq(bq, BuildingQuality::House);
+        castles += canUseBq(bq, BuildingQuality::Castle);
+    }
+    os << "\"wells\":{\"consumers\":" << consumers.size() << ",\"far\":" << numFar << ",\"distance\":" << sumDistance
+       << ",\"water\":" << player.getInventory()[GoodType::Water] << "},\"space\":{\"hut\":" << huts
+       << ",\"house\":" << houses << ",\"castle\":" << castles << ",\"trees\":" << trees << ",\"granite\":" << granite
+       << "}";
+}
+
+void ReplayBattle::writeWoodSupply(std::ostream& os, const GameWorld& world, unsigned playerId)
+{
+    // For each hut: productivity in percent and number of finished huts of the other type within the work radius
+    const BuildingRegister& buildings = world.getPlayer(playerId).getBuildingRegister();
+    const auto writeHuts = [&](const char* name, BuildingType bt, BuildingType partner) {
+        const unsigned radius = nofFarmhand::getWorkRadius(world.getGGS(), Job::Forester);
+        os << "\"" << name << "\":[";
+        bool isFirst = true;
+        for(const nobUsual* hut : buildings.getBuildings(bt))
+        {
+            const auto numPartners = helpers::countIf(buildings.getBuildings(partner), [&](const nobUsual* other) {
+                return world.calcDistance(hut->getPos(), other->getPos()) <= radius;
+            });
+            os << (isFirst ? "[" : ",[") << hut->getProductivity() << "," << numPartners << "]";
+            isFirst = false;
+        }
+        os << "]";
+    };
+    os << "\"wood\":{";
+    writeHuts("foresters", BuildingType::Forester, BuildingType::Woodcutter);
+    os << ",";
+    writeHuts("woodcutters", BuildingType::Woodcutter, BuildingType::Forester);
+    os << "}";
+}
+
 void ReplayBattle::takeSnapshot()
 {
     std::ostringstream ss;
@@ -369,6 +443,10 @@ void ReplayBattle::takeSnapshot()
         writeWeaponChain(ss, player);
         ss << ",";
         writeTraffic(ss, game_->world_, playerId);
+        ss << ",";
+        writeSpace(ss, game_->world_, playerId);
+        ss << ",";
+        writeWoodSupply(ss, game_->world_, playerId);
         ss << "}";
     }
     ss << "]}";

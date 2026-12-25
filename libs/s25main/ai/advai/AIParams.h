@@ -64,8 +64,9 @@ struct AIParams
     // auf normalen Karten wird die Kette in Einheiten (1 Säge + 2 Holzfäller + 1 Förster)
     // bis zur verfügbaren Fläche hochgezogen. "Sehr kleine" Karten bleiben genügsam
     // (dort ist der Güterdurchsatz der Engpass, s. ITERATION-BEFUNDE).
-    int woodChainScaling = 1; // 1 = karten-skalierte Holzkette an (Default), 0 = altes Verhalten (für A/B-Messung)
-    int woodMaxUnits = 3;     // max. Holzketten-Einheiten (je 2 Holzfäller / 1 Förster / 1 Säge)
+    int woodChainScaling = 1;     // 1 = karten-skalierte Holzkette an (Default), 0 = altes Verhalten (für A/B-Messung)
+    int woodMaxUnits = 4;         // max. Holzketten-Einheiten (je 2 Holzfäller / 1 Förster / 1 Säge)
+    int woodMaxUnitsFewWares = 3; // ... mit weniger als normalen Startwaren, dort fehlen sonst zu früh Bretter
     int foresterPlantReserve = 14; // geforderte freie Pflanzplätze je Förster (vorher fix 10)
     // Holzfäller und Förster nach den Bäumen und Pflanzplätzen setzen, die sie wirklich erreichen, und bei
     // drohender Holznot nur noch die Holzkette bauen. 1 = an (Default), 0 = altes Verhalten (für A/B-Messung)
@@ -77,6 +78,8 @@ struct AIParams
       12000; // Kam so lange kein Seeangriff zustande, Lager mit halb so vielen Soldaten angreifen, 0 = nie
     int keepHarborGarrison = 1; // Militärgebäude, aus denen Schiffe Angreifer holen, nicht für andere aufgeben
     int roadsViaOutposts = 1;   // Wartet eine Armee, Straßen notfalls an der Fahne eines Militärgebäudes beginnen
+    int scoutsForShips = 1;     // Sobald ein Hafen steht, gehen die Erkunder für ein Schiff vor Jägern
+    int clearBridgehead = 1;    // Eroberte Militärgebäude abreißen, die am Brückenkopf den Hafenplatz verbauen
     int recallShips = 1; // Schiffe zurückholen, die vor einer fremden Küste liegen und dort die Erkundung verhindern
     int concentrateOverseas = 1; // Hinterland auch dann räumen, wenn die Front jenseits des Meeres liegt
     int reserveStock = 8;        // so viele Bretter und Steine auch in einem zweiten Lager halten, 0 = aus
@@ -84,7 +87,12 @@ struct AIParams
     int woodScarce = 10;         // bei weniger Holz in Aussicht zählt für Holzfäller und Förster nicht mehr der Weg
     int woodReserve = 6;         // so viele Bretter müssen nach einem anderen Bau noch in Aussicht sein
     int foresterMinSpots = 8;    // so viele Pflanzplätze braucht ein neuer Förster wirklich
-    int foresterMinCapacity = 6; // mit weniger Bäumen und Pflanzplätzen im Umkreis lohnt ein Förster nicht mehr
+    int woodcuttersPerForester = 2;    // Holzfäller je Förster auf der ganzen Karte. Mit 3 fehlt bald Holz
+    int foresterMinWoodcutters = 2;    // so viele Holzfäller braucht jeder Förster in seinem Umkreis, 0 = egal
+    int foresterWoodcutterShare = 100; // ... und dieser Anteil daran in Prozent, wenn andere Förster sie mitversorgen
+    int woodcutterAtForester = 300;    // so viel zählt ein Platz bei einem Förster mehr, dem Holzfäller fehlen
+    int giveUpLonelyForesters = 1;     // Förster abreißen, bei denen dauerhaft niemand fällt
+    int foresterMinCapacity = 6;   // mit weniger Bäumen und Pflanzplätzen im Umkreis lohnt ein Förster nicht mehr
     int foresterKeepCapacity = 14; // andere Gebäude lassen einem Förster mindestens so viele Bäume und Pflanzplätze
     int spareBoardsReserve = 10;   // so viele freie Bretter behält die KI, wenn ein Verbündeter welche braucht
     int smallMapArea = 4096;       // Karten mit Fläche x*y < diesem Wert gelten als "sehr klein"
@@ -103,7 +111,6 @@ struct AIParams
     int surplusBoards = 12;
     int surplusSoldiersPerMil = 3;
     unsigned milSpacingSurplus = 2;
-    int closeWithoutBoards = 1; // bei vielen Soldaten auch ohne überzählige Bretter so eng bauen, 0 = aus
 
     // Spiel nach der ersten Stunde, je 1 = an (Default), 0 = altes Verhalten (für A/B-Messung).
     int miningPlan = 1;    // Bergwerke nach Erzvorrat im Umkreis setzen, doppelt so viel Kohle wie Eisen
@@ -149,13 +156,18 @@ struct AIParams
     int ignorePoorOre = 1;           // Erz, das kein Bergwerk lohnt, zählt nicht als eigenes Vorkommen
     int reconnectSites = 1;          // abgeschnittene Baustellen wieder anschließen oder aufgeben
     int joinRoadNetworks = 1;        // getrennte Wegenetze der Lager wieder verbinden
+    int farmlandRoadCost = 2;        // so viele Punkte Umweg je vermiedenem Punkt auf Feldern, 0 = aus
+    int farmsBesideRoads = 1;        // Felder eines Bauernhofs zählen nur, wenn keine Straße darauf liegt, 0 = aus
     int reliefRoads = 1;             // Wege an vollen Fahnen vorbei bauen
     int surplusLimit = 250;          // ab so vielen ungenutzten Waren im Lager halten ihre Erzeuger an, 0 = aus
     int buildingsPerStorehouse = 35; // ein Lager je so viele Gebäude, 0 = höchstens drei zusätzliche
     int donkeysPerBreeder = 15;      // eine Eselzucht je so viele Straßen, denen ein Esel fehlt, 0 = aus
-    int joinCutOffLand = 2;   // Land ohne Verbindung zum Wegenetz anschließen, 2 = auch hinter dichtem Wald, 0 = aus
-    int earlyGoldMine = 1;    // einen Bergmann für das erste Goldbergwerk freihalten
-    int cruciblesForIron = 2; // so viele Schmelztiegel lassen die Münzprägereien den Eisenschmelzen übrig
+    int joinCutOffLand = 2;    // Land ohne Verbindung zum Wegenetz anschließen, 2 = auch hinter dichtem Wald, 0 = aus
+    int keepMinerForIron = 1;  // einen Bergmann für das erste Eisenbergwerk freihalten, auch bevor es einen Platz gibt
+    int earlyGoldMine = 1;     // einen Bergmann für das erste Goldbergwerk freihalten
+    int minersForNextGold = 8; // ... und ab so vielen Bergleuten auch für jedes weitere gewünschte, 0 = nie
+    int mintPerGoldMine = 1;   // eine Münzprägerei je Goldbergwerk statt einer für zwei
+    int cruciblesForIron = 2;  // so viele Schmelztiegel lassen die Münzprägereien den Eisenschmelzen übrig
     int coalForReachableIron = 1;       // Kohlebergwerke nur für Eisen planen, das es im eigenen Land gibt, 0 = aus
     int reservedMilitarySpots = 3;      // so viele Plätze für Militärgebäude nicht mit Betrieben verbauen, 0 = aus
     int reserveSpotsUntilMilitary = 10; // ... solange es weniger Militärgebäude gibt
@@ -170,6 +182,8 @@ struct AIParams
     int firstMinesFirst = 1; // Bretter zuerst für das erste Eisen- und das erste Kohlebergwerk, 0 = aus
     // Ohne Gold im eigenen Land zuerst dorthin ausbreiten: 1 = sobald es ein Kohle- und ein Eisenbergwerk gibt,
     // 2 = sobald es ein Kohlebergwerk gibt, 3 = sofort, 0 = aus
+    int claimFirstIron = 1;         // mit knappen Soldaten zuerst zum Eisen, ohne Waffen kommt nie ein Soldat hinzu
+    int ironDespiteFewSoldiers = 1; // ... auch wenn die Soldaten sonst zu dünn verteilt sind
     int claimFirstGold = 3;
     int goldApproachWeight = 8; // ... und je Feld, das ein Militärgebäude weiter entferntem Gold näher kommt, 0 = aus
     int weaponsBeforeGranite = 1;  // Granitbergwerk erst, wenn Kohle und Eisen je einen Bergmann haben
@@ -183,6 +197,10 @@ struct AIParams
     int inlandReserve = 0;         // Besatzung im Hinterland ohne Kaserne (0 = je ein Soldat), -1 = Regler mil4
     int duelStrength = 1;          // Kampfstärke nach Zweikampf-Chancen statt nach Trefferpunkten
     int wellPlan = 1;              // ein Brunnen je Bäckerei, Brauerei und Eselzucht statt einer für zwei
+    int wellsAtConsumers = 1;      // Brunnen bei den Abnehmern, der erste schon vorher beim Hof, sonst wie wellPlan
+    int wellMaxWater = 30;         // ... und weitere nur, solange nicht so viel Wasser ungenutzt im Lager liegt
+    int workplaceClearers = 2;     // so viele Hütten je Art machen Plätze für mittlere Häuser frei, 0 = aus
+    int pauseForesters = 1;        // ... und Förster daneben pflanzen solange nicht nach
     int mineBalance = 1;           // Bergleute zwischen Kohle und Eisen umverteilen, wenn eines davon liegen bleibt
     int relocateSoldiers = 1;      // ohne Waffen Soldaten aus dem Hinterland an die Grenze umziehen lassen
     int replaceUnmanned = 1;       // dann auch unbesetzte Militärgebäude durch welche an besseren Stellen ersetzen
@@ -221,7 +239,8 @@ struct AIParams
     int attackStrengthPct = 130;      // so stark müssen die Angreifer im Vergleich zu den Verteidigern sein
 
     // Mit weniger unverplanten Brettern auf die Baustelle neben dem besten Platz warten, statt woanders zu bauen
-    int boardsForMoreFronts = 40;
+    int boardsForMoreFronts = 12;
+    int boardsForMoreFrontsSea = 40; // ... auf dem Weg zu einem fernen Hafenplatz, der den Gegner erst erreichbar macht
     // Ohne Platz an der Grenze Militärgebäude auch dahinter bauen, wenn sie so viele freie Felder gewinnen. 0 = nie
     int secondRowMinGain = 15;
 
@@ -263,11 +282,12 @@ struct AIParams
     int harborSpotWeight = 80;   // Zuschlag für Militärgebäude, die den ersten Hafenplatz einnehmen
     int colonyWeight = 60;       // Zuschlag für Militärgebäude in Kolonien, sonst bleiben sie beim Hafen stehen
     int maxShips = 6;
-    int maxShipsBySea = 12;     // ... wenn der Gegner nur per Schiff erreichbar ist
-    int harborGarrison = 24;    // so viele Soldaten sollen am Hafen für Seeangriffe Platz haben
-    int harborArmy = 30;        // ab so vielen Soldaten ohne Aufgabe auch ohne Front an Land, 0 = nur, wenn der Gegner
-                                // allein per Schiff zu erreichen ist
-    int maxHarborGarrison = 80; // ... und bis zu so viele, wenn im Lager Soldaten ohne Platz warten
+    int maxShipsBySea = 12;  // ... wenn der Gegner nur per Schiff erreichbar ist
+    int harborGarrison = 24; // so viele Soldaten sollen am Hafen für Seeangriffe Platz haben
+    int harborArmy = 30;     // ab so vielen Soldaten ohne Aufgabe auch ohne Front an Land, 0 = nur, wenn der Gegner
+                             // allein per Schiff zu erreichen ist
+    int harborArmyBesidesFront = 60; // ab so vielen auch neben einer Front an Land, 0 = nur ohne Front
+    int maxHarborGarrison = 80;      // ... und bis zu so viele, wenn im Lager Soldaten ohne Platz warten
     int maxSitesOverseas = 8; // Betriebe, die jenseits des Meeres gleichzeitig im Bau sein dürfen (0 = beliebig viele)
     int seaMinAttackers = 5;  // kleinere Landungen lohnen die Überfahrt nicht
     int coalLandWeight = 3;   // Zuschlag je freiem Kohlefeld, wenn der Gegner nur per Schiff kommt, 0 = aus
@@ -387,6 +407,7 @@ private:
         getI("placeDistanceBase", p.placeDistanceBase);
         getI("woodChainScaling", p.woodChainScaling);
         getI("woodMaxUnits", p.woodMaxUnits);
+        getI("woodMaxUnitsFewWares", p.woodMaxUnitsFewWares);
         getI("foresterPlantReserve", p.foresterPlantReserve);
         getI("woodPlan", p.woodPlan);
         getI("replaceLastSawmill", p.replaceLastSawmill);
@@ -395,12 +416,19 @@ private:
         getI("seaProbeAfterGF", p.seaProbeAfterGF);
         getI("keepHarborGarrison", p.keepHarborGarrison);
         getI("roadsViaOutposts", p.roadsViaOutposts);
+        getI("scoutsForShips", p.scoutsForShips);
+        getI("clearBridgehead", p.clearBridgehead);
         getI("recallShips", p.recallShips);
         getI("concentrateOverseas", p.concentrateOverseas);
         getI("reserveStock", p.reserveStock);
         getI("woodScarce", p.woodScarce);
         getI("woodReserve", p.woodReserve);
         getI("foresterMinSpots", p.foresterMinSpots);
+        getI("woodcuttersPerForester", p.woodcuttersPerForester);
+        getI("foresterMinWoodcutters", p.foresterMinWoodcutters);
+        getI("foresterWoodcutterShare", p.foresterWoodcutterShare);
+        getI("woodcutterAtForester", p.woodcutterAtForester);
+        getI("giveUpLonelyForesters", p.giveUpLonelyForesters);
         getI("foresterMinCapacity", p.foresterMinCapacity);
         getI("foresterKeepCapacity", p.foresterKeepCapacity);
         getI("spareBoardsReserve", p.spareBoardsReserve);
@@ -412,10 +440,10 @@ private:
         getI("maxOpenSites", p.maxOpenSites);
         getI("surplusBoards", p.surplusBoards);
         getI("boardsForMoreFronts", p.boardsForMoreFronts);
+        getI("boardsForMoreFrontsSea", p.boardsForMoreFrontsSea);
         getI("secondRowMinGain", p.secondRowMinGain);
         getI("surplusSoldiersPerMil", p.surplusSoldiersPerMil);
         getU("milSpacingSurplus", p.milSpacingSurplus);
-        getI("closeWithoutBoards", p.closeWithoutBoards);
         getI("buildingsPerExtraSite", p.buildingsPerExtraSite);
         getI("miningPlan", p.miningPlan);
         getI("soldierBudget", p.soldierBudget);
@@ -437,6 +465,10 @@ private:
         getI("economyGoalsTools", p.economyGoalsTools);
         getI("goldSpread", p.goldSpread);
         getI("wellPlan", p.wellPlan);
+        getI("wellsAtConsumers", p.wellsAtConsumers);
+        getI("wellMaxWater", p.wellMaxWater);
+        getI("workplaceClearers", p.workplaceClearers);
+        getI("pauseForesters", p.pauseForesters);
         getI("mineBalance", p.mineBalance);
         getI("relocateSoldiers", p.relocateSoldiers);
         getI("replaceUnmanned", p.replaceUnmanned);
@@ -464,6 +496,8 @@ private:
         getI("ignorePoorOre", p.ignorePoorOre);
         getI("reconnectSites", p.reconnectSites);
         getI("joinRoadNetworks", p.joinRoadNetworks);
+        getI("farmlandRoadCost", p.farmlandRoadCost);
+        getI("farmsBesideRoads", p.farmsBesideRoads);
         getI("reliefRoads", p.reliefRoads);
         getI("surplusLimit", p.surplusLimit);
         getI("buildingsPerStorehouse", p.buildingsPerStorehouse);
@@ -473,8 +507,13 @@ private:
         getI("noForestersAtClearing", p.noForestersAtClearing);
         getI("siteClearers", p.siteClearers);
         getI("giveUpForMilitary", p.giveUpForMilitary);
+        getI("keepMinerForIron", p.keepMinerForIron);
         getI("earlyGoldMine", p.earlyGoldMine);
+        getI("minersForNextGold", p.minersForNextGold);
+        getI("mintPerGoldMine", p.mintPerGoldMine);
         getI("cruciblesForIron", p.cruciblesForIron);
+        getI("claimFirstIron", p.claimFirstIron);
+        getI("ironDespiteFewSoldiers", p.ironDespiteFewSoldiers);
         getI("claimFirstGold", p.claimFirstGold);
         getI("firstMinesFirst", p.firstMinesFirst);
         getI("reservedMilitarySpots", p.reservedMilitarySpots);
@@ -568,6 +607,7 @@ private:
         getI("harborGarrison", p.harborGarrison);
         getI("maxHarborGarrison", p.maxHarborGarrison);
         getI("harborArmy", p.harborArmy);
+        getI("harborArmyBesidesFront", p.harborArmyBesidesFront);
         getI("maxSitesOverseas", p.maxSitesOverseas);
         getI("seaMinAttackers", p.seaMinAttackers);
         getI("coalLandWeight", p.coalLandWeight);

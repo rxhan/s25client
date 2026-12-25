@@ -29,6 +29,7 @@
 #include "gameData/TerrainDesc.h"
 
 #include <algorithm>
+#include <array>
 #include <climits>
 #include <cstdlib>
 #include <numeric>
@@ -279,25 +280,43 @@ void AdvancedAIPlayer::buildFirstBrewery()
     }
 }
 
-void AdvancedAIPlayer::clearObstacles(BuildingType bt, std::vector<MapPoint> obstacles,
-                                      const std::vector<int>& numBlockedSites, int maxHuts)
+std::optional<MapPoint> AdvancedAIPlayer::clearObstacles(BuildingType bt, std::vector<MapPoint> obstacles,
+                                                         const std::vector<int>& numBlockedSites, int maxHuts)
 {
     if(obstacles.empty() || !aii.canBuildBuildingtype(bt) || !canAfford(bt) || total(bt) >= staffableCount(bt))
-        return;
+        return std::nullopt;
     constexpr unsigned kWorkRadius = 6;
     constexpr unsigned kMinSpacing = 4;
     constexpr int kMinValue = 3;
     constexpr int kMaxTries = 8;
     const auto type = bt == BuildingType::Quarry ? NodalObjectType::Granite : NodalObjectType::Tree;
 
+    // Je Entfernung vom Platz: So viel steht näher und kommt zuerst dran, s. nofFarmhand
+    using NumNearer = std::array<int, kWorkRadius + 1>;
+    const auto countNearer = [&](MapPoint pos) {
+        NumNearer result{};
+        for(const MapPoint pt : collectPoints(pos, kWorkRadius - 1))
+            if(gwb.getNO(pt)->getType() == type)
+                ++result[gwb.calcDistance(pos, pt) + 1];
+        std::partial_sum(result.begin(), result.end(), result.begin());
+        return result;
+    };
+
     // Was vorhandene Hütten schon wegräumen
+    constexpr int kMaxNearer = 8;
     const std::vector<MapPoint> huts = positionsOf(bt);
-    const auto covers = [&](MapPoint hut, MapPoint obstacle) { return gwb.calcDistance(hut, obstacle) <= kWorkRadius; };
+    std::unordered_map<unsigned, NumNearer> nearerThan;
+    for(const MapPoint hut : huts)
+        nearerThan.emplace(gwb.getIdx(hut), countNearer(hut));
+    const auto covers = [&](MapPoint hut, MapPoint obstacle) {
+        const unsigned distance = gwb.calcDistance(hut, obstacle);
+        return distance <= kWorkRadius && nearerThan.at(gwb.getIdx(hut))[distance] <= kMaxNearer;
+    };
     const auto numClearing = std::count_if(huts.begin(), huts.end(), [&](MapPoint hut) {
         return std::any_of(obstacles.begin(), obstacles.end(), [&](MapPoint pt) { return covers(hut, pt); });
     });
     if(numClearing >= maxHuts)
-        return;
+        return std::nullopt;
     helpers::eraseIf(obstacles, [&](MapPoint pt) {
         return std::any_of(huts.begin(), huts.end(), [&](MapPoint hut) { return covers(hut, pt); });
     });
@@ -323,10 +342,12 @@ void AdvancedAIPlayer::clearObstacles(BuildingType bt, std::vector<MapPoint> obs
               area.begin(), area.end(), 0, [&](int sum, MapPoint n) { return sum + numBlockedSites[gwb.getIdx(n)]; });
             if(value < kMinValue)
                 continue;
-            // Je weniger sonst noch herumsteht, desto schneller ist der Platz frei
-            const auto numObstacles = static_cast<int>(
-              std::count_if(area.begin(), area.end(), [&](MapPoint n) { return gwb.getNO(n)->getType() == type; }));
-            spots.emplace_back(value * 100 / (numObstacles + 5), pt);
+            // Was weiter weg steht, kommt erst nach allem anderen dran
+            const NumNearer numNearer = countNearer(pt);
+            int score = 0;
+            for(const MapPoint n : area)
+                score += numBlockedSites[gwb.getIdx(n)] * 100 / (numNearer[gwb.calcDistance(pt, n)] + 5);
+            spots.emplace_back(score, pt);
         }
     }
     std::stable_sort(spots.begin(), spots.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
@@ -334,11 +355,12 @@ void AdvancedAIPlayer::clearObstacles(BuildingType bt, std::vector<MapPoint> obs
     for(const auto& spot : spots)
     {
         if(placeAt(bt, spot.second))
-            return;
+            return spot.second;
         unreachableSites_[gwb.getIdx(spot.second)] = currentGF_;
         if(++tries >= kMaxTries)
-            return;
+            break;
     }
+    return std::nullopt;
 }
 
 bool AdvancedAIPlayer::isNearBlockingTree(MapPoint pt) const
@@ -451,6 +473,75 @@ int AdvancedAIPlayer::foresterValue(MapPoint pos) const
                                            [&](MapPoint other) { return gwb.calcDistance(pos, other) <= radius; });
     constexpr int kWoodcutterBonus = 5;
     return static_cast<int>(value) + (hasWoodcutter ? kWoodcutterBonus : 0);
+}
+
+double AdvancedAIPlayer::woodcuttersAtForester(const MapPoint pos) const
+{
+    const unsigned radius = nofFarmhand::getWorkRadius(ggs, Job::Forester);
+    const std::vector<MapPoint> foresters = positionsOf(BuildingType::Forester);
+    double result = 0;
+    for(const MapPoint woodcutter : positionsOf(BuildingType::Woodcutter))
+    {
+        if(gwb.calcDistance(pos, woodcutter) > radius)
+            continue;
+        const auto numOthers = helpers::countIf(
+          foresters, [&](MapPoint other) { return other != pos && gwb.calcDistance(other, woodcutter) <= radius; });
+        result += 1. / static_cast<double>(1 + numOthers);
+    }
+    return result;
+}
+
+bool AdvancedAIPlayer::hasEnoughWoodcutters(const MapPoint foresterPos) const
+{
+    const int minWoodcutters = AIParams::get().foresterMinWoodcutters;
+    if(minWoodcutters <= 0)
+        return true;
+    // Fehlt Holz, zählt jeder Baum. Mit nur einem Holzfäller genügt dieser
+    const int needed = isWoodShort() || isWoodScarce() ? 1 : minWoodcutters;
+    const unsigned radius = nofFarmhand::getWorkRadius(ggs, Job::Forester);
+    const auto numNear = helpers::countIf(positionsOf(BuildingType::Woodcutter), [&](MapPoint woodcutter) {
+        return gwb.calcDistance(foresterPos, woodcutter) <= radius;
+    });
+    if(static_cast<int>(numNear) < std::min(needed, total(BuildingType::Woodcutter)))
+        return false;
+    constexpr double kRounding = 0.01; // Summe von Brüchen
+    return std::min(needed, total(BuildingType::Woodcutter)) < minWoodcutters
+           || woodcuttersAtForester(foresterPos) + kRounding >= AIParams::get().foresterWoodcutterShare / 100.;
+}
+
+bool AdvancedAIPlayer::isNearLonelyForester(const MapPoint woodcutterPos) const
+{
+    const unsigned radius = nofFarmhand::getWorkRadius(ggs, Job::Forester);
+    return helpers::containsIf(positionsOf(BuildingType::Forester), [&](MapPoint forester) {
+        return gwb.calcDistance(forester, woodcutterPos) <= radius
+               && woodcuttersAtForester(forester) < AIParams::get().foresterMinWoodcutters;
+    });
+}
+
+void AdvancedAIPlayer::giveUpLonelyForester()
+{
+    constexpr unsigned kLonelyGF = 6000; // so lange kann noch ein Holzfäller dazukommen
+    constexpr double kFewWoodcutters = 0.9;
+    std::map<unsigned, unsigned> lonely;
+    const nobUsual* useless = nullptr;
+    if(AIParams::get().giveUpLonelyForesters != 0 && openingPlaced_ && !isWoodShort() && !isWoodScarce()
+       && countBuildings(BuildingType::Forester) > 1)
+    {
+        for(const nobUsual* forester : aii.getBuildings(BuildingType::Forester))
+        {
+            if(woodcuttersAtForester(forester->getPos()) >= kFewWoodcutters)
+                continue;
+            const unsigned idx = gwb.getIdx(forester->getPos());
+            const auto it = lonelyForesters_.find(idx);
+            const unsigned since = it == lonelyForesters_.end() ? currentGF_ : it->second;
+            lonely[idx] = since;
+            if(currentGF_ - since >= kLonelyGF)
+                useless = forester;
+        }
+    }
+    lonelyForesters_ = std::move(lonely);
+    if(useless)
+        aii.DestroyBuilding(useless->getPos());
 }
 
 int AdvancedAIPlayer::reachableWood() const
@@ -607,6 +698,8 @@ void AdvancedAIPlayer::manageWoodSupply()
     idleForesters_ = std::move(idle);
     if(useless)
         aii.DestroyBuilding(useless->getPos());
+    else
+        giveUpLonelyForester();
 
     // Jedes Brett, das jetzt noch auf eine andere Baustelle geht, fehlt für den nächsten Holzfäller
     const bool isOpening = !openingPlaced_ && currentGF_ < kOpeningGF && total(BuildingType::Woodcutter) > 0;

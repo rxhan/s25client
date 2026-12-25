@@ -14,10 +14,15 @@
 #include "RoadSegment.h"
 #include "RttrForeachPt.h"
 #include "ai/AIInterface.h"
+#include "buildings/noBuildingSite.h"
 #include "buildings/nobBaseWarehouse.h"
 #include "buildings/nobUsual.h"
+#include "figures/nofFarmhand.h"
 #include "helpers/EnumRange.h"
 #include "helpers/containerUtils.h"
+#include "pathfinding/FreePathFinder.h"
+#include "pathfinding/FreePathFinderImpl.h"
+#include "pathfinding/PathConditionRoad.h"
 #include "pathfinding/RoadPathFinder.h"
 #include "world/GameWorldBase.h"
 #include "nodeObjs/noFlag.h"
@@ -140,8 +145,10 @@ void AdvancedAIPlayer::limitSurplus()
                       << static_cast<int>(bt) << (hadSurplus ? " continues, " : " pauses, ") << unused << " unused\n";
         for(const nobUsual* building : aii.getBuildings(bt))
         {
-            if(building->isProductionDisabled() != hasSurplus_[bt])
-                aii.SetProductionEnabled(building->getPos(), !hasSurplus_[bt]);
+            // Wer Platz schafft, arbeitet auch bei vollem Lager weiter
+            const bool pause = hasSurplus_[bt] && !helpers::contains(workplaceClearings_, building->getPos());
+            if(building->isProductionDisabled() != pause)
+                aii.SetProductionEnabled(building->getPos(), !pause);
         }
     }
 }
@@ -201,9 +208,11 @@ bool AdvancedAIPlayer::buildReliefRoad(MapPoint fromFlag)
             continue;
         std::vector<Direction> route;
         unsigned length = 0;
-        if(!aii.findFreePathForNewRoad(fromFlag, pt, &route, &length) || length < 2 || length > kMaxRoadLength
-           || length + restCost + kMinSaving >= bestCost || blocksHarborSpot(fromFlag, route)
-           || !canSetFlagsAlong(fromFlag, route))
+        if(!aii.findFreePathForNewRoad(fromFlag, pt, &route, &length))
+            continue;
+        avoidFarmland(fromFlag, pt, route, length);
+        if(length < 2 || length > kMaxRoadLength || length + restCost + kMinSaving >= bestCost
+           || blocksHarborSpot(fromFlag, route) || !canSetFlagsAlong(fromFlag, route))
             continue;
         bestCost = length + restCost;
         bestRoute = std::move(route);
@@ -232,6 +241,76 @@ bool AdvancedAIPlayer::canSetFlagsAlong(MapPoint start, const std::vector<Direct
             return false;
     }
     return true;
+}
+
+const std::vector<char>& AdvancedAIPlayer::farmland() const
+{
+    if(farmlandGF_ == currentGF_)
+        return farmland_;
+    farmlandGF_ = currentGF_;
+    farmland_.assign(static_cast<std::size_t>(gwb.getWidth()) * gwb.getHeight(), 0);
+    const auto addFarm = [&](MapPoint pos) {
+        for(const MapPoint pt : collectPoints(pos, nofFarmhand::getWorkRadius(ggs, Job::Farmer)))
+            if(gwb.isOfTerrain(pt, [](const auto& desc) { return desc.isVital(); }))
+                farmland_[gwb.getIdx(pt)] = 1;
+    };
+    for(const nobUsual* farm : aii.getBuildings(BuildingType::Farm))
+        addFarm(farm->getPos());
+    for(const noBuildingSite* site : aii.getBuildingSites())
+        if(site->getBuildingType() == BuildingType::Farm)
+            addFarm(site->getPos());
+    for(const PendingSite& site : pendingSites_)
+        if(site.type == BuildingType::Farm)
+            addFarm(site.pos);
+    return farmland_;
+}
+
+unsigned AdvancedAIPlayer::countFarmland(MapPoint start, const std::vector<Direction>& route) const
+{
+    if(AIParams::get().farmlandRoadCost <= 0)
+        return 0;
+    const std::vector<char>& isFarmland = farmland();
+    unsigned count = 0;
+    for(const Direction dir : route)
+    {
+        start = gwb.getNeighbour(start, dir);
+        count += isFarmland[gwb.getIdx(start)] ? 1 : 0;
+    }
+    return count;
+}
+
+void AdvancedAIPlayer::avoidFarmland(MapPoint start, MapPoint target, std::vector<Direction>& route,
+                                     unsigned& length) const
+{
+    const unsigned numFields = countFarmland(start, route);
+    if(numFields == 0)
+        return;
+    struct Condition : PathConditionRoad<GameWorldBase>
+    {
+        const AdvancedAIPlayer& ai;
+        const std::vector<char>& isFarmland;
+        MapPoint start;
+        Condition(const AdvancedAIPlayer& ai, MapPoint start)
+            : PathConditionRoad<GameWorldBase>(ai.gwb, false), ai(ai), isFarmland(ai.farmland()), start(start)
+        {}
+        bool isNodeOk(const MapPoint& pt) const
+        {
+            // Die Fahne eines Hofs liegt selbst in seinen Feldern
+            return PathConditionRoad<GameWorldBase>::isNodeOk(pt)
+                   && (!isFarmland[ai.gwb.getIdx(pt)] || ai.gwb.calcDistance(start, pt) <= 1);
+        }
+    };
+    std::vector<Direction> detour;
+    unsigned detourLength = 0;
+    const auto costPerField = static_cast<unsigned>(AIParams::get().farmlandRoadCost);
+    const unsigned maxLength = length + costPerField * numFields;
+    if(gwb.getFreePathFinder().findPath(start, target, false, maxLength, &detour, &detourLength, nullptr,
+                                        Condition(*this, start))
+       && detourLength + costPerField * countFarmland(start, detour) < maxLength && !blocksHarborSpot(start, detour))
+    {
+        route = std::move(detour);
+        length = detourLength;
+    }
 }
 
 void AdvancedAIPlayer::relieveJams()

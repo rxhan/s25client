@@ -91,7 +91,7 @@ private:
     /// Schritte zum nächsten bekannten Land eines Gegners, sonst zu seinem Startplatz
     std::vector<unsigned> walkDistancesToEnemy() const;
     /// Laufweg je Feld zum nächsten Gold, das noch niemandem gehört
-    std::vector<unsigned> walkDistancesToFreeGold() const;
+    std::vector<unsigned> walkDistancesToFreeOre(AIResource ore) const;
     /// Kann von dieser Fahne aus keine Straße zu einem Lager führen, weil fremdes Land dazwischen liegt?
     bool isCutOff(MapPoint flagPos) const;
     void updateRoadLand() const;
@@ -129,9 +129,32 @@ private:
     /// Räumt Bäume und Granit weg, wenn sie alle Plätze für neue Militärgebäude versperren
     void clearMilitarySites(bool foundMilitarySite);
     /// Baut eine Hütte dort, wo sie am schnellsten die meisten Plätze frei macht
-    void clearObstacles(BuildingType bt, std::vector<MapPoint> obstacles, const std::vector<int>& numBlockedSites,
-                        int maxHuts);
+    std::optional<MapPoint> clearObstacles(BuildingType bt, std::vector<MapPoint> obstacles,
+                                           const std::vector<int>& numBlockedSites,
+                                           int maxHuts = std::numeric_limits<int>::max());
     bool isNearBlockingTree(MapPoint pt) const;
+
+    // ---- Sparsamer Umgang mit Bauplätzen (AdvancedAIPlayerSpace.cpp) ----
+    int countWaterConsumers() const;
+    /// Brunnen nach vorhandenen und geplanten Abnehmern und übrigem Wasser
+    int wantedWells(int plannedConsumers) const;
+    /// Abnehmer von Wasser ohne eigenen Brunnen, sonst alle. Gibt es keine, die Mühlen oder Höfe
+    std::vector<MapPoint> wellCenters() const;
+    /// Reißt den abgelegensten Brunnen ab, wenn viel Wasser übrig ist
+    void giveUpNeedlessWell();
+    /// Blieb vor Kurzem die Suche nach einem Platz für ein mittleres Haus vergeblich?
+    bool lacksHouseSpots() const;
+    /// Bäume und Granit, die hier ein mittleres Haus verhindern. Leer, wenn es noch andere Gründe gibt
+    std::optional<std::vector<MapPoint>> obstaclesToHouse(MapPoint pt) const;
+    /// Bleibt für einen Steinmetz eine Spitzhacke übrig, wenn alle fehlenden Bergleute eine haben?
+    bool hasSparePickaxe() const;
+    /// Räumt Bäume und Granit weg, wenn der Platz für mittlere Häuser fehlt
+    void clearWorkplaceSites();
+    std::optional<unsigned> missingHouseSpotGF_;
+    unsigned nextWellCheckGF_ = 0;
+    unsigned nextWorkplaceClearingGF_ = 0;
+    std::vector<MapPoint> workplaceClearings_; ///< Hütten, die dafür gebaut wurden
+
     /// Reicht das Eisenerz im eigenen Land nur noch für wenige Waffen?
     bool isIronOreScarce() const;
     /// Kohle, die sofort jemand verbrauchen kann
@@ -164,8 +187,14 @@ private:
     void balanceMines();
     /// Ohne das erste Kohle- und Eisenbergwerk gibt es keine Waffen
     bool isFirstMineMissing(BuildingType bt) const;
+    /// Liegt Eisen auf derselben Landmasse in freiem oder eigenem Land?
+    bool hasIronInReach(bool onlyFree) const;
+    /// Ohne Eisenerz gibt es keine Spitzhacke für weitere Bergleute: Einer bleibt dafür frei
+    bool keepsMinerForIron() const;
     /// Gold liegt im eigenen Land, aber alle Bergleute graben nach Kohle und Eisen
     bool missesFirstGoldMine() const;
+    /// Ob Kohle- und Eisenbergwerke den nächsten Bergmann einem gewünschten Goldbergwerk überlassen
+    bool keepsMinerForGold() const;
     /// Reicht das Material für ein weiteres Gebäude? Zieht ab, was offene Baustellen
     /// noch brauchen und was für den Eröffnungsplan zurückgelegt ist. Verhindert, dass
     /// sich wenige Bretter auf viele Baustellen verteilen und keine fertig wird.
@@ -179,9 +208,6 @@ private:
     /// Mindestabstand zwischen Militärgebäuden: Wer Bretter und Soldaten übrig hat
     /// (z.B. bei vielen Startwaren), baut dichter und nimmt schneller Land.
     unsigned militarySpacing() const;
-    /// Abstand, wenn viele Soldaten auf Gebäude warten
-    unsigned closeMilitarySpacing() const;
-    bool hasSurplusSoldiers() const;
     /// Höchstzahl an Gebäuden dieses Typs, für die es Arbeiter gibt oder sie sich
     /// mit vorhandenem Werkzeug ausbilden lassen.
     int staffableCount(BuildingType bt) const;
@@ -266,6 +292,14 @@ private:
     /// Bäume in Reichweite eines Holzfällers. Teilt er sie mit anderen, zählen sie nur anteilig.
     int woodcutterValue(MapPoint pos) const;
     int foresterValue(MapPoint pos) const;
+    /// So viele Holzfäller hätte ein Förster an dieser Stelle in seinem Umkreis.
+    /// Wen mehrere Förster versorgen, der zählt für jeden nur anteilig
+    double woodcuttersAtForester(MapPoint pos) const;
+    bool hasEnoughWoodcutters(MapPoint foresterPos) const;
+    /// Förster in der Nähe, dem noch Holzfäller fehlen?
+    bool isNearLonelyForester(MapPoint woodcutterPos) const;
+    /// Förster abreißen, bei denen niemand fällt. Ihr Wald versperrt nur Bauplätze
+    void giveUpLonelyForester();
     /// Bretter, mit denen noch zu rechnen ist: Bestand, Stämme und erreichbare Bäume ohne den Bedarf der Baustellen
     int boardOutlook() const;
     /// Bäume, die vorhandene Holzfäller noch fällen, und was arbeitende Förster bald nachliefern
@@ -335,7 +369,7 @@ private:
     int wantedDonkeyBreeders() const;
 
     // ---- Militär ----
-    bool placeMilitary(bool isOpeningBuilding = false, bool closeTogether = false);
+    bool placeMilitary(bool isOpeningBuilding = false);
     /// Ist an der Grenze kein Platz mehr, zählt auch einer weiter hinten, der noch freies Land gewinnt
     bool placeMilitaryInSecondRow(const std::vector<BuildingType>& buildTypes);
     void retireSafeInlandMilitary();
@@ -599,6 +633,12 @@ private:
     /// Weg, der freie Hafenplätze umgeht (auch den, den die zugehörige Baustelle gleich belegt)
     bool findRoadAroundHarborSpots(MapPoint start, MapPoint target, std::vector<Direction>& route,
                                    unsigned& length) const;
+    /// Je Feld, ob ein eigener Bauernhof (auch ein geplanter) dort Getreide anbauen kann
+    const std::vector<char>& farmland() const;
+    /// So viele Punkte des Wegs liegen auf Feldern von Bauernhöfen
+    unsigned countFarmland(MapPoint start, const std::vector<Direction>& route) const;
+    /// Ersetzt den Weg durch einen um die Felder herum, wenn sich der Umweg lohnt
+    void avoidFarmland(MapPoint start, MapPoint target, std::vector<Direction>& route, unsigned& length) const;
     /// Hat ein Gegner einen Hafen, von dem aus er übers Meer angreifen kann?
     bool enemyCanLand() const;
     /// Entscheidet sich der Kampf am Brückenkopf, während das Land daheim auch ohne Soldaten sicher ist?
@@ -638,6 +678,8 @@ private:
     ColonyTarget bestColony(HarborId start, MapPoint startPos) const;
     /// Untätige Schiffe vor fremden Häfen, die dort die Erkundung verhindern
     unsigned numShipsHidingCoast() const;
+    /// So viele Erkunder fehlen noch, damit ein Schiff den Gegner suchen kann
+    int missingScoutsForShip() const;
     /// Erkundungsschiff losschicken: Angreifbar ist nur, was man sieht
     void scoutEnemyCoast();
     /// Ob nur noch Schiffe die Partie gewinnen können
@@ -654,6 +696,8 @@ private:
     bool hasBridgeheadHarbor() const;
     /// Reißt eigene Flaggen ab, die einen Hafenplatz blockieren
     void clearHarborSpots();
+    /// Reißt ein Militärgebäude ab, das am Brückenkopf den Bau eines Hafens verhindert
+    void clearBridgeheadSpot(HarborId harborId);
     /// Baumaterial geht zuerst an den ersten Hafen und die erste Werft, bis ein Schiff da ist
     void prioritizeFirstShip();
     bool prioritizesFirstShip_ = false;
@@ -722,6 +766,8 @@ private:
         unsigned orderedGF;
     };
     std::vector<PendingSite> pendingSites_;
+    mutable std::vector<char> farmland_;
+    mutable std::optional<unsigned> farmlandGF_;                              ///< Stand von farmland_
     mutable unsigned mineableSpotsGF_ = std::numeric_limits<unsigned>::max(); ///< Stand von mineableSpots_
     mutable helpers::EnumArray<int, AIResource> mineableSpots_{};
     std::unordered_map<unsigned, unsigned> unreachableSites_; ///< Kartenpunkt -> GF des letzten Fehlversuchs
@@ -789,7 +835,8 @@ private:
         unsigned firstGF = 0;
     };
     std::vector<DepletedWoodcutter> depletedWoodcutters_;
-    std::map<unsigned, unsigned> idleForesters_; ///< Förster ohne Platz: Index des Feldes -> seit wann
+    std::map<unsigned, unsigned> lonelyForesters_; ///< Förster ohne Holzfäller: Index des Feldes -> seit wann
+    std::map<unsigned, unsigned> idleForesters_;   ///< Förster ohne Platz: Index des Feldes -> seit wann
     /// Holzfäller und Förster nach Bäumen und Pflanzplätzen aussuchen statt nach kurzen Wegen
     bool rankByWood_ = false;
     mutable int reachableWood_ = 0;
