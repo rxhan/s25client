@@ -273,8 +273,9 @@ struct AIParams
 
     // Zusammenspiel mit Verbündeten, je 1 = an (Default), 0 = aus (für A/B-Messung)
     // "teamTrade0", "teamAttack0", ... gelten für einen einzelnen Spieler.
-    int teamTrade = 1;  // Waren und Soldaten schicken und erbitten (nur mit Addon Handel)
-    int teamAttack = 1; // Angriffe absprechen und um Hilfe rufen
+    int teamTrade = 1;          // Waren und Soldaten schicken und erbitten (nur mit Addon Handel)
+    int teamSoldiersFrom = 100; // ... Soldaten aber erst ab so vielen im Lager von sich aus, 0 = nur auf Hilferuf
+    int teamAttack = 1;         // Angriffe absprechen und um Hilfe rufen
     std::array<int, MAX_PLAYERS> playerTeamTrade = {};
     std::array<int, MAX_PLAYERS> playerTeamAttack = {};
     int teamFocusPct = 150;  // Ziele beim gemeinsamen Gegner zählen so viel Prozent
@@ -575,6 +576,7 @@ private:
         getI("quarriesBeforeMines", p.quarriesBeforeMines);
         getI("attackStrengthPct", p.attackStrengthPct);
         getI("teamTrade", p.teamTrade);
+        getI("teamSoldiersFrom", p.teamSoldiersFrom);
         getI("teamAttack", p.teamAttack);
         p.playerTeamTrade.fill(p.teamTrade);
         p.playerTeamAttack.fill(p.teamAttack);
