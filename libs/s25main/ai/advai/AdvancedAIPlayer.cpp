@@ -1434,15 +1434,15 @@ int AdvancedAIPlayer::basicCount(BuildingType bt) const
             if(AIParams::get().woodChainScaling == 0 || smallMap_)
                 return 2 + mil / 2;
             return std::max(2 + mil / 2, 2 * woodUnits_);
-        // 1 Förster je 2 Holzfäller (mehr als das frühere ~1:3 -> nachhaltigerer Wald,
-        // s. Nutzer-Vorgabe). Durch die verfügbare Pflanzfläche begrenzt. Sehr kleine
-        // Karten / Skalierung aus: konservatives ~1:3 wie bisher.
+        // 1 Förster je 2 bis 3 Holzfäller (Nutzer-Vorgabe, s. auch hasEnoughWoodcutters).
+        // Durch die verfügbare Pflanzfläche begrenzt.
         case BuildingType::Forester:
             if(wc <= 0)
                 return 0;
             if(AIParams::get().woodChainScaling == 0 || smallMap_)
                 return std::max(1, (wc + 2) / 3);
-            return std::min(foresterSpots_, std::max(1, (wc + 1) / 2));
+            return std::min(foresterSpots_, static_cast<int>(helpers::divCeil(
+                                              wc, std::max(1, AIParams::get().woodcuttersPerForester))));
         case BuildingType::Sawmill: return std::max(1, (wc + 1) / 2); // 1 SÃ¤ge : 2 HolzfÃ¤ller
 
         case BuildingType::Quarry: // Steine (Platzierung an Steinvorkommen gebunden)
@@ -1902,7 +1902,9 @@ int AdvancedAIPlayer::scorePlacement(BuildingType bt, MapPoint pt, MapPoint cent
             return INT_MIN;
         if(bt == BuildingType::Farm && rating < 12)
             return INT_MIN; // zu wenig PflanzflÃ¤che im Arbeitsradius -> unproduktiv
-        return rating * P.placeResourceWeight + (P.placeDistanceBase - dist);
+        const bool helpsForester = bt == BuildingType::Woodcutter && isNearLonelyForester(pt);
+        return rating * P.placeResourceWeight + (P.placeDistanceBase - dist)
+               + (helpsForester ? P.woodcutterAtForester : 0);
     }
     // sonst: mÃ¶glichst nah am Lager (kurze Wege, weniger TrÃ¤ger)
     return P.placeDistanceBase - dist;
@@ -2181,7 +2183,7 @@ bool AdvancedAIPlayer::placementAllowed(BuildingType bt, MapPoint pt) const
             // FÃ¶rster nicht direkt an BauernhÃ¶fe (Feld-/Baum-Konflikt) und nur mit
             // genug freier PflanzflÃ¤che ringsum (mehr Platz: foresterPlantReserve).
             if(AIParams::get().woodPlan != 0)
-                return !nearType(BuildingType::Farm, 6)
+                return !nearType(BuildingType::Farm, 6) && hasEnoughWoodcutters(pt)
                        && woodAreaOfForester(pt).plantSpots >= AIParams::get().foresterMinSpots;
             return !nearType(BuildingType::Farm, 6)
                    && countForesterPlantSpots(pt, pt) >= std::max(1, AIParams::get().foresterPlantReserve);

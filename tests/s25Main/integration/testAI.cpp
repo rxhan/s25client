@@ -61,7 +61,6 @@
 #include <boost/test/unit_test.hpp>
 #include <cstdlib>
 #include <memory>
-#include <set>
 
 namespace {
 // We need border land
@@ -3590,6 +3589,73 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpForesterWithoutSpace, WoodSupplyFixture
     BOOST_TEST(runUntil(12000, [&]() {
         const auto* bld = world.getSpecObj<noBuilding>(foresterPos);
         return !bld || bld->getBuildingType() != BuildingType::Forester;
+    }));
+}
+
+// Trees which nobody cuts only take away building sites
+BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsForestersAtWoodcutters, WoodSupplyFixture)
+{
+    addGoods(GoodType::Boards, 200);
+    addGoods(GoodType::Stones, 100);
+    // There is no space for new trees around the first woodcutters, only on the other side of the HQ
+    const std::array<MapPoint, 3> positions = {world.makeMapPoint(hqPos + Position(-7, 0)),
+                                               world.makeMapPoint(hqPos + Position(-6, 4)),
+                                               world.makeMapPoint(hqPos + Position(-6, -4))};
+    for(const MapPoint pos : positions)
+    {
+        BOOST_TEST_REQUIRE(
+          BuildingFactory::createBuilding(world, BuildingType::Woodcutter, pos, curPlayer, Nation::Romans));
+    }
+    for(const MapPoint pos : positions)
+    {
+        for(const MapPoint pt : world.getPointsInRadius(pos, woodcutterRadius))
+        {
+            if(world.calcDistance(pt, pos) > 1 && world.calcDistance(pt, hqPos) > 3 && !world.getNode(pt).obj)
+                world.setNO(pt, new noGranite(GraniteType::One, 5));
+        }
+    }
+    world.initAfterLoad();
+    const BuildingRegister& blds = world.getPlayer(curPlayer).getBuildingRegister();
+    const auto countWoodcutters = [&](const MapPoint foresterPos) {
+        const auto isNear = [&](const noBaseBuilding* bld) {
+            return bld->getBuildingType() == BuildingType::Woodcutter
+                   && world.calcDistance(bld->getPos(), foresterPos) <= woodcutterRadius;
+        };
+        return helpers::countIf(blds.getBuildings(BuildingType::Woodcutter), isNear)
+               + helpers::countIf(blds.getBuildingSites(), isNear);
+    };
+    bool hasLonelyForester = false;
+    runUntil(10000, [&]() {
+        hasLonelyForester = helpers::containsIf(blds.getBuildingSites(), [&](const noBuildingSite* site) {
+            return site->getBuildingType() == BuildingType::Forester && countWoodcutters(site->getPos()) < 2u;
+        });
+        return hasLonelyForester;
+    });
+    BOOST_TEST(!hasLonelyForester);
+}
+
+BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpForesterWithoutWoodcutters, WoodSupplyFixture)
+{
+    addGoods(GoodType::Boards, 200);
+    addGoods(GoodType::Stones, 100);
+    // Too far away from each other to share a woodcutter
+    const std::array<MapPoint, 3> positions = {world.makeMapPoint(hqPos + Position(-14, 0)),
+                                               world.makeMapPoint(hqPos + Position(14, 0)),
+                                               world.makeMapPoint(hqPos + Position(0, 14))};
+    for(const MapPoint pos : positions)
+    {
+        BOOST_TEST_REQUIRE(
+          BuildingFactory::createBuilding(world, BuildingType::Forester, pos, curPlayer, Nation::Romans));
+    }
+    const BuildingRegister& blds = world.getPlayer(curPlayer).getBuildingRegister();
+    BOOST_TEST(runUntil(40000, [&]() {
+        const auto& woodcutters = blds.getBuildings(BuildingType::Woodcutter);
+        const auto& foresters = blds.getBuildings(BuildingType::Forester);
+        return !woodcutters.empty() && std::all_of(foresters.begin(), foresters.end(), [&](const nobUsual* forester) {
+            return helpers::containsIf(woodcutters, [&](const nobUsual* woodcutter) {
+                return world.calcDistance(woodcutter->getPos(), forester->getPos()) <= woodcutterRadius;
+            });
+        });
     }));
 }
 
