@@ -1610,11 +1610,15 @@ int AdvancedAIPlayer::basicCount(BuildingType bt) const
                 return std::min(1, goldMines);
             // Eine Münzprägerei verarbeitet das Gold von etwa zwei Bergwerken. Bleibt
             // trotzdem Gold liegen, kommt eine dazu.
-            constexpr int kUnusedGold = 10;
+            const AIParams& P = AIParams::get();
+            const int gold = stock(GoodType::Gold);
             const int wanted = (goldMines + 1) / 2;
-            if(stock(GoodType::Gold) >= kUnusedGold && countSites(bt) == 0)
-                return std::max(wanted, std::min(goldMines, countBuildings(bt) + 1));
-            return wanted;
+            if(gold < P.goldForNextMint || countSites(bt) > 0)
+                return wanted;
+            // Ein großer Vorrat beschäftigt auch mehr Prägereien, als es Bergwerke gibt
+            const bool isLargeStock = P.goldBeyondMines > 0 && gold >= P.goldBeyondMines;
+            const int nextMint = countBuildings(bt) + 1;
+            return std::max(wanted, isLargeStock ? nextMint : std::min(goldMines, nextMint));
         }
         // Eselzucht: Esel beschleunigen den Warentransport auf stark genutzten
         // Wegen (EselstraÃŸen). In der Regel genÃ¼gt EINE; bei groÃŸem Reich (viel
@@ -2703,12 +2707,24 @@ void AdvancedAIPlayer::joinRoadNetworks()
     const nobBaseWarehouse* main = aii.getHeadquarter();
     if(!main)
         main = warehouses.front();
-    const std::set<const noRoadNode*> mainNetwork = connectedNodes({main->getFlag()}, {});
+    // Jenseits des Meers kommt der Nachschub über einen Hafen
+    std::vector<const nobBaseWarehouse*> suppliers{main};
+    for(const nobHarborBuilding* harbor : aii.getHarbors())
+        if(!onSameLand(harbor->getPos(), main->getPos()))
+            suppliers.push_back(harbor);
+    std::vector<const noRoadNode*> supplierFlags;
+    supplierFlags.reserve(suppliers.size());
+    for(const nobBaseWarehouse* supplier : suppliers)
+        supplierFlags.push_back(supplier->getFlag());
+    const std::set<const noRoadNode*> suppliedNetwork = connectedNodes(supplierFlags, {});
     for(const nobBaseWarehouse* wh : warehouses)
     {
-        if(mainNetwork.count(wh->getFlag()) != 0 || !onSameLand(wh->getPos(), main->getPos()))
+        if(suppliedNetwork.count(wh->getFlag()) != 0
+           || std::none_of(suppliers.begin(), suppliers.end(), [&](const nobBaseWarehouse* supplier) {
+                  return onSameLand(wh->getPos(), supplier->getPos());
+              }))
             continue;
-        if(joinRoadNetworks(connectedNodes({wh->getFlag()}, {}), mainNetwork))
+        if(joinRoadNetworks(connectedNodes({wh->getFlag()}, {}), suppliedNetwork))
             return;
     }
 }
@@ -2759,8 +2775,10 @@ bool AdvancedAIPlayer::planConnection(MapPoint bldFlag, std::vector<Direction>& 
     if(!whFlag)
         return false;
 
-    // Ein Hafen an der Küste ist oft nur über die Fahne eines Militärgebäudes erreichbar
-    const bool isHarbor = !!gwb.getNode(gwb.getNeighbour(bldFlag, Direction::NorthWest)).harborId;
+    // Ein Hafen an der Küste ist oft nur über die Fahne eines Militärgebäudes erreichbar, ebenso auf schmalen
+    // Landbrücken alles jenseits des letzten Außenpostens. Dann muss es weitergehen, wenn eine Armee wartet
+    const bool mayUseMilitaryFlag = !!gwb.getNode(gwb.getNeighbour(bldFlag, Direction::NorthWest)).harborId
+                                    || (AIParams::get().roadsViaOutposts != 0 && hasIdleArmy());
 
     unsigned bestCost = UINT_MAX;
     bool bestIsMilitary = false;
@@ -2813,7 +2831,7 @@ bool AdvancedAIPlayer::planConnection(MapPoint bldFlag, std::vector<Direction>& 
             if(gwb.calcDistance(bldFlag, pt) <= kConnectRadius
                && gwb.isMilitaryBuildingOnNode(gwb.getNeighbour(pt, Direction::NorthWest), true))
             {
-                if(!isHarbor)
+                if(!mayUseMilitaryFlag)
                     continue;
                 isMilitaryFlag = true; // Nur, wenn es keinen anderen Anschluss gibt
             }
@@ -3041,8 +3059,7 @@ void AdvancedAIPlayer::retireSafeInlandMilitary()
         if(!mb->isDemolitionAllowed())
             continue;
         // Von hier aus fahren die Soldaten übers Meer
-        if(isGarrisonAtHarbor(mb->getPos()) && allowsSeaAttacks() && ggs.isEnabled(AddonId::SEA_ATTACK)
-           && missingHarborGarrison() + static_cast<int>(mb->getMaxTroopsCt()) - 1 > 0)
+        if(isNeededAtHarbor(*mb))
             continue;
 
         aii.DestroyBuilding(mb->getPos());
@@ -3237,6 +3254,9 @@ void AdvancedAIPlayer::concentrateSoldiers()
            || mb->getPos() == upgradeBldPos_ || mb->getPos() == promotionHubPos_ || mb->isUnderAttack()
            || !mb->isDemolitionAllowed() || !isFlagConnected(mb->getFlag()->getPos())
            || (frontOverseas && !onSameLand(mb->getPos(), startPositions_[playerId])))
+            continue;
+        // Nach einem Seeangriff sind sie fast leer, füllen sich aber wieder
+        if(P.keepHarborGarrison != 0 && !frontOverseas && isNeededAtHarbor(*mb))
             continue;
         const std::optional<int> loss = landLostWithout(*mb, isHinterland && isDominant ? P.relocateForOre : 0);
         if(loss && *loss < lowestLoss && *loss <= (isHinterland ? maxHinterlandLoss : kMaxLoss))
@@ -4560,6 +4580,12 @@ void AdvancedAIPlayer::adjustToolProduction()
     const bool crucibleFirst = P.toolPlan != 0 && mintNeedsCrucible();
     if(crucibleFirst)
         demand[Tool::Crucible] = std::max(demand[Tool::Crucible], 1);
+    if(numShipsHidingCoast() > 0)
+    {
+        const int missingScouts =
+          static_cast<int>(ggs.getNumScoutsExpedition() * aii.getNumShips()) - stock(Job::Scout) - stock(GoodType::Bow);
+        demand[Tool::Bow] = std::max(demand[Tool::Bow], missingScouts);
+    }
     if(P.toolPlan != 0)
         limitToolDemand(demand);
     int toolPressure = 0;

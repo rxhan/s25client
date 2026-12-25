@@ -1604,6 +1604,35 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIKeepsCruciblesForIron, LargeWorldWithGCExecuti
     BOOST_TEST(player.getInventory()[GoodType::Crucible] == numCrucibles - 2u);
 }
 
+// One mint can't keep up with a large stock of gold, no matter how few gold mines there are
+BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsMoreMintsForUnusedGold, LargeWorldWithGCExecution)
+{
+    BuildingFactory::createBuilding(world, BuildingType::GoldMine, world.makeMapPoint(hqPos + Position(4, 0)),
+                                    curPlayer, Nation::Romans);
+    world.initAfterLoad();
+    GoodsAndPeopleCounts goods;
+    goods.goods[GoodType::Boards] = 200;
+    goods.goods[GoodType::Stones] = 200;
+    goods.goods[GoodType::Gold] = 60;
+    goods.goods[GoodType::Coal] = 60;
+    goods.goods[GoodType::Crucible] = 6;
+    goods.people[Job::Helper] = 50;
+    goods.people[Job::Builder] = 10;
+    goods.people[Job::Planer] = 10;
+    world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
+
+    const auto& mints = world.getPlayer(curPlayer).getBuildingRegister().getBuildings(BuildingType::Mint);
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    for(unsigned gf = 0; gf < 20000 && mints.size() < 2u; gf++)
+    {
+        em.executeNextGF();
+        ai.runGF(em.getCurrentGF(), true);
+        for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+            gc->execute(world, curPlayer);
+    }
+    BOOST_TEST(mints.size() == 2u);
+}
+
 // With only two crucibles one has to be enough for the iron, otherwise the gold would wait far too long for a mint
 BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsFirstMintWithFewCrucibles, LargeWorldWithGCExecution)
 {
@@ -2564,6 +2593,58 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIAdvancesWithIdleArmy, ManyMilitaryBuildingsFix
     BOOST_TEST(addsMilitary(3000));
 }
 
+// On a narrow land bridge every road to the land behind it starts at the building which claimed it
+BOOST_FIXTURE_TEST_CASE(AdvancedAIAdvancesBeyondOutpost, LargeWorldWithGCExecution2P)
+{
+    const MapPoint hqPos = world.getPlayer(curPlayer).getHQPos();
+    const MapPoint hqFlagPos = world.getNeighbour(hqPos, Direction::SouthEast);
+    const MapPoint outpostPos = world.makeMapPoint(hqPos + Position(14, 0));
+    const auto water = getWaterTerrain(world.getDescription());
+    RTTR_FOREACH_PT(MapPoint, world.getSize())
+    {
+        if(pt.y != hqPos.y && pt.x >= outpostPos.x - 5 && pt.x <= outpostPos.x + 3)
+            world.getNodeWriteable(pt).t1 = world.getNodeWriteable(pt).t2 = water;
+    }
+    world.initAfterLoad();
+    auto* outpost = static_cast<nobMilitary*>(
+      BuildingFactory::createBuilding(world, BuildingType::Fortress, outpostPos, curPlayer, Nation::Romans));
+    world.addFigure(outpostPos, std::make_unique<nofPassiveSoldier>(outpostPos, curPlayer, outpost, outpost, 0))
+      .walkToGoal();
+    world.getPlayer(curPlayer).increaseInventoryJob(Job::Private, 1);
+    this->BuildRoad(hqFlagPos, false, std::vector<Direction>(14, Direction::East));
+    BOOST_TEST_REQUIRE(outpost->getFlag()->getRoute(Direction::West));
+    GoodsAndPeopleCounts goods;
+    goods.goods[GoodType::Boards] = 200;
+    goods.goods[GoodType::Stones] = 200;
+    goods.people[Job::Helper] = 50;
+    goods.people[Job::Builder] = 10;
+    goods.people[Job::General] = 30;
+    world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
+
+    const auto ai = AIFactory::create(AI::Info(AI::Type::Advanced, AI::Level::Hard), curPlayer, world);
+    const auto advances = [&] {
+        return helpers::containsIf(
+          world.getPlayer(curPlayer).getBuildingRegister().getBuildingSites(), [&](const noBuildingSite* site) {
+              return site->getPos().x > outpostPos.x + 3 && site->getPos().x < outpostPos.x + 12 && site->isConnected()
+                     && BuildingProperties::isMilitary(site->getBuildingType());
+          });
+    };
+    for(unsigned gf = 0; gf < 5000 && !advances(); ++gf)
+    {
+        em.executeNextGF();
+        // The AI compares the strength with the help of the statistics
+        if(gf % 750 == 0)
+        {
+            for(unsigned i = 0; i < world.getNumPlayers(); i++)
+                world.getPlayer(i).statisticStep();
+        }
+        ai->runGF(em.getCurrentGF(), true);
+        for(gc::GameCommandPtr& gc : ai->fetchGameCommands())
+            gc->execute(world, curPlayer);
+    }
+    BOOST_TEST(advances());
+}
+
 // New soldiers always go to the front first, so nobody would be left to be promoted
 BOOST_FIXTURE_TEST_CASE(AdvancedAISendsPrivatesFromTheFrontToPromotion, LargeWorldWithGCExecution2P)
 {
@@ -2851,22 +2932,43 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpNeedlessBuildingsInTheHinterland, Hinte
     BOOST_TEST(runUntil(30000, [&] { return world.getSpecObj<nobMilitary>(needlessPos) == nullptr; }));
 }
 
-// Nobody attacks from the sea unless there is an enemy harbor
-BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpNeedlessBuildingsOnMapWithHarbors, HinterlandFixture)
+namespace {
+struct HinterlandAtSeaFixture : HinterlandFixture
 {
-    ggs.setSelection(AddonId::SEA_ATTACK, 0);
-    BOOST_TEST_REQUIRE(ggs.isEnabled(AddonId::SEA_ATTACK));
-    const auto water = getWaterTerrain(world.getDescription());
-    for(MapPoint pt(0, 0); pt.y < 4; ++pt.y)
+    const MapPoint harborPos = MapPoint(hqPos.x, hqPos.y - 15);
+
+    HinterlandAtSeaFixture()
     {
-        for(pt.x = 0; pt.x < world.getWidth(); ++pt.x)
-            world.getNodeWriteable(pt).t1 = world.getNodeWriteable(pt).t2 = water;
+        ggs.setSelection(AddonId::SEA_ATTACK, 0);
+        BOOST_TEST_REQUIRE(ggs.isEnabled(AddonId::SEA_ATTACK));
+        const auto water = getWaterTerrain(world.getDescription());
+        for(MapPoint pt(0, 0); pt.y < harborPos.y - 1; ++pt.y)
+        {
+            for(pt.x = 0; pt.x < world.getWidth(); ++pt.x)
+                world.getNodeWriteable(pt).t1 = world.getNodeWriteable(pt).t2 = water;
+        }
+        BOOST_TEST_REQUIRE(MapLoader::initSeasAndHarbors(world, {harborPos}));
+        world.initAfterLoad();
+        BOOST_TEST_REQUIRE(world.getNumHarborPoints() == 1u);
     }
-    BOOST_TEST_REQUIRE(MapLoader::initSeasAndHarbors(world, {MapPoint(hqPos.x, 5)}));
-    world.initAfterLoad();
-    BOOST_TEST_REQUIRE(world.getNumHarborPoints() == 1u);
+};
+} // namespace
+
+// Nobody attacks from the sea unless there is an enemy harbor
+BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpNeedlessBuildingsOnMapWithHarbors, HinterlandAtSeaFixture)
+{
     addBuildings();
     BOOST_TEST(runUntil(30000, [&] { return world.getSpecObj<nobMilitary>(needlessPos) == nullptr; }));
+}
+
+// Only soldiers from buildings next to the harbor can attack with ships
+BOOST_FIXTURE_TEST_CASE(AdvancedAIKeepsNeedlessBuildingsAtHarbor, HinterlandAtSeaFixture)
+{
+    BOOST_TEST_REQUIRE(
+      BuildingFactory::createBuilding(world, BuildingType::HarborBuilding, harborPos, curPlayer, Nation::Romans));
+    addBuildings();
+    BOOST_TEST_REQUIRE(world.calcDistance(needlessPos, harborPos) <= BASE_ATTACKING_DISTANCE);
+    BOOST_TEST(!runUntil(30000, [&] { return world.getSpecObj<nobMilitary>(needlessPos) == nullptr; }));
 }
 
 // With overwhelming strength another attacker is worth more than some land and workplaces

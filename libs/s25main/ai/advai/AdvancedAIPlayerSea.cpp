@@ -331,6 +331,7 @@ void AdvancedAIPlayer::runSea()
     updateEnemyPositions();
     updateCutOffGarrisons();
     clearHarborSpots();
+    prioritizeFirstShip();
     if(numMilitary() >= (hasEnemyOnlyBySea() ? P.seaMinMilitary : P.seaMinMilitaryLand))
         buildOnHarborSpot();
     if(aii.getHarbors().empty())
@@ -359,6 +360,20 @@ void AdvancedAIPlayer::runSea()
                   << " harbors=" << aii.getHarbors().size() << " ships=" << aii.getNumShips() << " waiting=" << waiting
                   << " expedition=" << expedition << " exploring=" << exploring << " attacking=" << attacking << "\n";
     }
+}
+
+void AdvancedAIPlayer::prioritizeFirstShip()
+{
+    const bool isNeeded = AIParams::get().firstHarborFirst > 1 && aii.getNumShips() == 0
+                          && (countSites(BuildingType::HarborBuilding) > 0 || countSites(BuildingType::Shipyard) > 0);
+    if(isNeeded == prioritizesFirstShip_)
+        return;
+    BuildOrders order = GamePlayer::getStandardBuildOrder();
+    std::stable_partition(order.begin(), order.end(), [](const BuildingType bt) {
+        return bt == BuildingType::HarborBuilding || bt == BuildingType::Shipyard;
+    });
+    if(aii.ChangeBuildOrder(isNeeded, order))
+        prioritizesFirstShip_ = isNeeded;
 }
 
 void AdvancedAIPlayer::clearHarborSpots()
@@ -390,7 +405,11 @@ unsigned AdvancedAIPlayer::numStoredSoldiers() const
 
 bool AdvancedAIPlayer::buildOnHarborSpot()
 {
-    if(total(BuildingType::HarborBuilding) > 0 || !canAfford(BuildingType::HarborBuilding))
+    if(total(BuildingType::HarborBuilding) > 0)
+        return false;
+    // Fehlen Steine, nehmen die vielen anderen Bauten dem ersten Hafen sonst stundenlang jeden weg
+    const bool isFirst = aii.getHarbors().empty() && AIParams::get().firstHarborFirst != 0;
+    if(!isFirst && !canAfford(BuildingType::HarborBuilding))
         return false;
     // Nur aus dem Umkreis eines Hafens fahren Soldaten mit. Warten viele im Lager, hilft ein zweiter Hafen
     constexpr unsigned kManyStoredSoldiers = 20;
@@ -454,7 +473,11 @@ bool AdvancedAIPlayer::buildShipyardNearHarbor()
                           || std::any_of(shipyards.begin(), shipyards.end(),
                                          [&](const nobUsual* yard) { return isShipyardAtHarbor(yard->getPos()); }) :
                         total(BuildingType::Shipyard) > 0;
-    if(hasShipyard || !canAfford(BuildingType::Shipyard))
+    if(hasShipyard)
+        return false;
+    // Ohne Schiff nützt auch der erste Hafen nichts
+    const bool isFirst = aii.getNumShips() == 0 && AIParams::get().firstHarborFirst != 0;
+    if(!isFirst && !canAfford(BuildingType::Shipyard))
         return false;
     // Direkt am Hafen ist oft alles verbaut, ohne Werft fährt aber nie ein Schiff
     return placeNear(BuildingType::Shipyard, centers, kShipyardRadius)
@@ -487,6 +510,12 @@ bool AdvancedAIPlayer::isGarrisonAtHarbor(MapPoint pt) const
     return helpers::containsIf(aii.getHarbors(), [&](const nobHarborBuilding* harbor) {
         return gwb.calcDistance(harbor->getPos(), pt) <= BASE_ATTACKING_DISTANCE && onSameLand(harbor->getPos(), pt);
     });
+}
+
+bool AdvancedAIPlayer::isNeededAtHarbor(const nobMilitary& building) const
+{
+    return isGarrisonAtHarbor(building.getPos()) && allowsSeaAttacks() && ggs.isEnabled(AddonId::SEA_ATTACK)
+           && missingHarborGarrison() + static_cast<int>(building.getMaxTroopsCt()) - 1 > 0;
 }
 
 int AdvancedAIPlayer::missingHarborGarrison() const
@@ -783,13 +812,32 @@ bool AdvancedAIPlayer::isDecidedAtSea() const
     return 2 * static_cast<std::size_t>(numAcrossSea) > usefulHarbors_.size() && isSuperior();
 }
 
+unsigned AdvancedAIPlayer::numShipsHidingCoast() const
+{
+    // Solange noch Seeangriffe laufen, werden die Schiffe dafür gebraucht
+    constexpr unsigned kMinCalmGF = 6000;
+    if(AIParams::get().recallShips == 0 || currentGF_ < nextSeaAttackGF_ + kMinCalmGF)
+        return 0;
+    // Nach einem Angriff bleiben Schiffe vor der fremden Küste liegen. Der Hafenplatz ist dann sichtbar, deshalb
+    // fährt kein Erkunder mehr hin, aber die Gebäude dahinter sehen sie nicht. Neue Aufträge holen sie zurück
+    return static_cast<unsigned>(std::count_if(aii.getShips().begin(), aii.getShips().end(), [&](const noShip* ship) {
+        return ship->isIdling() && helpers::containsIf(usefulHarbors_, [&](const HarborId harborId) {
+                   const MapPoint spot = gwb.getHarborPoint(harborId);
+                   return gwb.calcDistance(ship->getPos(), spot) <= VISUALRANGE_SHIP && !aii.isOwnTerritory(spot);
+               });
+    }));
+}
+
 void AdvancedAIPlayer::scoutEnemyCoast()
 {
     // Entscheidet sich die Partie an Land, wird nur nebenbei gespäht
     const bool isThorough = isDecidedAtSea();
     // Ein Schiff kommt nur an wenigen Häfen vorbei, dann geht ihm die Reichweite aus
     constexpr unsigned kShipsPerScout = 4;
-    const auto maxExploring = isThorough ? std::max(1u, aii.getNumShips() / kShipsPerScout) : 1u;
+    // Den Auftrag bekommt das nächste Schiff: Erst wenn alle anderen fahren, kommt auch das liegende zurück
+    const auto maxExploring = numShipsHidingCoast() > 0 ?
+                                aii.getNumShips() :
+                                isThorough ? std::max(1u, aii.getNumShips() / kShipsPerScout) : 1u;
     const auto numExploring = std::count_if(aii.getShips().begin(), aii.getShips().end(),
                                             [](const noShip* ship) { return ship->isOnExplorationExpedition(); });
     if(currentGF_ < nextSeaAttackGF_ || aii.getNumShips() == 0
@@ -802,9 +850,13 @@ void AdvancedAIPlayer::scoutEnemyCoast()
     {
         if(!harbor->isExplorationExpeditionActive())
             continue;
-        // Kommt ein Erkunder nicht an, wartet der Hafen sonst für immer
+        // Kommt ein Erkunder nicht an, wartet der Hafen sonst für immer. Andere, die inzwischen mit dem Schiff
+        // zurückkamen, nimmt er erst nach einem neuen Start
         constexpr unsigned kMaxWaitGF = 6000;
-        if(isThorough && currentGF_ >= explorationStartGF_ + kMaxWaitGF)
+        const bool mayRestart = isThorough || AIParams::get().recallShips != 0;
+        const bool hasScouts = AIParams::get().recallShips != 0 && !harbor->isExplorationExpeditionReady()
+                               && harbor->getNumRealFigures(Job::Scout) >= ggs.getNumScoutsExpedition();
+        if(hasScouts || (mayRestart && currentGF_ >= explorationStartGF_ + kMaxWaitGF))
             aii.StartStopExplorationExpedition(harbor->getPos(), false);
         return;
     }
@@ -919,7 +971,10 @@ bool AdvancedAIPlayer::trySeaAttack()
         {
             // Hauptquartier und Hafen: Besatzung ist nicht sichtbar. Nur mit doppelt so vielen
             // Soldaten wie nötig versuchen und lieber Gebäude mit bekannter Besatzung angreifen.
-            if(static_cast<int>(attackers.size()) < 2 * P.seaMinAttackers)
+            // Kommen nie so viele zusammen, bringt nur ein Versuch Gewissheit
+            const bool mayProbe =
+              P.seaProbeAfterGF > 0 && currentGF_ >= nextSeaAttackGF_ + static_cast<unsigned>(P.seaProbeAfterGF);
+            if(static_cast<int>(attackers.size()) < (mayProbe ? 1 : 2) * P.seaMinAttackers)
                 continue;
             defence = std::max(1u, strength * 100 / static_cast<unsigned>(std::max(1, P.seaStrengthPct)));
         }
