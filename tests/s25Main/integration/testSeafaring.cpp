@@ -13,6 +13,7 @@
 #include "buildings/nobMilitary.h"
 #include "buildings/nobShipYard.h"
 #include "factories/BuildingFactory.h"
+#include "figures/nofFarmhand.h"
 #include "figures/nofPassiveSoldier.h"
 #include "helpers/IdRange.h"
 #include "helpers/Range.h"
@@ -26,6 +27,7 @@
 #include "worldFixtures/terrainHelpers.h"
 #include "world/MapLoader.h"
 #include "nodeObjs/noFlag.h"
+#include "nodeObjs/noGranite.h"
 #include "nodeObjs/noShip.h"
 #include "nodeObjs/noStaticObject.h"
 #include "gameTypes/GameTypesOutput.h"
@@ -2200,6 +2202,78 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIMakesBowsForScoutsOfShips, HomeHarborFixture)
     world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
     runUntil(2000, [] { return false; });
     BOOST_TEST(player.getToolPriority(Tool::Bow) == 0u);
+}
+
+// A shipyard without a shipwright never builds a ship, and builders do not help there
+BOOST_FIXTURE_TEST_CASE(AdvancedAIMakesHammerForFirstShipwright, HomeHarborFixture)
+{
+    addGoods(5);
+    GoodsAndPeopleCounts goods;
+    goods[Job::Builder] = 10;
+    world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
+    const GamePlayer& player = world.getPlayer(curPlayer);
+    constexpr unsigned highestPriority = 10;
+    runUntil(2000, [] { return false; });
+    BOOST_TEST(player.getToolPriority(Tool::Hammer) == highestPriority);
+    goods = GoodsAndPeopleCounts();
+    goods[Job::Shipwright] = 1;
+    world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
+    runUntil(2000, [] { return false; });
+    BOOST_TEST(player.getToolPriority(Tool::Hammer) < highestPriority);
+}
+
+// Granite on the harbor spot prevents the harbor until a quarry removes it, but there is more granite elsewhere
+BOOST_FIXTURE_TEST_CASE(AdvancedAIClearsGraniteFromHarborSpot, SeaWorldWithGCExecution<2>)
+{
+    initGameRNG();
+    const MapPoint hqPos = world.getPlayer(curPlayer).getHQPos();
+    const MapPoint harborPos = world.getHarborPoint(HarborId(2));
+    BOOST_TEST_REQUIRE(world.getBQ(harborPos, curPlayer) == BuildingQuality::Harbor);
+    const auto addGranite = [&](const MapPoint pt) {
+        world.destroyNO(pt, false);
+        world.setNO(pt, new noGranite(GraniteType::One, 0));
+        world.recalcBQAroundPointBig(pt);
+    };
+    addGranite(harborPos);
+    for(const int x : {-4, 5})
+    {
+        for(const MapPoint pt : world.getPointsInRadius(world.makeMapPoint(hqPos + Position(x, 0)), 2))
+            addGranite(pt);
+    }
+    world.initAfterLoad();
+    BOOST_TEST_REQUIRE(world.getBQ(harborPos, curPlayer) != BuildingQuality::Harbor);
+    GoodsAndPeopleCounts goods;
+    goods[GoodType::Boards] = 100;
+    goods[GoodType::Stones] = 100;
+    goods[Job::Stonemason] = 1;
+    goods[Job::Builder] = 5;
+    goods[Job::Planer] = 5;
+    goods[Job::Helper] = 50;
+    world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
+
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    const auto& sites = world.getPlayer(curPlayer).getBuildingRegister().getBuildingSites();
+    const auto findQuarry = [&] {
+        return helpers::findIf(
+          sites, [](const noBuildingSite* site) { return site->getBuildingType() == BuildingType::Quarry; });
+    };
+    for(unsigned gf = 0; gf < 20000 && findQuarry() == sites.end(); gf++)
+    {
+        em.executeNextGF();
+        ai.runGF(em.getCurrentGF(), true);
+        for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+            gc->execute(world, curPlayer);
+    }
+    const auto itQuarry = findQuarry();
+    BOOST_TEST_REQUIRE((itQuarry != sites.end()));
+    const MapPoint quarryPos = (*itQuarry)->getPos();
+    const unsigned distance = world.calcDistance(quarryPos, harborPos);
+    BOOST_TEST(distance <= nofFarmhand::getWorkRadius(ggs, Job::Stonemason));
+    // The nearest granite is removed first
+    const auto numNearer = helpers::countIf(world.getPointsInRadius(quarryPos, distance), [&](const MapPoint pt) {
+        return world.getNO(pt)->getType() == NodalObjectType::Granite && world.calcDistance(quarryPos, pt) < distance;
+    });
+    BOOST_TEST(numNearer <= 8);
 }
 
 // The harbor would wait forever for the missing scout, and without a target the whole army stays at home

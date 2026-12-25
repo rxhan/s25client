@@ -419,8 +419,7 @@ void AdvancedAIPlayer::clearHarborSpots()
 void AdvancedAIPlayer::clearObstaclesAtHarborSpot()
 {
     const int minMilitary = AIParams::get().harborSpotClearing;
-    if(minMilitary <= 0 || !openingPlaced_ || static_cast<int>(numMilitary()) < minMilitary || !aii.getHarbors().empty()
-       || total(BuildingType::HarborBuilding) > 0)
+    if(minMilitary <= 0 || !openingPlaced_ || static_cast<int>(numMilitary()) < minMilitary || hasHarborOrSite())
         return;
     const std::size_t numNodes = static_cast<std::size_t>(gwb.getWidth()) * gwb.getHeight();
     std::vector<int> blockedByTree(numNodes, 0), blockedByGranite(numNodes, 0);
@@ -452,7 +451,7 @@ void AdvancedAIPlayer::clearObstaclesAtHarborSpot()
 
 bool AdvancedAIPlayer::quarryClearsHarborSpot(MapPoint pt) const
 {
-    if(!aii.getHarbors().empty() || total(BuildingType::HarborBuilding) > 0)
+    if(hasHarborOrSite())
         return false;
     const auto isGranite = [&](MapPoint cur) { return gwb.getNO(cur)->getType() == NodalObjectType::Granite; };
     // Der Steinmetz nimmt zuerst, was am nächsten liegt
@@ -478,7 +477,7 @@ bool AdvancedAIPlayer::quarryClearsHarborSpot(MapPoint pt) const
 bool AdvancedAIPlayer::needsShipwrightHammer() const
 {
     return AIParams::get().shipwrightFirst != 0 && stock(Job::Shipwright) == 0 && stock(GoodType::Hammer) == 0
-           && (!aii.getHarbors().empty() || total(BuildingType::HarborBuilding) > 0);
+           && hasHarborOrSite();
 }
 
 void AdvancedAIPlayer::clearBridgeheadSpot(HarborId harborId)
