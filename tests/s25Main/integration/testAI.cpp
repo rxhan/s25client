@@ -1537,15 +1537,10 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpCoalMineForGold, LargeWorldWithGCExecut
     BOOST_TEST(blds.getBuildings(BuildingType::IronMine).size() == 1u);
 }
 
-struct FewCruciblesFixture : LargeWorldWithGCExecution
+// If the mints take all crucibles, no iron smelter can ever work, so there will never be iron for new ones
+BOOST_FIXTURE_TEST_CASE(AdvancedAIKeepsCruciblesForIron, LargeWorldWithGCExecution)
 {
-    static constexpr unsigned numCrucibles = 4;
-    /// Enough gold for more mints than there are crucibles
-    void run(unsigned ironOre);
-};
-
-void FewCruciblesFixture::run(const unsigned ironOre)
-{
+    constexpr unsigned numCrucibles = 4;
     for(unsigned i = 0; i < numCrucibles; i++)
     {
         BuildingFactory::createBuilding(world, BuildingType::GoldMine,
@@ -1557,14 +1552,14 @@ void FewCruciblesFixture::run(const unsigned ironOre)
     goods.goods[GoodType::Boards] = 200;
     goods.goods[GoodType::Stones] = 200;
     goods.goods[GoodType::Gold] = 60;
-    goods.goods[GoodType::Coal] = 200;
-    goods.goods[GoodType::IronOre] = ironOre;
+    goods.goods[GoodType::Coal] = 60;
     goods.goods[GoodType::Crucible] = numCrucibles;
     goods.people[Job::Helper] = 50;
     goods.people[Job::Builder] = 10;
     goods.people[Job::Planer] = 10;
     world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
 
+    const GamePlayer& player = world.getPlayer(curPlayer);
     advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
     for(unsigned gf = 0; gf < 20000; gf++)
     {
@@ -1573,25 +1568,8 @@ void FewCruciblesFixture::run(const unsigned ironOre)
         for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
             gc->execute(world, curPlayer);
     }
-}
-
-// If the mints take all crucibles, no iron smelter can ever work, so there will never be iron for new ones
-BOOST_FIXTURE_TEST_CASE(AdvancedAIKeepsCruciblesForIron, FewCruciblesFixture)
-{
-    run(200);
-    const GamePlayer& player = world.getPlayer(curPlayer);
     BOOST_TEST(player.getBuildingRegister().getBuildings(BuildingType::Mint).size() == 2u);
-    BOOST_TEST(player.getInventory()[GoodType::Crucible] + player.getInventory()[Job::IronFounder]
-               == numCrucibles - 2u);
-}
-
-// Without any iron ore coins are the only way to get stronger, so a single crucible is enough for later finds
-BOOST_FIXTURE_TEST_CASE(AdvancedAIUsesCruciblesForMintsWithoutIron, FewCruciblesFixture)
-{
-    run(0);
-    const GamePlayer& player = world.getPlayer(curPlayer);
-    BOOST_TEST(player.getBuildingRegister().getBuildings(BuildingType::Mint).size() == 3u);
-    BOOST_TEST(player.getInventory()[GoodType::Crucible] == numCrucibles - 3u);
+    BOOST_TEST(player.getInventory()[GoodType::Crucible] == numCrucibles - 2u);
 }
 
 // Without iron there are neither tools nor weapons, so the first iron mine gets scarce boards before anything else

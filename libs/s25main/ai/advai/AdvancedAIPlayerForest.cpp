@@ -496,6 +496,8 @@ void AdvancedAIPlayer::spreadBuildingMaterial()
     const unsigned reserve = static_cast<unsigned>(std::max(0, AIParams::get().reserveStock));
     if(reserve == 0)
         return;
+    // Häfen brauchen das Material selbst, für Schiffe und Expeditionen
+    const bool isAllowed = !hasEnemyOnlyBySea() && total(BuildingType::HarborBuilding) == 0;
     for(const GoodType good : {GoodType::Boards, GoodType::Stones})
     {
         const nobBaseWarehouse* largest = nullptr;
@@ -504,13 +506,13 @@ void AdvancedAIPlayer::spreadBuildingMaterial()
         {
             if(!largest || wh->getNumRealWares(good) > largest->getNumRealWares(good))
                 std::swap(largest, wh);
-            if(wh && wh->getBuildingType() != BuildingType::HarborBuilding && isFlagConnected(wh->getFlagPos())
+            if(wh && isFlagConnected(wh->getFlagPos())
                && (!second || wh->getNumRealWares(good) > second->getNumRealWares(good)))
                 second = wh;
         }
         // Erst, wenn der Bau dadurch nicht ins Stocken gerät
-        const bool isNeeded =
-          second && second->getNumRealWares(good) < reserve && largest->getNumRealWares(good) >= 4 * reserve;
+        const bool isNeeded = isAllowed && second && second->getNumRealWares(good) < reserve
+                              && largest->getNumRealWares(good) >= 4 * reserve;
         for(const nobBaseWarehouse* wh : aii.getStorehouses())
         {
             if(wh->getBuildingType() == BuildingType::HarborBuilding)
