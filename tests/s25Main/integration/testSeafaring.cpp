@@ -1745,6 +1745,72 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIReplacesSiteBySawmillOnSmallIsland, SmallIslan
     BOOST_TEST(hasSiteOrBuilding(BuildingType::Sawmill));
 }
 
+// The enemy lives at the outer sea, so a harbor at the inner sea is of no use against them
+BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsHarborAtSeaOfEnemy, SeaWorldWithGCExecution<2>)
+{
+    initGameRNG();
+    ggs.setSelection(AddonId::SEA_ATTACK, 0);
+    const MapPoint hqPos = world.getPlayer(curPlayer).getHQPos();
+    // Separates the land but does not connect the seas
+    const auto lava =
+      world.getDescription().terrain.find([](const TerrainDesc& desc) { return desc.kind == TerrainKind::Lava; });
+    BOOST_TEST_REQUIRE(!!lava);
+    std::vector<MapPoint> lavaPts;
+    for(const MapCoord y : {hqPos.y + 10, hqPos.y + 11, hqPos.y + 12})
+    {
+        for(MapPoint pt(0, y); pt.x < world.getWidth(); ++pt.x)
+        {
+            if(!world.isSeaPoint(pt))
+                lavaPts.push_back(pt);
+        }
+    }
+    // No other land has a harbor at the inner sea
+    for(const HarborId harborId : {HarborId(4), HarborId(5), HarborId(7)})
+    {
+        const std::vector<MapPoint> pts = world.getPointsInRadiusWithCenter(world.getHarborPoint(harborId), 3);
+        lavaPts.insert(lavaPts.end(), pts.begin(), pts.end());
+    }
+    for(const MapPoint pt : lavaPts)
+        world.getNodeWriteable(pt).t1 = world.getNodeWriteable(pt).t2 = lava;
+    const MapPoint outerPos = world.getHarborPoint(HarborId(1));
+    const MapPoint innerPos = world.getHarborPoint(HarborId(2));
+    BOOST_TEST_REQUIRE(MapLoader::initSeasAndHarbors(world, {world.makeMapPoint(innerPos + Position(6, 0))}));
+    world.initAfterLoad();
+    BOOST_TEST_REQUIRE(world.getNumHarborPoints() == 6u);
+    BOOST_TEST_REQUIRE(world.getBQ(outerPos, curPlayer) == BuildingQuality::Harbor);
+    BOOST_TEST_REQUIRE(
+      BuildingFactory::createBuilding(world, BuildingType::HarborBuilding, innerPos, curPlayer, Nation::Romans));
+    for(const int x : {-16, -13, -10, 10, 13, 16})
+    {
+        const MapPoint pos = world.makeMapPoint(hqPos + Position(x, 0));
+        auto* bld = static_cast<nobMilitary*>(
+          BuildingFactory::createBuilding(world, BuildingType::Barracks, pos, curPlayer, Nation::Romans));
+        auto& soldier = world.addFigure(pos, std::make_unique<nofPassiveSoldier>(pos, curPlayer, bld, bld, 0));
+        world.getPlayer(curPlayer).increaseInventoryJob(soldier.getJobType(), 1);
+        bld->addPassiveSoldier(world.removeFigure(pos, soldier));
+    }
+
+    GoodsAndPeopleCounts goods;
+    goods[GoodType::Boards] = 100;
+    goods[GoodType::Stones] = 100;
+    goods[Job::Builder] = 5;
+    goods[Job::Planer] = 5;
+    goods[Job::Helper] = 50;
+    world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
+
+    const auto hasSite = [&] { return world.getSpecObj<noBaseBuilding>(outerPos) != nullptr; };
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    for(unsigned gf = 0; gf < 5000 && !hasSite(); gf++)
+    {
+        em.executeNextGF();
+        ai.runGF(em.getCurrentGF(), true);
+        for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+            gc->execute(world, curPlayer);
+    }
+    BOOST_TEST_REQUIRE(hasSite());
+    BOOST_TEST(world.getSpecObj<noBaseBuilding>(outerPos)->getBuildingType() == BuildingType::HarborBuilding);
+}
+
 using SeaWorldWide = SeaWorldWithGCExecution<2, 160, 62>;
 
 // The harbor spot is too far away for a single military building, and there is only material for a few
@@ -2160,6 +2226,31 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIKeepsFortressAtHarbor, HomeHarborFixture)
     BOOST_TEST_REQUIRE(getFortress()->isUseless());
     runUntil(3000, [&] { return !getFortress(); });
     BOOST_TEST(getFortress());
+}
+
+// There is no granite, so without some stones left there will never be a colony
+BOOST_FIXTURE_TEST_CASE(AdvancedAISavesStonesForFirstColony, HomeHarborFixture)
+{
+    const auto water = world.getNode(MapPoint(0, 0)).t1;
+    for(const MapCoord y : {hqPos.y + 10, hqPos.y + 11, hqPos.y + 12})
+    {
+        for(MapPoint pt(0, y); pt.x < world.getWidth(); ++pt.x)
+            world.getNodeWriteable(pt).t1 = world.getNodeWriteable(pt).t2 = water;
+    }
+    BuildingFactory::createBuilding(world, BuildingType::Shipyard, world.makeMapPoint(harborPos + Position(5, -3)),
+                                    curPlayer, Nation::Romans);
+    world.initAfterLoad();
+    GoodsAndPeopleCounts goods;
+    goods[GoodType::Boards] = 100;
+    goods[GoodType::Stones] = 5;
+    goods[Job::Builder] = 5;
+    goods[Job::Planer] = 5;
+    goods[Job::Helper] = 50;
+    world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
+    const auto& numWares = world.getPlayer(curPlayer).getInventory();
+    const unsigned numStones = numWares[GoodType::Stones];
+    runUntil(8000, [&] { return numWares[GoodType::Stones] < numStones; });
+    BOOST_TEST(numWares[GoodType::Stones] == numStones);
 }
 
 // Without a shipyard there will never be a ship
