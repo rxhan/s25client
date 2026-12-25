@@ -186,6 +186,17 @@ bool AdvancedAIPlayer::isVacatedForMilitary(MapPoint pt) const
     return vacatedSite_.isValid() && currentGF_ < nextGiveUpGF_ && gwb.calcDistance(pt, vacatedSite_) <= 2;
 }
 
+bool AdvancedAIPlayer::hasFreeHouseSpot() const
+{
+    RTTR_FOREACH_PT(MapPoint, gwb.getSize())
+    {
+        if(aii.isOwnTerritory(pt) && canUseBq(aii.getBuildingQuality(pt), BuildingQuality::House)
+           && !isReservedForMilitary(pt) && !isNearPendingSite(pt))
+            return true;
+    }
+    return false;
+}
+
 void AdvancedAIPlayer::reserveMilitarySpots()
 {
     const AIParams& P = AIParams::get();

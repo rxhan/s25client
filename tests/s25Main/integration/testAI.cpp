@@ -1811,6 +1811,56 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIKeepsSpotsForMilitary, LargeWorldWithGCExecuti
     BOOST_TEST(numMilitarySpots() == 2);
 }
 
+// Without a place for a smelter or a mint nobody needs coal and iron ore, so the boards are better spent on expansion
+BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsMinesOnlyWithSpaceForTheirUsers, LargeWorldWithGCExecution)
+{
+    const auto mountain = world.getDescription().terrain.find(
+      [](const TerrainDesc& desc) { return desc.kind == TerrainKind::Mountain && desc.is(ETerrain::Mineable); });
+    BOOST_TEST_REQUIRE(!!mountain);
+    // Mountains everywhere except for a few places next to the HQ
+    RTTR_FOREACH_PT(MapPoint, world.getSize())
+    {
+        const auto distance = world.calcDistance(pt, hqPos);
+        if(distance > 2)
+            world.getNodeWriteable(pt).t1 = world.getNodeWriteable(pt).t2 = mountain;
+        if(distance > 3 && distance < 9)
+            world.setResource(pt, Resource(pt.x % 2 ? ResourceType::Coal : ResourceType::Iron, 7));
+    }
+    world.initAfterLoad();
+    auto* hq = world.getSpecObj<nobBaseWarehouse>(hqPos);
+    BOOST_TEST_REQUIRE(hq);
+    GoodsAndPeopleCounts goods;
+    goods.goods[GoodType::Boards] = 200;
+    goods.goods[GoodType::Stones] = 200;
+    goods.people[Job::Helper] = 50;
+    goods.people[Job::Builder] = 10;
+    goods.people[Job::Planer] = 10;
+    goods.people[Job::Miner] = 10;
+    goods.people[Job::Carpenter] = 2;
+    goods.people[Job::Woodcutter] = 4;
+    hq->addToInventory(goods, true);
+
+    const BuildingRegister& blds = world.getPlayer(curPlayer).getBuildingRegister();
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    const auto countAll = [&](const BuildingType bt) {
+        const auto& sites = blds.getBuildingSites();
+        return blds.getBuildings(bt).size()
+               + std::count_if(sites.begin(), sites.end(),
+                               [bt](const noBuildingSite* site) { return site->getBuildingType() == bt; });
+    };
+    for(unsigned gf = 0; gf < 3000; gf++)
+    {
+        em.executeNextGF();
+        ai.runGF(em.getCurrentGF(), true);
+        for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+            gc->execute(world, curPlayer);
+    }
+    BOOST_TEST_REQUIRE(countAll(BuildingType::Ironsmelter) == 0u);
+    // The first ones are placed at the very beginning when there is still some space
+    BOOST_TEST(countAll(BuildingType::CoalMine) <= 1u);
+    BOOST_TEST(countAll(BuildingType::IronMine) <= 1u);
+}
+
 // With only two miners a granite mine must not take the one needed for the first weapons
 BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpGraniteMineForIron, LargeWorldWithGCExecution)
 {

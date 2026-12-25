@@ -1358,6 +1358,11 @@ int AdvancedAIPlayer::basicCount(BuildingType bt) const
     const bool tooEarly = growsEconomyFirst(AIParams::get().weaponsFromEconomy);
     if(tooEarly && (bt == BuildingType::Armory || bt == BuildingType::Brewery || bt == BuildingType::DonkeyBreeder))
         return withoutExtra(bt);
+    // Ohne Platz für Schmelze oder Prägerei braucht niemand Kohle und Erz. Die Bretter bringen im Militär neues Land.
+    // Gold darf sich ansammeln: Es wird zu Münzen, sobald die Prägerei steht
+    if(AIParams::get().minesNeedUsers != 0 && (bt == BuildingType::CoalMine || bt == BuildingType::IronMine)
+       && total(BuildingType::Ironsmelter) + total(BuildingType::Mint) == 0 && !hasFreeHouseSpot())
+        return 0;
     // Schwerter ohne Bier werden nicht zu Soldaten
     auto breweriesForSwords = [&]() {
         const AIParams& P = AIParams::get();
