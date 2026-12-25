@@ -70,7 +70,10 @@ struct AIParams
     // Holzfäller und Förster nach den Bäumen und Pflanzplätzen setzen, die sie wirklich erreichen, und bei
     // drohender Holznot nur noch die Holzkette bauen. 1 = an (Default), 0 = altes Verhalten (für A/B-Messung)
     int woodPlan = 1;
-    int replaceLastSawmill = 1;  // Bretter zuerst in ein neues Sägewerk, wenn fast alle verloren sind
+    int firstMinesBeforeGold = 1; // fehlt der Bergmann für die erste Kohle- oder Eisenmine, weicht eine Goldmine
+    int concentrateOverseas = 1;  // Hinterland auch dann räumen, wenn die Front jenseits des Meeres liegt
+    int reserveStock = 8;         // so viele Bretter und Steine auch in einem zweiten Lager halten, 0 = aus
+    int replaceLastSawmill = 1;   // Bretter zuerst in ein neues Sägewerk, wenn fast alle verloren sind
     int woodScarce = 10;         // bei weniger Holz in Aussicht zählt für Holzfäller und Förster nicht mehr der Weg
     int woodReserve = 6;         // so viele Bretter müssen nach einem anderen Bau noch in Aussicht sein
     int foresterMinSpots = 8;    // so viele Pflanzplätze braucht ein neuer Förster wirklich
@@ -148,6 +151,11 @@ struct AIParams
     int coalForReachableIron = 1;       // Kohlebergwerke nur für Eisen planen, das es im eigenen Land gibt, 0 = aus
     int reservedMilitarySpots = 3;      // so viele Plätze für Militärgebäude nicht mit Betrieben verbauen, 0 = aus
     int reserveSpotsUntilMilitary = 10; // ... solange es weniger Militärgebäude gibt
+    int minesNeedUsers = 1; // Kohle und Eisen erst fördern, wenn Schmelze oder Prägerei Platz haben, 0 = aus
+    // Die erste Prägerei darf auf einen für Militärgebäude freigehaltenen Platz, wenn so viel Gold und Kohle
+    // bereitliegt, 0 = aus
+    int firstMintMinGold = 5;
+    int firstMintMinMilitary = 5; // ... und so viele Militärgebäude stehen
     int openingSawmills = 2; // so viele Sägewerke gleich zu Beginn, auch bei wenigen Bäumen, 0 = nach Baumbestand
     int firstMinesFirst = 1; // Bretter zuerst für das erste Eisen- und das erste Kohlebergwerk, 0 = aus
     // Ohne Gold im eigenen Land zuerst dorthin ausbreiten: 1 = sobald es ein Kohle- und ein Eisenbergwerk gibt,
@@ -179,9 +187,11 @@ struct AIParams
     int minersBeforeWeapons = 5;   // bis zu so vielen Bergleuten geht das Eisen zuerst in Spitzhacken, 0 = aus
     int economyBeforeWeapons = 60; // bis zu so vielen Betrieben geht Eisen zuerst in fehlendes Werkzeug, 0 = aus
     int weaponsFromEconomy = 40;   // ab so vielen Betrieben Schmiede, Brauerei und Eselzucht bauen, 0 = sofort
+    int grainForBeer = 1; // Getreide zuerst in die Brauerei, solange so viele Schwerter auf Bier warten, 0 = aus
     int economyFirstUntilGF = 72000; // spätestens dann enden beide Regeln, auf kleinen Karten ist der Platz begrenzt
     int economyFirstStrength = 70; // ... und sobald die eigene Stärke unter so viel Prozent des stärksten Gegners liegt
     int armoryPctPerBrewery = 400; // eine Brauerei je so viel Prozent Auslastung aller Schmieden zusammen
+    int swordsForBrewerySpot = 6;  // ab so vielen Schwertern ohne Bier weicht ein Betrieb der ersten Brauerei, 0 = aus
     int swordsPerBrewery = 6;      // eine Brauerei mehr je so viele Schwerter, für die kein Bier da ist, 0 = aus
     int mintBeforeWeapons = 1;     // Tiegel für eine unbesetzte Münzprägerei vor den Waffen
     int toolTransport = 1;         // Werkzeuge vor den Massenwaren tragen, sonst bleiben sie auf vollen Straßen liegen
@@ -369,6 +379,9 @@ private:
         getI("foresterPlantReserve", p.foresterPlantReserve);
         getI("woodPlan", p.woodPlan);
         getI("replaceLastSawmill", p.replaceLastSawmill);
+        getI("firstMinesBeforeGold", p.firstMinesBeforeGold);
+        getI("concentrateOverseas", p.concentrateOverseas);
+        getI("reserveStock", p.reserveStock);
         getI("woodScarce", p.woodScarce);
         getI("woodReserve", p.woodReserve);
         getI("foresterMinSpots", p.foresterMinSpots);
@@ -449,6 +462,9 @@ private:
         getI("firstMinesFirst", p.firstMinesFirst);
         getI("reservedMilitarySpots", p.reservedMilitarySpots);
         getI("reserveSpotsUntilMilitary", p.reserveSpotsUntilMilitary);
+        getI("minesNeedUsers", p.minesNeedUsers);
+        getI("firstMintMinGold", p.firstMintMinGold);
+        getI("firstMintMinMilitary", p.firstMintMinMilitary);
         getI("openingSawmills", p.openingSawmills);
         getI("coalForReachableIron", p.coalForReachableIron);
         getI("goldApproachWeight", p.goldApproachWeight);
@@ -469,9 +485,11 @@ private:
         getI("longRoadsForLand", p.longRoadsForLand);
         getI("economyBeforeWeapons", p.economyBeforeWeapons);
         getI("weaponsFromEconomy", p.weaponsFromEconomy);
+        getI("grainForBeer", p.grainForBeer);
         getI("economyFirstUntilGF", p.economyFirstUntilGF);
         getI("economyFirstStrength", p.economyFirstStrength);
         getI("armoryPctPerBrewery", p.armoryPctPerBrewery);
+        getI("swordsForBrewerySpot", p.swordsForBrewerySpot);
         getI("swordsPerBrewery", p.swordsPerBrewery);
         getI("mintBeforeWeapons", p.mintBeforeWeapons);
         getI("extraHunters", p.extraHunters);

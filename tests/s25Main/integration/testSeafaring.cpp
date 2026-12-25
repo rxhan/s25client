@@ -1080,6 +1080,74 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAISuppliesBridgehead, ShipAndHarborsReadyFixture
     BOOST_TEST(bridgehead->getNumTroops() >= 3u);
 }
 
+// Without an enemy harbor the land at home is safe, so its soldiers are of more use at the front on the other island
+BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpHinterlandForFrontOverseas, ShipAndHarborsReadyFixture<2>)
+{
+    initGameRNG();
+    ggs.setSelection(AddonId::SEA_ATTACK, 0);
+    const MapPoint islandPos = world.getPlayer(1).getHQPos();
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    const auto runUntil = [&](const unsigned maxGFs, const auto& condition) {
+        for(unsigned gf = 0; gf < maxGFs && !condition(); gf++)
+        {
+            em.executeNextGF();
+            // The AI compares the strength with the help of the statistics
+            if(gf % 750 == 0)
+            {
+                for(unsigned i = 0; i < world.getNumPlayers(); i++)
+                    world.getPlayer(i).statisticStep();
+            }
+            ai.runGF(em.getCurrentGF(), true);
+            for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+                gc->execute(world, curPlayer);
+        }
+    };
+    // The AI has to know where the enemy started
+    runUntil(50, [] { return false; });
+    const auto occupy = [this](const MapPoint pos, const BuildingType type, const unsigned char player,
+                               const unsigned numSoldiers) {
+        auto* bld =
+          static_cast<nobMilitary*>(BuildingFactory::createBuilding(world, type, pos, player, Nation::Romans));
+        for(unsigned i = 0; i < numSoldiers; i++)
+        {
+            auto& soldier = world.addFigure(pos, std::make_unique<nofPassiveSoldier>(pos, player, bld, bld, 4));
+            world.getPlayer(player).increaseInventoryJob(soldier.getJobType(), 1);
+            soldier.walkToGoal();
+        }
+        bld->lookForEnemyBuildings();
+    };
+    occupy(world.makeMapPoint(islandPos + Position(5, 0)), BuildingType::Fortress, 1, 5);
+    destroyBldAndFire(world, islandPos);
+    occupy(world.makeMapPoint(islandPos - Position(4, 0)), BuildingType::Watchtower, curPlayer, 4);
+    const GamePlayer& player = world.getPlayer(curPlayer);
+    const BuildingRegister& buildings = player.getBuildingRegister();
+    // The headquarters holds the same land
+    const MapPoint homePos = world.makeMapPoint(player.getHQPos() + Position(3, 0));
+    occupy(homePos, BuildingType::Barracks, curPlayer, 1);
+    world.initAfterLoad();
+    world.BuildRoad(curPlayer, false, world.getNeighbour(homePos, Direction::SouthEast),
+                    std::vector<Direction>(3, Direction::West));
+    BOOST_TEST_REQUIRE(world.getPointRoad(world.getNeighbour(homePos, Direction::SouthEast), Direction::West)
+                       != PointRoad::None);
+
+    GoodsAndPeopleCounts goods;
+    goods[GoodType::Boards] = 200;
+    goods[GoodType::Stones] = 200;
+    goods[Job::Builder] = 5;
+    goods[Job::Helper] = 50;
+    goods[Job::Private] = 10;
+    for(nobHarborBuilding* harbor : buildings.getHarbors())
+        harbor->addToInventory(goods, true);
+
+    const auto isGivenUp = [&] {
+        return !helpers::containsIf(buildings.getMilitaryBuildings(),
+                                    [&](const nobMilitary* bld) { return bld->getPos() == homePos; });
+    };
+    runUntil(30000, isGivenUp);
+    BOOST_TEST_REQUIRE(!world.getPlayer(1).isDefeated());
+    BOOST_TEST(isGivenUp());
+}
+
 using ShipReadyFixtureLongWay = ShipReadyFixture<2, 1, 100, 102>;
 
 // Too far away for a road, although it is on the same land

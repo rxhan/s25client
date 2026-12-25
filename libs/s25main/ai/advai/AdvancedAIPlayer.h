@@ -116,6 +116,14 @@ private:
     /// Sucht die besten Plätze für die nächsten Militärgebäude. Auf engem Startgelände verbauen Betriebe sie sonst
     void reserveMilitarySpots();
     bool isReservedForMilitary(MapPoint pt) const;
+    /// Wartet Gold mit der nötigen Kohle auf die erste Prägerei? Münzen sind dann mehr wert als Land
+    bool isFirstMintUrgent() const;
+    /// Liegen Schwerter herum, weil es noch keine Brauerei gibt?
+    bool isFirstBreweryUrgent() const;
+    /// Baut die erste Brauerei vor allen anderen Betrieben. Fehlt der Platz, weicht ihr ein entbehrlicher Betrieb
+    void buildFirstBrewery();
+    /// Gibt es einen Bauplatz für ein mittleres Haus, der nicht fürs Militär freigehalten wird?
+    bool hasFreeHouseSpot() const;
     std::vector<MapPoint> militarySpots_;
     unsigned militarySpotsGF_ = 0;
     /// Räumt Bäume und Granit weg, wenn sie alle Plätze für neue Militärgebäude versperren
@@ -274,6 +282,8 @@ private:
     bool needsNewSawmill() const;
     /// Gibt andere Baustellen auf, bis die Bretter und Steine für ein Sägewerk reichen
     void saveMaterialForSawmill();
+    /// Verteilt etwas Baumaterial auf ein zweites Lager, damit mit dem größten nicht alles verloren geht
+    void spreadBuildingMaterial();
 
     // ---- Aufgeschobene Anbindung (korrekte Reihenfolge!) ----
     // Gebäude werden zuerst platziert; die Straße wird ERST gebaut, wenn die
@@ -586,9 +596,11 @@ private:
     /// Weg, der freie Hafenplätze umgeht (auch den, den die zugehörige Baustelle gleich belegt)
     bool findRoadAroundHarborSpots(MapPoint start, MapPoint target, std::vector<Direction>& route,
                                    unsigned& length) const;
-    /// Steht an diesem Hafenplatz weder ein Hafen noch dessen Baustelle?
     /// Hat ein Gegner einen Hafen, von dem aus er übers Meer angreifen kann?
     bool enemyCanLand() const;
+    /// Entscheidet sich der Kampf am Brückenkopf, während das Land daheim auch ohne Soldaten sicher ist?
+    bool isFrontOverseas() const;
+    /// Steht an diesem Hafenplatz weder ein Hafen noch dessen Baustelle?
     bool isFreeHarborSpot(HarborId harborId) const;
     bool buildOnHarborSpot();
     bool buildShipyardNearHarbor();

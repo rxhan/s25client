@@ -904,6 +904,8 @@ void AdvancedAIPlayer::runEconomy()
         }
     }
 
+    buildFirstBrewery();
+
     // Bis zu mehreren Bauvorhaben pro Tick (Wirtschaft schneller hochfahren).
     int built = 0;
     for(BuildingType bt : order)
@@ -938,6 +940,14 @@ void AdvancedAIPlayer::balanceMines()
        && (needsMiner(BuildingType::CoalMine) || needsMiner(BuildingType::IronMine)))
     {
         aii.DestroyBuilding(aii.getBuildings(BuildingType::GraniteMine).front()->getPos());
+        nextMineBalanceGF_ = currentGF_ + kWaitGF;
+        return;
+    }
+    // Gold wird ohne Kohle nicht zu Münzen, und ohne Kohle oder Eisen gibt es auch keine Werkzeuge für mehr Bergleute
+    if(AIParams::get().firstMinesBeforeGold != 0 && countBuildings(BuildingType::GoldMine) > 0
+       && (needsMiner(BuildingType::CoalMine) || needsMiner(BuildingType::IronMine)))
+    {
+        aii.DestroyBuilding(aii.getBuildings(BuildingType::GoldMine).front()->getPos());
         nextMineBalanceGF_ = currentGF_ + kWaitGF;
         return;
     }
@@ -1146,8 +1156,11 @@ int AdvancedAIPlayer::desiredCount(BuildingType bt) const
         --staffable;
     else if(bt == BuildingType::Mint)
     {
-        // Ohne Eisenschmelze gibt es auch keine neuen Schmelztiegel mehr
-        staffable -= std::max(0, AIParams::get().cruciblesForIron - stock(Job::IronFounder));
+        // Ohne Eisenschmelze gibt es auch keine neuen Schmelztiegel mehr. Bei sehr wenigen Schmelztiegeln muss einer
+        // für Eisen reichen, sonst wartet das Gold zu lange auf die erste Münzprägerei
+        const auto keepForIron = [&](int num) { return staffable - std::max(0, num - stock(Job::IronFounder)); };
+        const int numForIron = AIParams::get().cruciblesForIron;
+        staffable = std::max(keepForIron(numForIron), std::min(1, keepForIron(std::min(1, numForIron))));
     } else if(bt == BuildingType::GraniteMine)
         staffable -= isFirstMineMissing(BuildingType::CoalMine) + isFirstMineMissing(BuildingType::IronMine);
     else if(bt == BuildingType::GoldMine)
@@ -1358,6 +1371,11 @@ int AdvancedAIPlayer::basicCount(BuildingType bt) const
     const bool tooEarly = growsEconomyFirst(AIParams::get().weaponsFromEconomy);
     if(tooEarly && (bt == BuildingType::Armory || bt == BuildingType::Brewery || bt == BuildingType::DonkeyBreeder))
         return withoutExtra(bt);
+    // Ohne Platz für Schmelze oder Prägerei braucht niemand Kohle und Erz. Die Bretter bringen im Militär neues Land.
+    // Gold darf sich ansammeln: Es wird zu Münzen, sobald die Prägerei steht
+    if(AIParams::get().minesNeedUsers != 0 && (bt == BuildingType::CoalMine || bt == BuildingType::IronMine)
+       && total(BuildingType::Ironsmelter) + total(BuildingType::Mint) == 0 && !hasFreeHouseSpot())
+        return 0;
     // Schwerter ohne Bier werden nicht zu Soldaten
     auto breweriesForSwords = [&]() {
         const AIParams& P = AIParams::get();
@@ -1738,6 +1756,8 @@ bool AdvancedAIPlayer::placeNear(BuildingType bt, const std::vector<MapPoint>& c
     const bool canSupplyOverseas = BuildingProperties::isMilitary(bt) || !hasEnoughSitesOverseas();
     if(!BuildingProperties::isMilitary(bt) && !ci.isMine)
         reserveMilitarySpots();
+    const bool mayUseMilitarySpot =
+      (bt == BuildingType::Mint && isFirstMintUrgent()) || (bt == BuildingType::Brewery && isFirstBreweryUrgent());
 
     // Alle geeigneten BauplÃ¤tze sammeln (nicht nur den besten), nach Score
     // sortieren und der Reihe nach versuchen, bis die StraÃŸenanbindung klappt.
@@ -1780,7 +1800,7 @@ bool AdvancedAIPlayer::placeNear(BuildingType bt, const std::vector<MapPoint>& c
             continue;
         if(isNearPendingSite(pt) || isReservedForHarbor(bt, pt) || !placementAllowed(bt, pt)
            || (!BuildingProperties::isMilitary(bt)
-               && (isVacatedForMilitary(pt) || (!ci.isMine && isReservedForMilitary(pt))))
+               && (isVacatedForMilitary(pt) || (!ci.isMine && !mayUseMilitarySpot && isReservedForMilitary(pt))))
            || (bt == BuildingType::Forester && (isNearClearing(pt) || isNearBlockingTree(pt))))
             continue; // typ-spezifischer Freiraum/Abstand (z.B. Bauernhof)
         if(minDistToWarehouse > 0)
@@ -3182,13 +3202,16 @@ void AdvancedAIPlayer::concentrateSoldiers()
     // Mit erdrückender Übermacht entscheidet nur noch der Angriff, dafür dürfen auch Betriebe wegfallen
     const AIParams& P = AIParams::get();
     const std::optional<unsigned> strength = strengthPercent();
-    const bool isDominant = P.dominantHinterland > 0 && P.dominantStrengthPct > 0 && strength
-                            && static_cast<int>(*strength) >= P.dominantStrengthPct;
+    const bool frontOverseas = isFrontOverseas();
+    const bool isDominant =
+      P.dominantHinterland > 0
+      && (frontOverseas
+          || (P.dominantStrengthPct > 0 && strength && static_cast<int>(*strength) >= P.dominantStrengthPct));
     const int maxHinterlandLoss = enemyCanLand() ? 0 : (isDominant ? P.dominantHinterland : P.freeHinterland);
     const bool isCalm = currentGF_ - lastAttackGF_ >= kMaxCalmGF;
     const bool freeHinterland = maxHinterlandLoss > 0;
     if(AIParams::get().concentrateSoldiers == 0 || currentGF_ < nextConcentrationGF_ || (!isCalm && !freeHinterland)
-       || hasEnemyOnlyBySea() || !isSuperior() || hasIdleArmy())
+       || (hasEnemyOnlyBySea() && !frontOverseas) || !isSuperior() || hasIdleArmy())
         return;
     nextConcentrationGF_ = currentGF_ + kWaitGF;
     const nobMilitary* cheapest = nullptr;
@@ -3198,7 +3221,8 @@ void AdvancedAIPlayer::concentrateSoldiers()
         const bool isHinterland = mb->getFrontierDistance() == FrontierDistance::Far;
         if(mb->isNewBuilt() || !(isHinterland ? freeHinterland : isCalm) || mb->getNumTroops() != 1
            || mb->getPos() == upgradeBldPos_ || mb->getPos() == promotionHubPos_ || mb->isUnderAttack()
-           || !mb->isDemolitionAllowed() || !isFlagConnected(mb->getFlag()->getPos()))
+           || !mb->isDemolitionAllowed() || !isFlagConnected(mb->getFlag()->getPos())
+           || (frontOverseas && !onSameLand(mb->getPos(), startPositions_[playerId])))
             continue;
         const std::optional<int> loss = landLostWithout(*mb, isHinterland && isDominant ? P.relocateForOre : 0);
         if(loss && *loss < lowestLoss && *loss <= (isHinterland ? maxHinterlandLoss : kMaxLoss))
@@ -3556,6 +3580,8 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
     const bool advanceOverseas =
       !isOpeningBuilding && AIParams::get().bridgeheadHarbor != 0 && numLandTargets_ == 0 && hasBridgeheadHarbor();
     const bool denseEnough = !isOpeningBuilding && spreadsSoldiersTooThin();
+    // Neue Gebäude daheim binden Soldaten, die auf der anderen Insel fehlen
+    const bool onlyOverseas = !isOpeningBuilding && isFrontOverseas();
     // Kommt der Gegner nur per Schiff, braucht das eigene Land weniger Wachen als die Waffenschmieden Kohle
     const std::vector<MapPoint> freeCoal = isOpeningBuilding ? std::vector<MapPoint>{} : coalFieldsToClaim();
     if(denseEnough && !advance && !advanceOverseas && freeCoal.empty())
@@ -3854,6 +3880,8 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
                 const unsigned enemyDistance = advance ? enemyDistances[gwb.getIdx(pt)] : UINT_MAX;
                 const bool atSpearhead = advance && !inColony && (enemyDistance <= maxEnemyDistance || closesGap);
                 if(denseEnough && !atSpearhead && !(inColony ? advanceOverseas : anyLandForCoal || coalFields > 0))
+                    continue;
+                if(onlyOverseas && !inColony && !claimsScarceSpot)
                     continue;
                 const bool onlyRuleSpacing = inColony || claimsScarceSpot || atSpearhead;
                 if(minD < wantedSpacing && !claimsScarceSpot && !atSpearhead)
@@ -4355,12 +4383,14 @@ void AdvancedAIPlayer::adjustDistribution()
     constexpr int kMaxShare = 10;
     constexpr int kUnusedOre = 8;
     constexpr int kTanneryBoards = 4;
+    constexpr int kMillShareForBeer = 2;
     const int coalMines = std::max(1, countBuildings(BuildingType::CoalMine));
     const auto share = [&](const BuildingType mine, const GoodType ore) {
         if(stock(ore) >= kUnusedOre && stock(ore) > stock(GoodType::Coal))
             return 1;
         return std::clamp(countBuildings(mine) * kMaxShare / coalMines, 1, kMaxShare);
     };
+    const bool lacksBeer = P.grainForBeer > 0 && stock(GoodType::Sword) - stock(GoodType::Beer) >= P.grainForBeer;
     Distributions distribution;
     bool changed = false;
     for(unsigned i = 0; i < distribution.size(); ++i)
@@ -4381,6 +4411,16 @@ void AdvancedAIPlayer::adjustDistribution()
             value = kMaxShare;
         else if(good == GoodType::Boards && building == BuildingType::Tannery && usesLeather())
             value = kTanneryBoards;
+        else if(good == GoodType::Grain && lacksBeer)
+        {
+            // Schwerter ohne Bier werden nicht zu Soldaten
+            if(building == BuildingType::Brewery)
+                value = kMaxShare;
+            else if(building == BuildingType::Mill)
+                value = kMillShareForBeer;
+            else
+                value = 1;
+        }
         distribution[i] = static_cast<uint8_t>(value);
         changed |= !distribution_ || (*distribution_)[i] != distribution[i];
     }

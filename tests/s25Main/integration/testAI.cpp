@@ -1053,6 +1053,38 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIFeedsCoalMinesIfOreIsLeft, BiggerWorldWithGCEx
     BOOST_TEST(getFoodShare(BuildingType::CoalMine) == 10u);
 }
 
+// Swords without beer never become soldiers, so the brewery gets the grain before the mills
+BOOST_FIXTURE_TEST_CASE(AdvancedAIPrefersBreweryIfSwordsAreLeft, BiggerWorldWithGCExecution)
+{
+    auto* hq = world.getSpecObj<nobBaseWarehouse>(hqPos);
+    BOOST_TEST_REQUIRE(hq);
+    const GamePlayer& player = world.getPlayer(curPlayer);
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    const auto getGrainShare = [&](const BuildingType consumer) {
+        for(unsigned gf = 0; gf < 2000; gf++)
+        {
+            em.executeNextGF();
+            ai.runGF(em.getCurrentGF(), true);
+            for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+                gc->execute(world, curPlayer);
+        }
+        VisualSettings settings;
+        player.fillVisualSettings(settings);
+        for(unsigned i = 0; i < distributionMap.size(); i++)
+        {
+            if(std::get<0>(distributionMap[i]) == GoodType::Grain && std::get<1>(distributionMap[i]) == consumer)
+                return static_cast<unsigned>(settings.distribution[i]);
+        }
+        return 0u; // LCOV_EXCL_LINE
+    };
+    BOOST_TEST(getGrainShare(BuildingType::Brewery) < getGrainShare(BuildingType::Mill));
+
+    GoodsAndPeopleCounts goods;
+    goods.goods[GoodType::Sword] = 5;
+    hq->addToInventory(goods, true);
+    BOOST_TEST(getGrainShare(BuildingType::Brewery) > getGrainShare(BuildingType::Mill));
+}
+
 // Military buildings without soldiers don't gain any land
 BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsOnlyMilitaryItCanOccupy, LargeWorldWithGCExecution)
 {
@@ -1572,6 +1604,38 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIKeepsCruciblesForIron, LargeWorldWithGCExecuti
     BOOST_TEST(player.getInventory()[GoodType::Crucible] == numCrucibles - 2u);
 }
 
+// With only two crucibles one has to be enough for the iron, otherwise the gold would wait far too long for a mint
+BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsFirstMintWithFewCrucibles, LargeWorldWithGCExecution)
+{
+    BuildingFactory::createBuilding(world, BuildingType::GoldMine, world.makeMapPoint(hqPos + Position(4, 0)),
+                                    curPlayer, Nation::Romans);
+    BuildingFactory::createBuilding(world, BuildingType::GoldMine, world.makeMapPoint(hqPos + Position(4, 4)),
+                                    curPlayer, Nation::Romans);
+    world.initAfterLoad();
+    GoodsAndPeopleCounts goods;
+    goods.goods[GoodType::Boards] = 200;
+    goods.goods[GoodType::Stones] = 200;
+    goods.goods[GoodType::Gold] = 60;
+    goods.goods[GoodType::Coal] = 60;
+    goods.goods[GoodType::Crucible] = 2;
+    goods.people[Job::Helper] = 50;
+    goods.people[Job::Builder] = 10;
+    goods.people[Job::Planer] = 10;
+    world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
+
+    const GamePlayer& player = world.getPlayer(curPlayer);
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    for(unsigned gf = 0; gf < 20000; gf++)
+    {
+        em.executeNextGF();
+        ai.runGF(em.getCurrentGF(), true);
+        for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+            gc->execute(world, curPlayer);
+    }
+    BOOST_TEST(player.getBuildingRegister().getBuildings(BuildingType::Mint).size() == 1u);
+    BOOST_TEST(player.getInventory()[GoodType::Crucible] == 1u);
+}
+
 // Without iron there are neither tools nor weapons, so the first iron mine gets scarce boards before anything else
 BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsFirstIronMineEarly, LargeWorldWithGCExecution)
 {
@@ -1811,8 +1875,170 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIKeepsSpotsForMilitary, LargeWorldWithGCExecuti
     BOOST_TEST(numMilitarySpots() == 2);
 }
 
-// With only two miners a granite mine must not take the one needed for the first weapons
-BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpGraniteMineForIron, LargeWorldWithGCExecution)
+// Without a place for a smelter or a mint nobody needs coal and iron ore, so the boards are better spent on expansion
+BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsMinesOnlyWithSpaceForTheirUsers, LargeWorldWithGCExecution)
+{
+    const auto mountain = world.getDescription().terrain.find(
+      [](const TerrainDesc& desc) { return desc.kind == TerrainKind::Mountain && desc.is(ETerrain::Mineable); });
+    BOOST_TEST_REQUIRE(!!mountain);
+    // Mountains everywhere except for a few places next to the HQ
+    RTTR_FOREACH_PT(MapPoint, world.getSize())
+    {
+        const auto distance = world.calcDistance(pt, hqPos);
+        if(distance > 2)
+            world.getNodeWriteable(pt).t1 = world.getNodeWriteable(pt).t2 = mountain;
+        if(distance > 3 && distance < 9)
+            world.setResource(pt, Resource(pt.x % 2 ? ResourceType::Coal : ResourceType::Iron, 7));
+    }
+    world.initAfterLoad();
+    auto* hq = world.getSpecObj<nobBaseWarehouse>(hqPos);
+    BOOST_TEST_REQUIRE(hq);
+    GoodsAndPeopleCounts goods;
+    goods.goods[GoodType::Boards] = 200;
+    goods.goods[GoodType::Stones] = 200;
+    goods.people[Job::Helper] = 50;
+    goods.people[Job::Builder] = 10;
+    goods.people[Job::Planer] = 10;
+    goods.people[Job::Miner] = 10;
+    goods.people[Job::Carpenter] = 2;
+    goods.people[Job::Woodcutter] = 4;
+    hq->addToInventory(goods, true);
+
+    const BuildingRegister& blds = world.getPlayer(curPlayer).getBuildingRegister();
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    const auto countAll = [&](const BuildingType bt) {
+        const auto& sites = blds.getBuildingSites();
+        return blds.getBuildings(bt).size()
+               + std::count_if(sites.begin(), sites.end(),
+                               [bt](const noBuildingSite* site) { return site->getBuildingType() == bt; });
+    };
+    for(unsigned gf = 0; gf < 3000; gf++)
+    {
+        em.executeNextGF();
+        ai.runGF(em.getCurrentGF(), true);
+        for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+            gc->execute(world, curPlayer);
+    }
+    BOOST_TEST_REQUIRE(countAll(BuildingType::Ironsmelter) == 0u);
+    // The first ones are placed at the very beginning when there is still some space
+    BOOST_TEST(countAll(BuildingType::CoalMine) <= 1u);
+    BOOST_TEST(countAll(BuildingType::IronMine) <= 1u);
+}
+
+// Coins are worth more than a bit more land, so with enough gold the first mint may take a place kept for the military
+BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsFirstMintOnSpotForMilitary, LargeWorldWithGCExecution)
+{
+    const auto mountain = world.getDescription().terrain.find(
+      [](const TerrainDesc& desc) { return desc.kind == TerrainKind::Mountain && desc.is(ETerrain::Mineable); });
+    BOOST_TEST_REQUIRE(!!mountain);
+    // Mountains around the HQ except for a single place close to the border, which is too small for two buildings
+    const MapPoint freeSpot = world.makeMapPoint(hqPos + Position(7, 0));
+    for(const MapPoint& pt : world.getPointsInRadiusWithCenter(hqPos, 10))
+    {
+        if(world.calcDistance(pt, hqPos) > 1 && world.calcDistance(pt, freeSpot) > 1)
+            world.getNodeWriteable(pt).t1 = world.getNodeWriteable(pt).t2 = mountain;
+    }
+    world.initAfterLoad();
+    for(const Position offset : {Position(-6, -4), Position(-7, 0), Position(-6, 4), Position(-2, -6), Position(-2, 6)})
+    {
+        BuildingFactory::createBuilding(world, BuildingType::Barracks, world.makeMapPoint(hqPos + offset), curPlayer,
+                                        Nation::Romans);
+    }
+    BuildingFactory::createBuilding(world, BuildingType::GoldMine, world.makeMapPoint(hqPos - Position(4, 0)),
+                                    curPlayer, Nation::Romans);
+    auto* hq = world.getSpecObj<nobBaseWarehouse>(hqPos);
+    BOOST_TEST_REQUIRE(hq);
+    GoodsAndPeopleCounts goods;
+    goods.goods[GoodType::Boards] = 200;
+    goods.goods[GoodType::Stones] = 200;
+    goods.goods[GoodType::Coal] = 20;
+    goods.goods[GoodType::Gold] = 20;
+    goods.people[Job::Helper] = 50;
+    goods.people[Job::Builder] = 10;
+    goods.people[Job::Planer] = 10;
+    goods.people[Job::Private] = 20;
+    goods.people[Job::IronFounder] = 2; // Otherwise the crucibles are kept for them
+    goods.people[Job::Minter] = 1;
+    hq->addToInventory(goods, true);
+
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    const auto isMintAtSpot = [&]() {
+        const auto& sites = world.getPlayer(curPlayer).getBuildingRegister().getBuildingSites();
+        return helpers::containsIf(sites, [&](const noBuildingSite* site) {
+            return site->getBuildingType() == BuildingType::Mint && world.calcDistance(site->getPos(), freeSpot) <= 1;
+        });
+    };
+    for(unsigned gf = 0; gf < 6000 && !isMintAtSpot(); gf++)
+    {
+        em.executeNextGF();
+        ai.runGF(em.getCurrentGF(), true);
+        for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+            gc->execute(world, curPlayer);
+    }
+    BOOST_TEST(isMintAtSpot());
+}
+
+// Swords without beer never become soldiers, so one of the armories has to give way to the first brewery
+BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpArmoryForBrewery, LargeWorldWithGCExecution)
+{
+    ggs.startWares = StartWares::VLow; // Otherwise it grows the economy before making soldiers
+    const std::array<MapPoint, 2> armorySpots{world.makeMapPoint(hqPos + Position(4, 0)),
+                                              world.makeMapPoint(hqPos - Position(4, 0))};
+    for(const MapPoint spot : armorySpots)
+        BuildingFactory::createBuilding(world, BuildingType::Armory, spot, curPlayer, Nation::Romans);
+    for(const Position offset : {Position(-6, -6), Position(0, -6), Position(6, -6)})
+    {
+        BuildingFactory::createBuilding(world, BuildingType::Farm, world.makeMapPoint(hqPos + offset), curPlayer,
+                                        Nation::Romans);
+    }
+    BuildingFactory::createBuilding(world, BuildingType::Ironsmelter, world.makeMapPoint(hqPos + Position(-3, 5)),
+                                    curPlayer, Nation::Romans);
+    BuildingFactory::createBuilding(world, BuildingType::Well, world.makeMapPoint(hqPos + Position(3, 5)), curPlayer,
+                                    Nation::Romans);
+    const auto mountain = world.getDescription().terrain.find(
+      [](const TerrainDesc& desc) { return desc.kind == TerrainKind::Mountain && desc.is(ETerrain::Mineable); });
+    BOOST_TEST_REQUIRE(!!mountain);
+    // Apart from the HQ and the armories there is no place for another building
+    RTTR_FOREACH_PT(MapPoint, world.getSize())
+    {
+        const bool atArmory =
+          helpers::containsIf(armorySpots, [&](const MapPoint spot) { return world.calcDistance(pt, spot) <= 1; });
+        if(world.calcDistance(pt, hqPos) > 1 && !atArmory)
+            world.getNodeWriteable(pt).t1 = world.getNodeWriteable(pt).t2 = mountain;
+    }
+    world.initAfterLoad();
+    auto* hq = world.getSpecObj<nobBaseWarehouse>(hqPos);
+    BOOST_TEST_REQUIRE(hq);
+    GoodsAndPeopleCounts goods;
+    goods.goods[GoodType::Boards] = 200;
+    goods.goods[GoodType::Stones] = 200;
+    goods.goods[GoodType::Sword] = 20;
+    goods.people[Job::Helper] = 50;
+    goods.people[Job::Builder] = 10;
+    goods.people[Job::Planer] = 10;
+    goods.people[Job::Brewer] = 1;
+    hq->addToInventory(goods, true);
+
+    const BuildingRegister& blds = world.getPlayer(curPlayer).getBuildingRegister();
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    const auto& armories = blds.getBuildings(BuildingType::Armory);
+    for(unsigned gf = 0; gf < 6000 && armories.size() == 2u; gf++)
+    {
+        em.executeNextGF();
+        ai.runGF(em.getCurrentGF(), true);
+        for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+            gc->execute(world, curPlayer);
+    }
+    BOOST_TEST(armories.size() == 1u);
+}
+
+struct TwoMinersFixture : LargeWorldWithGCExecution
+{
+    /// The miners work in a coal mine and the given one, so the first iron mine lacks one
+    void checkGivesUpForIron(BuildingType otherMine);
+};
+
+void TwoMinersFixture::checkGivesUpForIron(const BuildingType otherMine)
 {
     const auto mountain = world.getDescription().terrain.find(
       [](const TerrainDesc& desc) { return desc.kind == TerrainKind::Mountain && desc.is(ETerrain::Mineable); });
@@ -1825,8 +2051,8 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpGraniteMineForIron, LargeWorldWithGCExe
     world.initAfterLoad();
     BuildingFactory::createBuilding(world, BuildingType::CoalMine, world.makeMapPoint(hqPos + Position(4, -4)),
                                     curPlayer, Nation::Romans);
-    BuildingFactory::createBuilding(world, BuildingType::GraniteMine, world.makeMapPoint(hqPos + Position(4, 4)),
-                                    curPlayer, Nation::Romans);
+    BuildingFactory::createBuilding(world, otherMine, world.makeMapPoint(hqPos + Position(4, 4)), curPlayer,
+                                    Nation::Romans);
     auto* hq = world.getSpecObj<nobBaseWarehouse>(hqPos);
     BOOST_TEST_REQUIRE(hq);
     GoodsAndPeopleCounts goods;
@@ -1849,7 +2075,19 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpGraniteMineForIron, LargeWorldWithGCExe
     }
     BOOST_TEST(blds.getBuildings(BuildingType::IronMine).size() == 1u);
     BOOST_TEST(blds.getBuildings(BuildingType::CoalMine).size() == 1u);
-    BOOST_TEST(blds.getBuildings(BuildingType::GraniteMine).empty());
+    BOOST_TEST(blds.getBuildings(otherMine).empty());
+}
+
+// With only two miners a granite mine must not take the one needed for the first weapons
+BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpGraniteMineForIron, TwoMinersFixture)
+{
+    checkGivesUpForIron(BuildingType::GraniteMine);
+}
+
+// Same for a gold mine: Without tools for more miners it would block coal or iron until it is exhausted
+BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpGoldMineForIron, TwoMinersFixture)
+{
+    checkGivesUpForIron(BuildingType::GoldMine);
 }
 
 // Military buildings nobody can occupy must not keep the AI from building one next to the ore it needs for weapons
@@ -2800,6 +3038,42 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpForesterWhereItClearsForest, CutOffLand
 }
 
 // Soldiers in a warehouse without a connection to the others would never get to the front
+BOOST_FIXTURE_TEST_CASE(AdvancedAISpreadsBuildingMaterial, LargeWorldWithGCExecution)
+{
+    const MapPoint storehousePos = world.makeMapPoint(hqPos + Position(6, 0));
+    const auto* storehouse = static_cast<nobBaseWarehouse*>(
+      BuildingFactory::createBuilding(world, BuildingType::Storehouse, storehousePos, curPlayer, Nation::Romans));
+    BOOST_TEST_REQUIRE(storehouse);
+    world.initAfterLoad();
+    auto* hq = world.getSpecObj<nobBaseWarehouse>(hqPos);
+    GoodsAndPeopleCounts goods;
+    goods.goods[GoodType::Boards] = 500;
+    goods.goods[GoodType::Stones] = 500;
+    hq->addToInventory(goods, true);
+
+    auto ai = AIFactory::create(AI::Info(AI::Type::Advanced, AI::Level::Hard), curPlayer, world);
+    const auto hasReserve = [&]() {
+        return storehouse->getNumRealWares(GoodType::Boards) >= 8u
+               && storehouse->getNumRealWares(GoodType::Stones) >= 8u;
+    };
+    const auto isCollecting = [&]() {
+        return storehouse->getInventorySetting(GoodType::Boards).isSet(EInventorySetting::Collect)
+               || storehouse->getInventorySetting(GoodType::Stones).isSet(EInventorySetting::Collect);
+    };
+    BOOST_TEST_REQUIRE(!hasReserve());
+    for(unsigned gf = 0; gf < 20000 && (!hasReserve() || isCollecting()); ++gf)
+    {
+        em.executeNextGF();
+        ai->runGF(em.getCurrentGF(), true);
+        for(gc::GameCommandPtr& gc : ai->fetchGameCommands())
+            gc->execute(world, curPlayer);
+    }
+    BOOST_TEST(hasReserve());
+    // Only a reserve: Most of it stays where it is
+    BOOST_TEST(!isCollecting());
+    BOOST_TEST(hq->getNumRealWares(GoodType::Boards) > storehouse->getNumRealWares(GoodType::Boards));
+}
+
 BOOST_FIXTURE_TEST_CASE(AdvancedAIConnectsItsWarehouses, LargeWorldWithGCExecution)
 {
     GamePlayer& player = world.getPlayer(curPlayer);

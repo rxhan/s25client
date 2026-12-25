@@ -186,6 +186,17 @@ bool AdvancedAIPlayer::isVacatedForMilitary(MapPoint pt) const
     return vacatedSite_.isValid() && currentGF_ < nextGiveUpGF_ && gwb.calcDistance(pt, vacatedSite_) <= 2;
 }
 
+bool AdvancedAIPlayer::hasFreeHouseSpot() const
+{
+    RTTR_FOREACH_PT(MapPoint, gwb.getSize())
+    {
+        if(aii.isOwnTerritory(pt) && canUseBq(aii.getBuildingQuality(pt), BuildingQuality::House)
+           && !isReservedForMilitary(pt) && !isNearPendingSite(pt))
+            return true;
+    }
+    return false;
+}
+
 void AdvancedAIPlayer::reserveMilitarySpots()
 {
     const AIParams& P = AIParams::get();
@@ -225,6 +236,44 @@ bool AdvancedAIPlayer::isReservedForMilitary(MapPoint pt) const
 {
     constexpr unsigned kRadius = 2; // Auch die Nachbarn eines großen Hauses kosten den Platz
     return helpers::containsIf(militarySpots_, [&](MapPoint spot) { return gwb.calcDistance(pt, spot) <= kRadius; });
+}
+
+bool AdvancedAIPlayer::isFirstMintUrgent() const
+{
+    const AIParams& P = AIParams::get();
+    return P.firstMintMinGold > 0 && total(BuildingType::Mint) == 0 && stock(GoodType::Gold) >= P.firstMintMinGold
+           && stock(GoodType::Coal) >= P.firstMintMinGold && numMilitary() >= P.firstMintMinMilitary;
+}
+
+bool AdvancedAIPlayer::isFirstBreweryUrgent() const
+{
+    const int minSwords = AIParams::get().swordsForBrewerySpot;
+    return minSwords > 0 && total(BuildingType::Brewery) == 0
+           && stock(GoodType::Sword) - stock(GoodType::Beer) >= minSwords;
+}
+
+void AdvancedAIPlayer::buildFirstBrewery()
+{
+    constexpr auto brewery = BuildingType::Brewery;
+    if(AIParams::get().swordsForBrewerySpot == 0 || total(brewery) > 0 || desiredCount(brewery) <= 0
+       || !canAfford(brewery) || buildBuilding(brewery) || !isFirstBreweryUrgent() || currentGF_ < nextGiveUpGF_)
+        return;
+    // Ohne Bier nützt keine Schmiede etwas, von den anderen genügt vorerst einer
+    for(const BuildingType bt : {BuildingType::Armory, BuildingType::Metalworks, BuildingType::Mill,
+                                 BuildingType::Bakery, BuildingType::Sawmill})
+    {
+        const auto& buildings = aii.getBuildings(bt);
+        if(buildings.size() < 2)
+            continue;
+        const nobUsual* worst =
+          *std::min_element(buildings.begin(), buildings.end(), [](const nobUsual* lhs, const nobUsual* rhs) {
+              return lhs->getProductivity() < rhs->getProductivity();
+          });
+        constexpr unsigned kWaitGF = 6000; // bis der Platz frei ist
+        aii.DestroyBuilding(worst->getPos());
+        nextGiveUpGF_ = currentGF_ + kWaitGF;
+        return;
+    }
 }
 
 void AdvancedAIPlayer::clearObstacles(BuildingType bt, std::vector<MapPoint> obstacles,
@@ -491,8 +540,43 @@ void AdvancedAIPlayer::saveMaterialForSawmill()
     }
 }
 
+void AdvancedAIPlayer::spreadBuildingMaterial()
+{
+    const unsigned reserve = static_cast<unsigned>(std::max(0, AIParams::get().reserveStock));
+    if(reserve == 0)
+        return;
+    // Häfen brauchen das Material selbst, für Schiffe und Expeditionen
+    const bool isAllowed = !hasEnemyOnlyBySea() && total(BuildingType::HarborBuilding) == 0;
+    for(const GoodType good : {GoodType::Boards, GoodType::Stones})
+    {
+        const nobBaseWarehouse* largest = nullptr;
+        const nobBaseWarehouse* second = nullptr;
+        for(const nobBaseWarehouse* wh : aii.getStorehouses())
+        {
+            if(!largest || wh->getNumRealWares(good) > largest->getNumRealWares(good))
+                std::swap(largest, wh);
+            if(wh && isFlagConnected(wh->getFlagPos())
+               && (!second || wh->getNumRealWares(good) > second->getNumRealWares(good)))
+                second = wh;
+        }
+        // Erst, wenn der Bau dadurch nicht ins Stocken gerät
+        const bool isNeeded = isAllowed && second && second->getNumRealWares(good) < reserve
+                              && largest->getNumRealWares(good) >= 4 * reserve;
+        for(const nobBaseWarehouse* wh : aii.getStorehouses())
+        {
+            if(wh->getBuildingType() == BuildingType::HarborBuilding)
+                continue;
+            const InventorySetting desired =
+              isNeeded && wh == second ? InventorySetting(EInventorySetting::Collect) : InventorySetting();
+            if(wh->getInventorySetting(good) != desired)
+                aii.SetInventorySetting(wh->getPos(), good, desired);
+        }
+    }
+}
+
 void AdvancedAIPlayer::manageWoodSupply()
 {
+    spreadBuildingMaterial();
     if(AIParams::get().woodPlan == 0)
         return;
     // Von wenigen Sägewerken fällt auch ohne Not mal eines weg. Dann nur um das letzte kümmern
