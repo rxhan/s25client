@@ -187,6 +187,8 @@ private:
     bool runOpening();
     /// Reißt ein Bergwerk ab, wenn sein Erz ungenutzt herumliegt und für das andere Erz Bergleute fehlen.
     void balanceMines();
+    /// Bergwerk, das seinen Bergmann abgeben soll, weil sonst niemand Kohle oder Eisen fördert
+    const nobUsual* findMineForUnstaffedOne(bool lacksCoal, bool lacksOre);
     /// Ohne das erste Kohle- und Eisenbergwerk gibt es keine Waffen
     bool isFirstMineMissing(BuildingType bt) const;
     /// Liegt Eisen auf derselben Landmasse in freiem oder eigenem Land?
@@ -239,6 +241,8 @@ private:
     void adjustTransport();
     /// Liegt Gold bereit, das ohne Münzpräger niemand verarbeitet?
     bool mintNeedsCrucible() const;
+    /// Fehlen nur noch Soldaten, während Bretter und Nahrung liegen bleiben? Dann ist Eisen für Waffen da
+    bool needsIronForSoldiers() const;
     /// Bleiben Eisenerz und Kohle liegen, weil der nächsten Eisenschmelze der Schmelztiegel fehlt?
     bool smelterNeedsCrucible() const;
     /// Behält vom Bedarf nur so viele der dringendsten Werkzeuge, wie die Schlosserei bald schafft.
@@ -625,6 +629,12 @@ private:
     /// Hafenplätze der eigenen Insel, die noch niemandem gehören. Leer, sobald ein Hafen steht
     /// oder wenn der Gegner auch zu Fuß erreichbar ist.
     std::vector<MapPoint> harborSpotsToClaim() const;
+    /// Räumt Steine und Bäume weg, die auf einem eigenen Hafenplatz den ersten Hafen verhindern
+    void clearObstaclesAtHarborSpot();
+    /// Räumt ein Steinbruch hier bald Granit weg, der den ersten Hafen verhindert?
+    bool quarryClearsHarborSpot(MapPoint pt) const;
+    /// Ein Hafen ist da oder im Bau, aber ohne Hammer wird niemand Schiffsbauer
+    bool needsShipwrightHammer() const;
     /// Würde dieses Gebäude den Bauplatz für einen eigenen Hafen verbauen?
     bool isReservedForHarbor(BuildingType bt, MapPoint pt) const;
     /// Ob jenseits des Meeres schon so viele Betriebe im Bau sind, wie die Schiffe versorgen können
@@ -793,6 +803,7 @@ private:
     mutable helpers::EnumArray<int, AIResource> mineableSpots_{};
     std::unordered_map<unsigned, unsigned> unreachableSites_; ///< Kartenpunkt -> GF des letzten Fehlversuchs
     unsigned nextMineBalanceGF_ = 0;
+    std::optional<unsigned> unstaffedMineGF_; ///< Seit wann fehlt der Bergmann für Kohle oder Eisen?
     std::vector<MapPoint> jammedFlags_;
     int missingDonkeys_ = 0;
     helpers::EnumArray<bool, BuildingType> hasSurplus_{}; ///< Betriebe, die limitSurplus angehalten hat

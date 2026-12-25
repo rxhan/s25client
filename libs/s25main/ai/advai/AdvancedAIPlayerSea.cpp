@@ -19,6 +19,7 @@
 #include "buildings/nobHarborBuilding.h"
 #include "buildings/nobMilitary.h"
 #include "buildings/nobShipYard.h"
+#include "figures/nofFarmhand.h"
 #include "figures/nofPassiveSoldier.h"
 #include "helpers/EnumRange.h"
 #include "helpers/IdRange.h"
@@ -368,6 +369,7 @@ void AdvancedAIPlayer::runSea()
     updateEnemyPositions();
     updateCutOffGarrisons();
     clearHarborSpots();
+    clearObstaclesAtHarborSpot();
     prioritizeFirstShip();
     // Auf kleinen Inseln geht es ohne Hafen nicht weiter
     const bool isIslandFull = !hasRoomForMilitary_ && needsShipsToExpand();
@@ -437,6 +439,70 @@ void AdvancedAIPlayer::clearHarborSpots()
         }
         clearBridgeheadSpot(harborId);
     }
+}
+
+void AdvancedAIPlayer::clearObstaclesAtHarborSpot()
+{
+    const int minMilitary = AIParams::get().harborSpotClearing;
+    if(minMilitary <= 0 || !openingPlaced_ || static_cast<int>(numMilitary()) < minMilitary || hasHarborOrSite())
+        return;
+    const std::size_t numNodes = static_cast<std::size_t>(gwb.getWidth()) * gwb.getHeight();
+    std::vector<int> blockedByTree(numNodes, 0), blockedByGranite(numNodes, 0);
+    std::vector<MapPoint> trees, granite;
+    for(const HarborId harborId : usefulHarbors_)
+    {
+        const MapPoint spot = gwb.getHarborPoint(harborId);
+        if(!aii.isOwnTerritory(spot) || !onSameLand(spot, startPositions_[playerId]))
+            continue;
+        if(aii.getBuildingQuality(spot) == BuildingQuality::Harbor)
+            return; // einer reicht für den Anfang
+        const auto obstacles = obstaclesToHouse(spot);
+        if(!obstacles)
+            continue;
+        for(const MapPoint pt : *obstacles)
+        {
+            const bool isGranite = gwb.getNO(pt)->getType() == NodalObjectType::Granite;
+            int& value = (isGranite ? blockedByGranite : blockedByTree)[gwb.getIdx(pt)];
+            if(value == 0)
+                (isGranite ? granite : trees).push_back(pt);
+            constexpr int kValue = 36; // Für eine Hütte genügt schon ein Hindernis
+            value += kValue;
+        }
+    }
+    clearObstacles(BuildingType::Woodcutter, trees, blockedByTree, 1);
+    if(hasSparePickaxe())
+        clearObstacles(BuildingType::Quarry, granite, blockedByGranite, 1);
+}
+
+bool AdvancedAIPlayer::quarryClearsHarborSpot(MapPoint pt) const
+{
+    if(hasHarborOrSite())
+        return false;
+    const auto isGranite = [&](MapPoint cur) { return gwb.getNO(cur)->getType() == NodalObjectType::Granite; };
+    // Der Steinmetz nimmt zuerst, was am nächsten liegt
+    constexpr unsigned kMaxNearer = 8;
+    const auto clears = [&](MapPoint hut, MapPoint granite) {
+        const unsigned distance = gwb.calcDistance(hut, granite);
+        if(distance > nofFarmhand::getWorkRadius(ggs, Job::Stonemason))
+            return false;
+        return helpers::countIf(collectPoints(hut, distance),
+                                [&](MapPoint cur) { return isGranite(cur) && gwb.calcDistance(hut, cur) < distance; })
+               <= kMaxNearer;
+    };
+    return helpers::containsIf(usefulHarbors_, [&](const HarborId harborId) {
+        const MapPoint spot = gwb.getHarborPoint(harborId);
+        const unsigned owner = gwb.getNode(spot).owner;
+        if(!isGranite(spot) || (owner != 0 && !aii.isOwnTerritory(spot)) || !onSameLand(pt, startPositions_[playerId])
+           || !clears(pt, spot))
+            return false;
+        return !helpers::containsIf(positionsOf(BuildingType::Quarry), [&](MapPoint hut) { return clears(hut, spot); });
+    });
+}
+
+bool AdvancedAIPlayer::needsShipwrightHammer() const
+{
+    return AIParams::get().shipwrightFirst != 0 && stock(Job::Shipwright) == 0 && stock(GoodType::Hammer) == 0
+           && hasHarborOrSite();
 }
 
 void AdvancedAIPlayer::clearBridgeheadSpot(HarborId harborId)

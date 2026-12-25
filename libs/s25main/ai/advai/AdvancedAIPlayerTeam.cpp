@@ -467,11 +467,12 @@ bool AdvancedAIPlayer::sendSoldiers(const unsigned receiver)
 
 void AdvancedAIPlayer::reinforceTeammate()
 {
-    // Wer lange keinen Gegner erreicht, dessen Soldaten nützen beim Verbündeten an der Front mehr
+    // Wer lange keinen Gegner erreicht, dessen Soldaten nützen beim Verbündeten an der Front mehr.
+    // Einen kleineren Vorrat braucht er selbst, um weiter Land einzunehmen und zur Front vorzurücken
     constexpr unsigned kNoContactGF = 6000;
-    constexpr unsigned kManyStored = 20;
-    if(!canTrade() || currentGF_ < nextReinforceGF_ || currentGF_ < lastContactGF_ + kNoContactGF
-       || numStoredSoldiers() < kManyStored)
+    const int manyStored = AIParams::get().teamSoldiersFrom;
+    if(manyStored <= 0 || !canTrade() || currentGF_ < nextReinforceGF_ || currentGF_ < lastContactGF_ + kNoContactGF
+       || static_cast<int>(numStoredSoldiers()) < manyStored)
         return;
     std::optional<unsigned> receiver;
     for(unsigned i = 0; i < gwb.getNumPlayers(); ++i)

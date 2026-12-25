@@ -1686,6 +1686,101 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpCoalMineForIron, LargeWorldWithGCExecut
     BOOST_TEST(blds.getBuildings(BuildingType::CoalMine).size() == numCoalMines - 1u);
 }
 
+// Without a miner for the iron there will never be a pickaxe for another miner
+BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpGoldMineForUnstaffedIronMine, LargeWorldWithGCExecution)
+{
+    const auto addMine = [&](BuildingType type, Position offset) {
+        return static_cast<nobUsual*>(
+          BuildingFactory::createBuilding(world, type, world.makeMapPoint(hqPos + offset), curPlayer, Nation::Romans));
+    };
+    std::vector<const nobUsual*> otherMines;
+    for(const int y : {-6, -2})
+        otherMines.push_back(addMine(BuildingType::CoalMine, Position(4, y)));
+    for(const int y : {2, 6})
+        otherMines.push_back(addMine(BuildingType::GoldMine, Position(4, y)));
+    world.initAfterLoad();
+    GoodsAndPeopleCounts goods;
+    goods.goods[GoodType::Boards] = 200;
+    goods.goods[GoodType::Stones] = 200;
+    goods.people[Job::Helper] = 50;
+    goods.people[Job::Builder] = 10;
+    goods.people[Job::Planer] = 10;
+    goods.people[Job::Miner] = 4;
+    world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
+
+    const BuildingRegister& blds = world.getPlayer(curPlayer).getBuildingRegister();
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    const auto runUntil = [&](unsigned maxGFs, const auto& condition) {
+        for(unsigned gf = 0; gf < maxGFs && !condition(); gf++)
+        {
+            em.executeNextGF();
+            ai.runGF(em.getCurrentGF(), true);
+            for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+                gc->execute(world, curPlayer);
+        }
+        return condition();
+    };
+    BOOST_TEST_REQUIRE(runUntil(3000, [&] {
+        return std::all_of(otherMines.begin(), otherMines.end(),
+                           [](const nobUsual* mine) { return mine->hasWorker(); });
+    }));
+    const nobUsual* ironMine = addMine(BuildingType::IronMine, Position(-5, 0));
+    BOOST_TEST(runUntil(10000, [&] { return ironMine->hasWorker(); }));
+    BOOST_TEST(blds.getBuildings(BuildingType::GoldMine).size() == 1u);
+    BOOST_TEST(blds.getBuildings(BuildingType::CoalMine).size() == 2u);
+}
+
+namespace {
+struct IronForSoldiersFixture : LargeWorldWithGCExecution
+{
+    /// Are tools made although there are too few soldiers?
+    bool makesTools(const unsigned numBoards)
+    {
+        const auto addBuilding = [&](BuildingType type, Position offset) {
+            const MapPoint pos = world.makeMapPoint(hqPos + offset);
+            auto* bld = BuildingFactory::createBuilding(world, type, pos, curPlayer, Nation::Romans);
+            world.recalcBQAroundPointBig(pos);
+            return bld;
+        };
+        addBuilding(BuildingType::Barracks, Position(-8, 0));
+        addBuilding(BuildingType::Armory, Position(4, -4));
+        const auto* metalworks = static_cast<nobUsual*>(addBuilding(BuildingType::Metalworks, Position(4, 4)));
+        world.initAfterLoad();
+        GoodsAndPeopleCounts goods;
+        goods.goods[GoodType::Boards] = numBoards;
+        goods.goods[GoodType::Stones] = 100;
+        goods.goods[GoodType::Fish] = 100;
+        goods.goods[GoodType::Beer] = 20;
+        goods.people[Job::Helper] = 50;
+        goods.people[Job::Miner] = 10;
+        goods.people[Job::IronFounder] = goods.people[Job::Minter] = 5;
+        goods.people[Job::Stonemason] = 5;
+        goods.goods[GoodType::Tongs] = 5;
+        world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
+        advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+        for(unsigned gf = 0; gf < 1000; gf++)
+        {
+            em.executeNextGF();
+            ai.runGF(em.getCurrentGF(), true);
+            for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+                gc->execute(world, curPlayer);
+        }
+        return !metalworks->isProductionDisabled();
+    }
+};
+} // namespace
+
+// More axes and scythes are useless if there is nobody to occupy new land
+BOOST_FIXTURE_TEST_CASE(AdvancedAIKeepsIronForSoldiers, IronForSoldiersFixture)
+{
+    BOOST_TEST(!makesTools(500));
+}
+
+BOOST_FIXTURE_TEST_CASE(AdvancedAIMakesToolsIfBoardsAreScarce, IronForSoldiersFixture)
+{
+    BOOST_TEST(makesTools(5));
+}
+
 // Unused coal is worth less than the first coins: Without them soldiers never get promoted
 BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpCoalMineForGold, LargeWorldWithGCExecution)
 {
@@ -1826,8 +1921,14 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsOneMintPerGoldMine, LargeWorldWithGCExec
     BOOST_TEST(mints.size() == 2u);
 }
 
-// Coal and iron mines are planned first and would take every new miner, so there would never be a second gold mine
-BOOST_FIXTURE_TEST_CASE(AdvancedAIKeepsMinerForNextGoldMine, LargeWorldWithGCExecution)
+namespace {
+struct NextGoldMineFixture : LargeWorldWithGCExecution
+{
+    /// There is one gold mine, space for more and everything needed to build them
+    std::size_t countGoldMines(bool withMint);
+};
+
+std::size_t NextGoldMineFixture::countGoldMines(const bool withMint)
 {
     const auto mountain = world.getDescription().terrain.find(
       [](const TerrainDesc& desc) { return desc.kind == TerrainKind::Mountain && desc.is(ETerrain::Mineable); });
@@ -1844,12 +1945,16 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIKeepsMinerForNextGoldMine, LargeWorldWithGCExe
     addOre(Position(0, 7), ResourceType::Iron);
     world.initAfterLoad();
     const auto addBuilding = [&](BuildingType type, Position offset) {
-        BuildingFactory::createBuilding(world, type, world.makeMapPoint(hqPos + offset), curPlayer, Nation::Romans);
+        const MapPoint pos = world.makeMapPoint(hqPos + offset);
+        BuildingFactory::createBuilding(world, type, pos, curPlayer, Nation::Romans);
+        world.recalcBQAroundPointBig(pos);
     };
     for(const int y : {-6, -4, -2, 0, 2})
         addBuilding(BuildingType::CoalMine, Position(7, y));
     addBuilding(BuildingType::IronMine, Position(7, 4));
     addBuilding(BuildingType::GoldMine, Position(7, 6));
+    if(withMint)
+        addBuilding(BuildingType::Mint, Position(-4, -4));
     // So many military buildings make further mines of each kind worthwhile
     for(const int x : {-12, -9, 10})
     {
@@ -1875,7 +1980,20 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIKeepsMinerForNextGoldMine, LargeWorldWithGCExe
         for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
             gc->execute(world, curPlayer);
     }
-    BOOST_TEST(goldMines.size() == 2u);
+    return goldMines.size();
+}
+} // namespace
+
+// Coal and iron mines are planned first and would take every new miner, so there would never be a second gold mine
+BOOST_FIXTURE_TEST_CASE(AdvancedAIKeepsMinerForNextGoldMine, NextGoldMineFixture)
+{
+    BOOST_TEST(countGoldMines(true) == 2u);
+}
+
+// Without a mint the gold is useless and the boards are missing for military buildings
+BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsMintBeforeNextGoldMine, NextGoldMineFixture)
+{
+    BOOST_TEST(countGoldMines(false) == 1u);
 }
 
 // With only two crucibles one has to be enough for the iron, otherwise the gold would wait far too long for a mint
@@ -3847,6 +3965,23 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsFewerWoodcuttersWithLowWares, NumWoodcut
     BOOST_TEST(countWoodcutters(StartWares::Low) == 6u);
 }
 
+// Two woodcutters run out of trees soon, then there are no boards for the military buildings that bring new land
+BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsFourWoodcuttersWithoutPlantSpace, NumWoodcuttersFixture)
+{
+    const auto barren = world.getDescription().terrain.find(
+      [](const TerrainDesc& desc) { return desc.is(ETerrain::Buildable) && !desc.isVital(); });
+    BOOST_TEST_REQUIRE(!!barren);
+    RTTR_FOREACH_PT(MapPoint, world.getSize())
+        world.getNodeWriteable(pt).t1 = world.getNodeWriteable(pt).t2 = barren;
+    for(const Position offset : {Position(-7, 0), Position(7, 0)})
+    {
+        for(const MapPoint pt : world.getPointsInRadiusWithCenter(world.makeMapPoint(hqPos + offset), 1))
+            world.setNO(pt, new noTree(pt, 0, 3));
+    }
+    world.initAfterLoad();
+    BOOST_TEST(countWoodcutters(StartWares::Low) == 4u);
+}
+
 // Otherwise the last boards are spread over the building sites and there will never be new ones
 BOOST_FIXTURE_TEST_CASE(AdvancedAIUsesLastBoardsForWood, WoodSupplyFixture)
 {
@@ -4131,6 +4266,28 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIAsksForMissingBoards, TeamFixture)
     BOOST_TEST_REQUIRE(world.getSpecObj<noBuildingSite>(sitePos));
     run(7000);
     BOOST_TEST(hasMessage("I need boards"));
+}
+
+// Soldiers are only given away if there are more than needed to claim more land
+BOOST_FIXTURE_TEST_CASE(AdvancedAIKeepsSoldiersNeededItself, TeamFixture)
+{
+    const auto addSoldiers = [&](unsigned count) {
+        GoodsAndPeopleCounts people;
+        people.people[Job::Private] = count;
+        people.people[Job::Helper] = 20;
+        hq(curPlayer).addToInventory(people, true);
+    };
+    const MapPoint frontPos = world.makeMapPoint(hq(0).getPos() + Position(0, 5));
+    auto* front = static_cast<nobMilitary*>(
+      BuildingFactory::createBuilding(world, BuildingType::Barracks, frontPos, 0, Nation::Romans));
+    front->newEnemyMilitaryBuilding(FrontierDistance::Near);
+    addSoldiers(60);
+    run(8000);
+    BOOST_TEST_REQUIRE((front->getFrontierDistance() == FrontierDistance::Near));
+    BOOST_TEST(!hasMessage("soldiers"));
+    addSoldiers(150);
+    run(5000);
+    BOOST_TEST(hasMessage("soldiers"));
 }
 
 BOOST_FIXTURE_TEST_CASE(AdvancedAIAttacksTogetherWithAlly, TeamFixture)

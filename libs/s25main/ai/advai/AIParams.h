@@ -67,6 +67,7 @@ struct AIParams
     int woodChainScaling = 1;     // 1 = karten-skalierte Holzkette an (Default), 0 = altes Verhalten (für A/B-Messung)
     int woodMaxUnits = 4;         // max. Holzketten-Einheiten (je 2 Holzfäller / 1 Förster / 1 Säge)
     int woodMaxUnitsFewWares = 3; // ... mit weniger als normalen Startwaren, dort fehlen sonst zu früh Bretter
+    int woodMinUnits = 2;         // min. Holzketten-Einheiten, auch bei wenig freier Fläche
     int foresterPlantReserve = 14; // geforderte freie Pflanzplätze je Förster (vorher fix 10)
     // Holzfäller und Förster nach den Bäumen und Pflanzplätzen setzen, die sie wirklich erreichen, und bei
     // drohender Holznot nur noch die Holzkette bauen. 1 = an (Default), 0 = altes Verhalten (für A/B-Messung)
@@ -162,10 +163,16 @@ struct AIParams
     int surplusLimit = 250;          // ab so vielen ungenutzten Waren im Lager halten ihre Erzeuger an, 0 = aus
     int buildingsPerStorehouse = 35; // ein Lager je so viele Gebäude, 0 = höchstens drei zusätzliche
     int donkeysPerBreeder = 15;      // eine Eselzucht je so viele Straßen, denen ein Esel fehlt, 0 = aus
-    int joinCutOffLand = 2;    // Land ohne Verbindung zum Wegenetz anschließen, 2 = auch hinter dichtem Wald, 0 = aus
+    int joinCutOffLand = 2; // Land ohne Verbindung zum Wegenetz anschließen, 2 = auch hinter dichtem Wald, 0 = aus
+    // Fehlen Soldaten, während so viele Bretter, Bier und Nahrung liegen, geht Eisen in Waffen statt in Werkzeuge
+    int boardsForSoldiers = 60; // 0 = nie
+    int beerForSoldiers = 3;
+    int foodForSoldiers = 20;
+    int staffFirstMines = 1;   // unbesetztes Kohle- oder Eisenbergwerk bekommt den Bergmann eines anderen
     int keepMinerForIron = 1;  // einen Bergmann für das erste Eisenbergwerk freihalten, auch bevor es einen Platz gibt
     int earlyGoldMine = 1;     // einen Bergmann für das erste Goldbergwerk freihalten
     int minersForNextGold = 8; // ... und ab so vielen Bergleuten auch für jedes weitere gewünschte, 0 = nie
+    int nextGoldAfterMint = 1; // weitere Goldbergwerke erst, wenn eine Münzprägerei begonnen ist, 0 = aus
     int goldFoodShare = 10;    // so viel Nahrung bekommt Gold mindestens (Kohle 10), 0 = nach Zahl der Bergwerke
     int mintPerGoldMine = 1;   // eine Münzprägerei je Goldbergwerk statt einer für zwei
     int crucibleForUnusedOre =
@@ -271,8 +278,9 @@ struct AIParams
 
     // Zusammenspiel mit Verbündeten, je 1 = an (Default), 0 = aus (für A/B-Messung)
     // "teamTrade0", "teamAttack0", ... gelten für einen einzelnen Spieler.
-    int teamTrade = 1;  // Waren und Soldaten schicken und erbitten (nur mit Addon Handel)
-    int teamAttack = 1; // Angriffe absprechen und um Hilfe rufen
+    int teamTrade = 1;          // Waren und Soldaten schicken und erbitten (nur mit Addon Handel)
+    int teamSoldiersFrom = 100; // ... Soldaten aber erst ab so vielen im Lager von sich aus, 0 = nur auf Hilferuf
+    int teamAttack = 1;         // Angriffe absprechen und um Hilfe rufen
     std::array<int, MAX_PLAYERS> playerTeamTrade = {};
     std::array<int, MAX_PLAYERS> playerTeamAttack = {};
     int teamFocusPct = 150;  // Ziele beim gemeinsamen Gegner zählen so viel Prozent
@@ -282,8 +290,11 @@ struct AIParams
     int seaAttack = 1;           // 1 = Seeangriffe an (Default), 0 = aus (für A/B-Messung)
     int seaMinMilitary = 6;      // Hafen ab so vielen Militärgebäuden, wenn der Gegner nur per Schiff erreichbar ist
     int seaMinMilitaryLand = 15; // ... und sonst: an Land wird die Partie früher entschieden
-    int harborSpotWeight = 80;   // Zuschlag für Militärgebäude, die den ersten Hafenplatz einnehmen
-    int colonyWeight = 60;       // Zuschlag für Militärgebäude in Kolonien, sonst bleiben sie beim Hafen stehen
+    int harborSpotClearing = 6; // ab so vielen Militärgebäuden Steine und Bäume vom ersten Hafenplatz räumen, 0 = aus
+    int quarryAtHarborSpot = 1; // 1 = früh einen Steinbruch dorthin, wo er den ersten Hafenplatz freiräumt, 0 = aus
+    int shipwrightFirst = 1;    // 1 = Hammer für den ersten Schiffsbauer vor anderem Werkzeug, 0 = der Reihe nach
+    int harborSpotWeight = 80;  // Zuschlag für Militärgebäude, die den ersten Hafenplatz einnehmen
+    int colonyWeight = 60;      // Zuschlag für Militärgebäude in Kolonien, sonst bleiben sie beim Hafen stehen
     int maxShips = 6;
     int maxShipsBySea = 12;  // ... wenn der Gegner nur per Schiff erreichbar ist
     int harborGarrison = 24; // so viele Soldaten sollen am Hafen für Seeangriffe Platz haben
@@ -410,6 +421,7 @@ private:
         getI("placeDistanceBase", p.placeDistanceBase);
         getI("woodChainScaling", p.woodChainScaling);
         getI("woodMaxUnits", p.woodMaxUnits);
+        getI("woodMinUnits", p.woodMinUnits);
         getI("woodMaxUnitsFewWares", p.woodMaxUnitsFewWares);
         getI("foresterPlantReserve", p.foresterPlantReserve);
         getI("woodPlan", p.woodPlan);
@@ -510,11 +522,16 @@ private:
         getI("noForestersAtClearing", p.noForestersAtClearing);
         getI("siteClearers", p.siteClearers);
         getI("giveUpForMilitary", p.giveUpForMilitary);
+        getI("boardsForSoldiers", p.boardsForSoldiers);
+        getI("beerForSoldiers", p.beerForSoldiers);
+        getI("foodForSoldiers", p.foodForSoldiers);
+        getI("staffFirstMines", p.staffFirstMines);
         getI("keepMinerForIron", p.keepMinerForIron);
         getI("earlyGoldMine", p.earlyGoldMine);
         getI("minersForNextGold", p.minersForNextGold);
         getI("mintPerGoldMine", p.mintPerGoldMine);
         getI("goldFoodShare", p.goldFoodShare);
+        getI("nextGoldAfterMint", p.nextGoldAfterMint);
         getI("cruciblesForIron", p.cruciblesForIron);
         getI("crucibleForUnusedOre", p.crucibleForUnusedOre);
         getI("claimFirstIron", p.claimFirstIron);
@@ -568,6 +585,7 @@ private:
         getI("quarriesBeforeMines", p.quarriesBeforeMines);
         getI("attackStrengthPct", p.attackStrengthPct);
         getI("teamTrade", p.teamTrade);
+        getI("teamSoldiersFrom", p.teamSoldiersFrom);
         getI("teamAttack", p.teamAttack);
         p.playerTeamTrade.fill(p.teamTrade);
         p.playerTeamAttack.fill(p.teamAttack);
@@ -605,6 +623,9 @@ private:
         getI("seaAttack", p.seaAttack);
         getI("seaMinMilitary", p.seaMinMilitary);
         getI("seaMinMilitaryLand", p.seaMinMilitaryLand);
+        getI("harborSpotClearing", p.harborSpotClearing);
+        getI("quarryAtHarborSpot", p.quarryAtHarborSpot);
+        getI("shipwrightFirst", p.shipwrightFirst);
         getI("harborSpotWeight", p.harborSpotWeight);
         getI("colonyWeight", p.colonyWeight);
         getI("maxShips", p.maxShips);
