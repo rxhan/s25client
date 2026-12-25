@@ -4554,6 +4554,12 @@ void AdvancedAIPlayer::adjustToolProduction()
     const bool crucibleFirst = P.toolPlan != 0 && mintNeedsCrucible();
     if(crucibleFirst)
         demand[Tool::Crucible] = std::max(demand[Tool::Crucible], 1);
+    if(numShipsHidingCoast() > 0)
+    {
+        const int missingScouts =
+          static_cast<int>(ggs.getNumScoutsExpedition() * aii.getNumShips()) - stock(Job::Scout) - stock(GoodType::Bow);
+        demand[Tool::Bow] = std::max(demand[Tool::Bow], missingScouts);
+    }
     if(P.toolPlan != 0)
         limitToolDemand(demand);
     int toolPressure = 0;

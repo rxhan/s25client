@@ -1242,59 +1242,126 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIExploresWithTooFewScoutsInHarbor, ShipReadyFix
     BOOST_TEST(ship.isOnExplorationExpedition());
 }
 
-// One ship passes only a few harbors before it returns
-BOOST_FIXTURE_TEST_CASE(AdvancedAIExploresWithSeveralShips, ShipReadyFixture<2>)
+namespace {
+/// Only ships reach the enemy and there are soldiers and scouts at the harbor
+struct SeaExplorationFixture : ShipReadyFixture<2>
 {
-    ggs.setSelection(AddonId::SEA_ATTACK, 0);
-    const GamePlayer& player = world.getPlayer(curPlayer);
-    // Separate the land at the top with our HQ from the rest, so only ships reach the enemy
-    const auto water = world.getNode(MapPoint(0, 0)).t1;
-    for(const MapCoord y : {player.getHQPos().y + 10, player.getHQPos().y + 11, player.getHQPos().y + 12})
+    const GamePlayer& player;
+
+    explicit SeaExplorationFixture(unsigned numScouts = 6) : player(world.getPlayer(curPlayer))
     {
-        for(MapPoint pt(0, y); pt.x < world.getWidth(); ++pt.x)
-            world.getNodeWriteable(pt).t1 = world.getNodeWriteable(pt).t2 = water;
-    }
-    world.initAfterLoad();
-    auto* harbor = player.getBuildingRegister().getHarbors().front();
-    BOOST_TEST_REQUIRE(ggs.getNumScoutsExpedition() == 3u);
-    GoodsAndPeopleCounts goods;
-    goods[Job::Scout] = 6;
-    harbor->addToInventory(goods, true);
-    // Exploring is only useful if there is somebody who can attack
-    for(const int x : {-6, 6})
-    {
-        const MapPoint milPos = world.makeMapPoint(harbor->getPos() + Position(x, 0));
-        auto* bld = static_cast<nobMilitary*>(
-          BuildingFactory::createBuilding(world, BuildingType::Watchtower, milPos, curPlayer, Nation::Romans));
-        for(unsigned i = 0; i < 6; i++)
+        ggs.setSelection(AddonId::SEA_ATTACK, 0);
+        // Separate the land at the top with our HQ from the rest
+        const auto water = world.getNode(MapPoint(0, 0)).t1;
+        for(const MapCoord y : {player.getHQPos().y + 10, player.getHQPos().y + 11, player.getHQPos().y + 12})
         {
-            auto& soldier =
-              world.addFigure(milPos, std::make_unique<nofPassiveSoldier>(milPos, curPlayer, nullptr, bld, 0));
-            world.getPlayer(curPlayer).increaseInventoryJob(soldier.getJobType(), 1);
-            bld->addPassiveSoldier(world.removeFigure(milPos, soldier));
+            for(MapPoint pt(0, y); pt.x < world.getWidth(); ++pt.x)
+                world.getNodeWriteable(pt).t1 = world.getNodeWriteable(pt).t2 = water;
+        }
+        world.initAfterLoad();
+        auto* harbor = player.getBuildingRegister().getHarbors().front();
+        BOOST_TEST_REQUIRE(ggs.getNumScoutsExpedition() == 3u);
+        GoodsAndPeopleCounts goods;
+        goods[Job::Scout] = numScouts;
+        harbor->addToInventory(goods, true);
+        // Exploring is only useful if there is somebody who can attack
+        for(const int x : {-6, 6})
+        {
+            const MapPoint milPos = world.makeMapPoint(harbor->getPos() + Position(x, 0));
+            auto* bld = static_cast<nobMilitary*>(
+              BuildingFactory::createBuilding(world, BuildingType::Watchtower, milPos, curPlayer, Nation::Romans));
+            for(unsigned i = 0; i < 6; i++)
+            {
+                auto& soldier =
+                  world.addFigure(milPos, std::make_unique<nofPassiveSoldier>(milPos, curPlayer, nullptr, bld, 0));
+                world.getPlayer(curPlayer).increaseInventoryJob(soldier.getJobType(), 1);
+                bld->addPassiveSoldier(world.removeFigure(milPos, soldier));
+            }
         }
     }
 
+    noShip& addShip(const MapPoint pos)
+    {
+        auto& ship = world.addFigure(pos, std::make_unique<noShip>(pos, curPlayer));
+        world.getPlayer(curPlayer).registerShip(ship);
+        return ship;
+    }
+
+    template<class T_Predicate>
+    void runUntil(unsigned maxGFs, T_Predicate&& predicate)
+    {
+        advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+        for(unsigned gf = 0; gf < maxGFs && !predicate(); gf++)
+        {
+            em.executeNextGF();
+            ai.runGF(em.getCurrentGF(), true);
+            for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+                gc->execute(world, curPlayer);
+        }
+    }
+};
+
+struct SeaExplorationFewScoutsFixture : SeaExplorationFixture
+{
+    SeaExplorationFewScoutsFixture() : SeaExplorationFixture(2) {}
+};
+} // namespace
+
+// One ship passes only a few harbors before it returns
+BOOST_FIXTURE_TEST_CASE(AdvancedAIExploresWithSeveralShips, SeaExplorationFixture)
+{
     const MapPoint shipPos = player.getShipByID(0)->getPos();
     while(player.getNumShips() < 8u)
-    {
-        auto& ship = world.addFigure(shipPos, std::make_unique<noShip>(shipPos, curPlayer));
-        world.getPlayer(curPlayer).registerShip(ship);
-    }
+        addShip(shipPos);
 
     const auto numExploring = [&]() {
         return std::count_if(player.getShips().begin(), player.getShips().end(),
                              [](const noShip* ship) { return ship->isOnExplorationExpedition(); });
     };
-    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
-    for(unsigned gf = 0; gf < 20000 && numExploring() < 2; gf++)
-    {
-        em.executeNextGF();
-        ai.runGF(em.getCurrentGF(), true);
-        for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
-            gc->execute(world, curPlayer);
-    }
+    runUntil(20000, [&] { return numExploring() >= 2; });
     BOOST_TEST(numExploring() == 2);
+}
+
+// Scouts skip visible harbor spots, but an idle ship doesn't see the buildings behind them
+BOOST_FIXTURE_TEST_CASE(AdvancedAIRecallsShipsFromForeignCoast, SeaExplorationFixture)
+{
+    const SeaId seaId = player.getShipByID(0)->getSeaID();
+    MapPoint coastPt;
+    for(const HarborId harborId : helpers::idRange<HarborId>(world.getNumHarborPoints()))
+    {
+        if(world.getNode(world.getHarborPoint(harborId)).owner == 0 && world.isHarborAtSea(harborId, seaId))
+            coastPt = world.getCoastalPoint(harborId, seaId);
+    }
+    BOOST_TEST_REQUIRE(coastPt.isValid());
+    const noShip& ship = addShip(coastPt);
+    // With a strong enemy there won't be an attack for which the ship is required
+    GoodsAndPeopleCounts goods;
+    goods[Job::General] = 100;
+    for(unsigned i = 0; i < world.getNumPlayers(); i++)
+    {
+        if(i != curPlayer)
+            world.getSpecObj<nobBaseWarehouse>(world.getPlayer(i).getHQPos())->addToInventory(goods, true);
+    }
+    RTTR_SKIP_GFS(6000);
+    BOOST_TEST_REQUIRE(ship.isIdling());
+    runUntil(3000, [&] { return !ship.isIdling(); });
+    BOOST_TEST(!ship.isIdling());
+}
+
+// The harbor orders the missing scout from itself and doesn't use any others which arrive later
+BOOST_FIXTURE_TEST_CASE(AdvancedAIRestartsExplorationWaitingForScouts, SeaExplorationFewScoutsFixture)
+{
+    auto* harbor = player.getBuildingRegister().getHarbors().front();
+    harbor->startExplorationExpedition();
+    BOOST_TEST_REQUIRE(harbor->isExplorationExpeditionActive());
+    GoodsAndPeopleCounts goods;
+    goods[Job::Scout] = ggs.getNumScoutsExpedition();
+    harbor->addToInventory(goods, true);
+    BOOST_TEST_REQUIRE(!harbor->isExplorationExpeditionReady());
+
+    const noShip& ship = *player.getShipByID(0);
+    runUntil(5000, [&] { return ship.isOnExplorationExpedition(); });
+    BOOST_TEST(ship.isOnExplorationExpedition());
 }
 
 // On an island without enemies new land with coal is worth more than soldiers guarding the old one

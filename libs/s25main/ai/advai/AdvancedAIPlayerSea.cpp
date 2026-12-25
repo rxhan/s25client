@@ -806,13 +806,32 @@ bool AdvancedAIPlayer::isDecidedAtSea() const
     return 2 * static_cast<std::size_t>(numAcrossSea) > usefulHarbors_.size() && isSuperior();
 }
 
+unsigned AdvancedAIPlayer::numShipsHidingCoast() const
+{
+    // Solange noch Seeangriffe laufen, werden die Schiffe dafür gebraucht
+    constexpr unsigned kMinCalmGF = 6000;
+    if(AIParams::get().recallShips == 0 || currentGF_ < nextSeaAttackGF_ + kMinCalmGF)
+        return 0;
+    // Nach einem Angriff bleiben Schiffe vor der fremden Küste liegen. Der Hafenplatz ist dann sichtbar, deshalb
+    // fährt kein Erkunder mehr hin, aber die Gebäude dahinter sehen sie nicht. Neue Aufträge holen sie zurück
+    return static_cast<unsigned>(std::count_if(aii.getShips().begin(), aii.getShips().end(), [&](const noShip* ship) {
+        return ship->isIdling() && helpers::containsIf(usefulHarbors_, [&](const HarborId harborId) {
+                   const MapPoint spot = gwb.getHarborPoint(harborId);
+                   return gwb.calcDistance(ship->getPos(), spot) <= VISUALRANGE_SHIP && !aii.isOwnTerritory(spot);
+               });
+    }));
+}
+
 void AdvancedAIPlayer::scoutEnemyCoast()
 {
     // Entscheidet sich die Partie an Land, wird nur nebenbei gespäht
     const bool isThorough = isDecidedAtSea();
     // Ein Schiff kommt nur an wenigen Häfen vorbei, dann geht ihm die Reichweite aus
     constexpr unsigned kShipsPerScout = 4;
-    const auto maxExploring = isThorough ? std::max(1u, aii.getNumShips() / kShipsPerScout) : 1u;
+    // Den Auftrag bekommt das nächste Schiff: Erst wenn alle anderen fahren, kommt auch das liegende zurück
+    const auto maxExploring = numShipsHidingCoast() > 0 ?
+                                aii.getNumShips() :
+                                isThorough ? std::max(1u, aii.getNumShips() / kShipsPerScout) : 1u;
     const auto numExploring = std::count_if(aii.getShips().begin(), aii.getShips().end(),
                                             [](const noShip* ship) { return ship->isOnExplorationExpedition(); });
     if(currentGF_ < nextSeaAttackGF_ || aii.getNumShips() == 0
@@ -825,9 +844,13 @@ void AdvancedAIPlayer::scoutEnemyCoast()
     {
         if(!harbor->isExplorationExpeditionActive())
             continue;
-        // Kommt ein Erkunder nicht an, wartet der Hafen sonst für immer
+        // Kommt ein Erkunder nicht an, wartet der Hafen sonst für immer. Andere, die inzwischen mit dem Schiff
+        // zurückkamen, nimmt er erst nach einem neuen Start
         constexpr unsigned kMaxWaitGF = 6000;
-        if(isThorough && currentGF_ >= explorationStartGF_ + kMaxWaitGF)
+        const bool mayRestart = isThorough || AIParams::get().recallShips != 0;
+        const bool hasScouts = AIParams::get().recallShips != 0 && !harbor->isExplorationExpeditionReady()
+                               && harbor->getNumRealFigures(Job::Scout) >= ggs.getNumScoutsExpedition();
+        if(hasScouts || (mayRestart && currentGF_ >= explorationStartGF_ + kMaxWaitGF))
             aii.StartStopExplorationExpedition(harbor->getPos(), false);
         return;
     }

@@ -631,6 +631,8 @@ private:
     };
     /// Lohnendster freier Hafenplatz, den ein Schiff von hier erreicht, auch über Zwischenstopps
     ColonyTarget bestColony(HarborId start, MapPoint startPos) const;
+    /// Untätige Schiffe vor fremden Häfen, die dort die Erkundung verhindern
+    unsigned numShipsHidingCoast() const;
     /// Erkundungsschiff losschicken: Angreifbar ist nur, was man sieht
     void scoutEnemyCoast();
     /// Ob nur noch Schiffe die Partie gewinnen können

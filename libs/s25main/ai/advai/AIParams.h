@@ -73,6 +73,7 @@ struct AIParams
     int firstMinesBeforeGold = 1; // fehlt der Bergmann für die erste Kohle- oder Eisenmine, weicht eine Goldmine
     // ersten Hafen und erste Werft auch bauen, wenn das Material schon verplant ist. 2: sie bekommen es auch zuerst
     int firstHarborFirst = 2;
+    int recallShips = 1; // Schiffe zurückholen, die vor einer fremden Küste liegen und dort die Erkundung verhindern
     int concentrateOverseas = 1; // Hinterland auch dann räumen, wenn die Front jenseits des Meeres liegt
     int reserveStock = 8;        // so viele Bretter und Steine auch in einem zweiten Lager halten, 0 = aus
     int replaceLastSawmill = 1;  // Bretter zuerst in ein neues Sägewerk, wenn fast alle verloren sind
@@ -383,6 +384,7 @@ private:
         getI("replaceLastSawmill", p.replaceLastSawmill);
         getI("firstMinesBeforeGold", p.firstMinesBeforeGold);
         getI("firstHarborFirst", p.firstHarborFirst);
+        getI("recallShips", p.recallShips);
         getI("concentrateOverseas", p.concentrateOverseas);
         getI("reserveStock", p.reserveStock);
         getI("woodScarce", p.woodScarce);
