@@ -29,6 +29,7 @@
 #include "gameData/TerrainDesc.h"
 
 #include <algorithm>
+#include <array>
 #include <climits>
 #include <cstdlib>
 #include <numeric>
@@ -279,25 +280,43 @@ void AdvancedAIPlayer::buildFirstBrewery()
     }
 }
 
-void AdvancedAIPlayer::clearObstacles(BuildingType bt, std::vector<MapPoint> obstacles,
-                                      const std::vector<int>& numBlockedSites, int maxHuts)
+std::optional<MapPoint> AdvancedAIPlayer::clearObstacles(BuildingType bt, std::vector<MapPoint> obstacles,
+                                                         const std::vector<int>& numBlockedSites, int maxHuts)
 {
     if(obstacles.empty() || !aii.canBuildBuildingtype(bt) || !canAfford(bt) || total(bt) >= staffableCount(bt))
-        return;
+        return std::nullopt;
     constexpr unsigned kWorkRadius = 6;
     constexpr unsigned kMinSpacing = 4;
     constexpr int kMinValue = 3;
     constexpr int kMaxTries = 8;
     const auto type = bt == BuildingType::Quarry ? NodalObjectType::Granite : NodalObjectType::Tree;
 
+    // Je Entfernung vom Platz: So viel steht näher und kommt zuerst dran, s. nofFarmhand
+    using NumNearer = std::array<int, kWorkRadius + 1>;
+    const auto countNearer = [&](MapPoint pos) {
+        NumNearer result{};
+        for(const MapPoint pt : collectPoints(pos, kWorkRadius - 1))
+            if(gwb.getNO(pt)->getType() == type)
+                ++result[gwb.calcDistance(pos, pt) + 1];
+        std::partial_sum(result.begin(), result.end(), result.begin());
+        return result;
+    };
+
     // Was vorhandene Hütten schon wegräumen
+    constexpr int kMaxNearer = 8;
     const std::vector<MapPoint> huts = positionsOf(bt);
-    const auto covers = [&](MapPoint hut, MapPoint obstacle) { return gwb.calcDistance(hut, obstacle) <= kWorkRadius; };
+    std::unordered_map<unsigned, NumNearer> nearerThan;
+    for(const MapPoint hut : huts)
+        nearerThan.emplace(gwb.getIdx(hut), countNearer(hut));
+    const auto covers = [&](MapPoint hut, MapPoint obstacle) {
+        const unsigned distance = gwb.calcDistance(hut, obstacle);
+        return distance <= kWorkRadius && nearerThan.at(gwb.getIdx(hut))[distance] <= kMaxNearer;
+    };
     const auto numClearing = std::count_if(huts.begin(), huts.end(), [&](MapPoint hut) {
         return std::any_of(obstacles.begin(), obstacles.end(), [&](MapPoint pt) { return covers(hut, pt); });
     });
     if(numClearing >= maxHuts)
-        return;
+        return std::nullopt;
     helpers::eraseIf(obstacles, [&](MapPoint pt) {
         return std::any_of(huts.begin(), huts.end(), [&](MapPoint hut) { return covers(hut, pt); });
     });
@@ -323,10 +342,12 @@ void AdvancedAIPlayer::clearObstacles(BuildingType bt, std::vector<MapPoint> obs
               area.begin(), area.end(), 0, [&](int sum, MapPoint n) { return sum + numBlockedSites[gwb.getIdx(n)]; });
             if(value < kMinValue)
                 continue;
-            // Je weniger sonst noch herumsteht, desto schneller ist der Platz frei
-            const auto numObstacles = static_cast<int>(
-              std::count_if(area.begin(), area.end(), [&](MapPoint n) { return gwb.getNO(n)->getType() == type; }));
-            spots.emplace_back(value * 100 / (numObstacles + 5), pt);
+            // Was weiter weg steht, kommt erst nach allem anderen dran
+            const NumNearer numNearer = countNearer(pt);
+            int score = 0;
+            for(const MapPoint n : area)
+                score += numBlockedSites[gwb.getIdx(n)] * 100 / (numNearer[gwb.calcDistance(pt, n)] + 5);
+            spots.emplace_back(score, pt);
         }
     }
     std::stable_sort(spots.begin(), spots.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
@@ -334,11 +355,12 @@ void AdvancedAIPlayer::clearObstacles(BuildingType bt, std::vector<MapPoint> obs
     for(const auto& spot : spots)
     {
         if(placeAt(bt, spot.second))
-            return;
+            return spot.second;
         unreachableSites_[gwb.getIdx(spot.second)] = currentGF_;
         if(++tries >= kMaxTries)
-            return;
+            break;
     }
+    return std::nullopt;
 }
 
 bool AdvancedAIPlayer::isNearBlockingTree(MapPoint pt) const

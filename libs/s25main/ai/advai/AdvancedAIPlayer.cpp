@@ -917,6 +917,8 @@ void AdvancedAIPlayer::runEconomy()
         }
     }
     buildAddonWorkplaces();
+    giveUpNeedlessWell();
+    clearWorkplaceSites();
 }
 
 /// Ab so viel liegt Kohle oder Erz ungenutzt herum, weil das andere fehlt
@@ -1359,7 +1361,10 @@ int AdvancedAIPlayer::basicCount(BuildingType bt) const
     const int mil = numMilitary();
     // Betriebe für gesuchte Waren sollen nicht noch mehr Abnehmer nach sich ziehen
     const auto withoutExtra = [&](BuildingType type) { return std::max(0, total(type) - economyGoals_.extra[type]); };
-    const int wc = withoutExtra(BuildingType::Woodcutter);
+    int wc = withoutExtra(BuildingType::Woodcutter);
+    // Wer nur Bauplätze freiräumt, braucht weder Förster noch Sägewerk
+    if((bt == BuildingType::Forester || bt == BuildingType::Sawmill) && !workplaceClearings_.empty())
+        wc = std::min(wc, basicCount(BuildingType::Woodcutter));
     const bool mines = anyMine();
     const int foodStock = stock(GoodType::Fish) + stock(GoodType::Meat) + stock(GoodType::Bread);
     auto productivePct = [&](BuildingType prodBt) {
@@ -1465,7 +1470,9 @@ int AdvancedAIPlayer::basicCount(BuildingType bt) const
             // armories: one brewery per 400% armory productivity. The first
             // armory gets one brewery as soon as farm + well exist, avoiding a
             // beer deadlock before the armory can recruit soldiers.
-            if(total(BuildingType::Armory) == 0 || total(BuildingType::Farm) == 0 || total(BuildingType::Well) == 0)
+            // Der Brunnen kommt danach, direkt neben die Brauerei
+            if(total(BuildingType::Armory) == 0 || total(BuildingType::Farm) == 0
+               || (total(BuildingType::Well) == 0 && AIParams::get().wellsAtConsumers == 0))
                 return 0;
             const int farmProductivity = productivePct(BuildingType::Farm);
             const int grainLimited = farmProductivity / 400; // about one brewery per four productive farms
@@ -1473,6 +1480,8 @@ int AdvancedAIPlayer::basicCount(BuildingType bt) const
         }
         case BuildingType::Well:
         {
+            if(AIParams::get().wellsAtConsumers != 0)
+                return wantedWells();
             const int waterConsumers = withoutExtra(BuildingType::Bakery)
                                        + std::max(total(BuildingType::Brewery), plannedBreweries())
                                        + plannedDonkeyBreeders() + addonWaterConsumers();
@@ -1692,6 +1701,8 @@ bool AdvancedAIPlayer::buildBuilding(BuildingType bt)
         for(BuildingType sup : supplierTypes(bt))
             for(const nobUsual* u : aii.getBuildings(sup))
                 centers.push_back(u->getPos());
+        if(bt == BuildingType::Well && AIParams::get().wellsAtConsumers != 0)
+            centers = wellCenters();
     }
 
     // Keine Vorstufe vorhanden (oder GebÃ¤ude ohne Vorstufe) -> um Lager und
@@ -1713,6 +1724,8 @@ bool AdvancedAIPlayer::buildBuilding(BuildingType bt)
         placed = placeNear(bt, centers, kSearchRadius);
     }
     rankByWood_ = false;
+    if(!placed && chainOf(bt).size == BuildingQuality::House)
+        missingHouseSpotGF_ = currentGF_;
     return placed;
 }
 

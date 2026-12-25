@@ -65,6 +65,8 @@ private:
     static void writeWeaponChain(std::ostream& os, const GamePlayer& player);
     /// Wares waiting at flags, which shows traffic jams
     static void writeTraffic(std::ostream& os, const GameWorld& world, unsigned playerId);
+    /// Position of the wells, free building spots and what blocks them
+    static void writeSpace(std::ostream& os, const GameWorld& world, unsigned playerId);
 
     ReplayBattleOptions options_;
     Replay replay_;

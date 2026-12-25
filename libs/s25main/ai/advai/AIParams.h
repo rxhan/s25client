@@ -182,6 +182,10 @@ struct AIParams
     int inlandReserve = 0;         // Besatzung im Hinterland ohne Kaserne (0 = je ein Soldat), -1 = Regler mil4
     int duelStrength = 1;          // Kampfstärke nach Zweikampf-Chancen statt nach Trefferpunkten
     int wellPlan = 1;              // ein Brunnen je Bäckerei, Brauerei und Eselzucht statt einer für zwei
+    int wellsAtConsumers = 1;      // Brunnen nur für vorhandene Abnehmer und in deren Nähe, sonst wie wellPlan
+    int wellMaxWater = 30;         // ... und nur, solange nicht so viel Wasser ungenutzt im Lager liegt
+    int workplaceClearers = 2;     // so viele Hütten je Art machen Plätze für mittlere Häuser frei, 0 = aus
+    int pauseForesters = 1;        // ... und Förster daneben pflanzen solange nicht nach
     int mineBalance = 1;           // Bergleute zwischen Kohle und Eisen umverteilen, wenn eines davon liegen bleibt
     int relocateSoldiers = 1;      // ohne Waffen Soldaten aus dem Hinterland an die Grenze umziehen lassen
     int replaceUnmanned = 1;       // dann auch unbesetzte Militärgebäude durch welche an besseren Stellen ersetzen
@@ -435,6 +439,10 @@ private:
         getI("economyGoalsTools", p.economyGoalsTools);
         getI("goldSpread", p.goldSpread);
         getI("wellPlan", p.wellPlan);
+        getI("wellsAtConsumers", p.wellsAtConsumers);
+        getI("wellMaxWater", p.wellMaxWater);
+        getI("workplaceClearers", p.workplaceClearers);
+        getI("pauseForesters", p.pauseForesters);
         getI("mineBalance", p.mineBalance);
         getI("relocateSoldiers", p.relocateSoldiers);
         getI("replaceUnmanned", p.replaceUnmanned);
