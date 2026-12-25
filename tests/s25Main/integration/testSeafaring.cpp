@@ -2241,7 +2241,9 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIMakesHammerForShipwrightDespiteScarceSoldiers,
         BOOST_TEST_REQUIRE((it != points.end()));
         return *it;
     };
-    BuildingFactory::createBuilding(world, BuildingType::Armory, findHousePos(), curPlayer, Nation::Romans);
+    const MapPoint armoryPos = findHousePos();
+    BuildingFactory::createBuilding(world, BuildingType::Armory, armoryPos, curPlayer, Nation::Romans);
+    world.recalcBQAroundPointBig(armoryPos);
     occupy(BuildingType::Barracks, findHousePos());
     const GamePlayer& player = world.getPlayer(curPlayer);
     runUntil(2000, [] { return false; });
