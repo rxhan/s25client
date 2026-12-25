@@ -104,6 +104,12 @@ std::vector<MapPoint> AdvancedAIPlayer::possibleMilitarySites() const
     return result;
 }
 
+bool AdvancedAIPlayer::isHemmedIn() const
+{
+    constexpr int kFewMilitary = 4;
+    return !hasRoomForMilitary_ && totalMilitary() < kFewMilitary;
+}
+
 void AdvancedAIPlayer::clearMilitarySites(bool foundMilitarySite)
 {
     const int maxHuts = AIParams::get().siteClearers;
@@ -112,7 +118,7 @@ void AdvancedAIPlayer::clearMilitarySites(bool foundMilitarySite)
         return;
     blockingTrees_.clear();
     // Mit untätiger Armee rodet clearForestAhead. Ohne Soldaten oder Material fehlt es nicht am Platz
-    if(foundMilitarySite || hasIdleArmy() || spreadsSoldiersTooThin()
+    if(foundMilitarySite || (hasIdleArmy() && !isHemmedIn()) || spreadsSoldiersTooThin()
        || totalMilitary() >= soldiersAvailable() + kUnmannedReserve || !canAfford(BuildingType::Barracks))
         return;
     nextSiteClearingGF_ = currentGF_ + kInterval;
@@ -133,7 +139,8 @@ void AdvancedAIPlayer::clearMilitarySites(bool foundMilitarySite)
         const MapPoint flag = gwb.getNeighbour(pt, Direction::SouthEast);
         if(canUseBq(aii.getBuildingQuality(pt), BuildingQuality::Hut))
         {
-            if(!isKnownUnreachable(pt))
+            // Der freie Platz liegt vielleicht nur am anderen Ufer
+            if(!isKnownUnreachable(pt) && !isHemmedIn())
                 return; // Hier lässt sich noch bauen
             // Zum freien Platz führt keine Straße
             for(const MapPoint n : collectPoints(flag, 2))
@@ -169,7 +176,7 @@ void AdvancedAIPlayer::giveUpBlockingBuilding(const std::vector<MapPoint>& sites
     {
         // Das einzige seiner Art hält die Versorgung am Laufen, ein Sägewerk braucht zwei Holzfäller
         const int needed = AIParams::get().woodPlan != 0 && bt == BuildingType::Woodcutter ? 2 : 1;
-        if(countBuildings(bt) <= needed)
+        if(countBuildings(bt) <= needed && !isHemmedIn())
             continue;
         for(const nobUsual* bld : aii.getBuildings(bt))
             if(helpers::contains(sites, bld->getPos()) && (!best || cost(bt) < cost(best->getBuildingType())))
@@ -615,6 +622,23 @@ void AdvancedAIPlayer::saveMaterialForSawmill()
     {
         boards -= BUILDING_COSTS[BuildingType::Sawmill].boards;
         stones -= BUILDING_COSTS[BuildingType::Sawmill].stones;
+        // Im Notfallprogramm warten andere Baustellen vergeblich auf Bretter und belegen nur den Platz
+        constexpr int kEmergencyBoards = 10;
+        if(total(BuildingType::Sawmill) == 0 && stock(GoodType::Boards) <= kEmergencyBoards)
+        {
+            const auto& sites = aii.getBuildingSites();
+            const auto it = std::find_if(sites.begin(), sites.end(), [](const noBuildingSite* site) {
+                const BuildingType bt = site->getBuildingType();
+                return bt != BuildingType::HarborBuilding && bt != BuildingType::Shipyard
+                       && canUseBq(BUILDING_SIZE[bt], BuildingQuality::House)
+                       && site->getBoards() + site->getUsedBoards() + site->getStones() == 0;
+            });
+            if(it != sites.end())
+            {
+                aii.DestroyBuilding((*it)->getPos());
+                return;
+            }
+        }
     }
     for(const noBuildingSite* site : aii.getBuildingSites())
     {
@@ -677,6 +701,10 @@ void AdvancedAIPlayer::manageWoodSupply()
     constexpr int kManySawmills = 4;
     const int sawmills = countBuildings(BuildingType::Sawmill);
     sawmillsToKeep_ = std::max(sawmillsToKeep_, sawmills >= kManySawmills ? 2 : std::min(1, sawmills));
+    // Auf kleinen Inseln war für das erste Sägewerk vielleicht kein Platz. Ohne eines bekommen andere Baustellen aber
+    // keine Bretter mehr, sobald nur noch wenige da sind
+    if(needsShipsToExpand() && hasHarborOrSite())
+        sawmillsToKeep_ = std::max(sawmillsToKeep_, 1);
     if(hasLostSawmills())
         saveMaterialForSawmill();
     constexpr unsigned kIdleGF = 3000;
