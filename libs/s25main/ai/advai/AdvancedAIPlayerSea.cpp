@@ -512,6 +512,12 @@ bool AdvancedAIPlayer::isGarrisonAtHarbor(MapPoint pt) const
     });
 }
 
+bool AdvancedAIPlayer::isNeededAtHarbor(const nobMilitary& building) const
+{
+    return isGarrisonAtHarbor(building.getPos()) && allowsSeaAttacks() && ggs.isEnabled(AddonId::SEA_ATTACK)
+           && missingHarborGarrison() + static_cast<int>(building.getMaxTroopsCt()) - 1 > 0;
+}
+
 int AdvancedAIPlayer::missingHarborGarrison() const
 {
     // Soldaten im Lager können nicht mitfahren. Sollen sie von den Häfen aus angreifen, bekommen auch sie Platz
@@ -965,7 +971,10 @@ bool AdvancedAIPlayer::trySeaAttack()
         {
             // Hauptquartier und Hafen: Besatzung ist nicht sichtbar. Nur mit doppelt so vielen
             // Soldaten wie nötig versuchen und lieber Gebäude mit bekannter Besatzung angreifen.
-            if(static_cast<int>(attackers.size()) < 2 * P.seaMinAttackers)
+            // Kommen nie so viele zusammen, bringt nur ein Versuch Gewissheit
+            const bool mayProbe =
+              P.seaProbeAfterGF > 0 && currentGF_ >= nextSeaAttackGF_ + static_cast<unsigned>(P.seaProbeAfterGF);
+            if(static_cast<int>(attackers.size()) < (mayProbe ? 1 : 2) * P.seaMinAttackers)
                 continue;
             defence = std::max(1u, strength * 100 / static_cast<unsigned>(std::max(1, P.seaStrengthPct)));
         }

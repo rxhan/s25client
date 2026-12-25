@@ -612,6 +612,8 @@ private:
     bool buildHarborGarrison();
     /// Können Soldaten aus einem Gebäude an diesem Platz mit Schiffen angreifen?
     bool isGarrisonAtHarbor(MapPoint pt) const;
+    /// Ob von diesem Militärgebäude Soldaten mit Schiffen angreifen sollen
+    bool isNeededAtHarbor(const nobMilitary& building) const;
     /// Für so viele Soldaten fehlt an den Häfen Platz, negativ bei zu viel Platz
     int missingHarborGarrison() const;
     /// Startet Expeditionen, solange sich eine Kolonie lohnt, und bricht vergebliche ab

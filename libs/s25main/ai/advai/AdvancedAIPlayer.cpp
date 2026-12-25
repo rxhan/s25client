@@ -2757,8 +2757,10 @@ bool AdvancedAIPlayer::planConnection(MapPoint bldFlag, std::vector<Direction>& 
     if(!whFlag)
         return false;
 
-    // Ein Hafen an der Küste ist oft nur über die Fahne eines Militärgebäudes erreichbar
-    const bool isHarbor = !!gwb.getNode(gwb.getNeighbour(bldFlag, Direction::NorthWest)).harborId;
+    // Ein Hafen an der Küste ist oft nur über die Fahne eines Militärgebäudes erreichbar, ebenso auf schmalen
+    // Landbrücken alles jenseits des letzten Außenpostens. Dann muss es weitergehen, wenn eine Armee wartet
+    const bool mayUseMilitaryFlag = !!gwb.getNode(gwb.getNeighbour(bldFlag, Direction::NorthWest)).harborId
+                                    || (AIParams::get().roadsViaOutposts != 0 && hasIdleArmy());
 
     unsigned bestCost = UINT_MAX;
     bool bestIsMilitary = false;
@@ -2811,7 +2813,7 @@ bool AdvancedAIPlayer::planConnection(MapPoint bldFlag, std::vector<Direction>& 
             if(gwb.calcDistance(bldFlag, pt) <= kConnectRadius
                && gwb.isMilitaryBuildingOnNode(gwb.getNeighbour(pt, Direction::NorthWest), true))
             {
-                if(!isHarbor)
+                if(!mayUseMilitaryFlag)
                     continue;
                 isMilitaryFlag = true; // Nur, wenn es keinen anderen Anschluss gibt
             }
@@ -3039,8 +3041,7 @@ void AdvancedAIPlayer::retireSafeInlandMilitary()
         if(!mb->isDemolitionAllowed())
             continue;
         // Von hier aus fahren die Soldaten übers Meer
-        if(isGarrisonAtHarbor(mb->getPos()) && allowsSeaAttacks() && ggs.isEnabled(AddonId::SEA_ATTACK)
-           && missingHarborGarrison() + static_cast<int>(mb->getMaxTroopsCt()) - 1 > 0)
+        if(isNeededAtHarbor(*mb))
             continue;
 
         aii.DestroyBuilding(mb->getPos());
@@ -3235,6 +3236,9 @@ void AdvancedAIPlayer::concentrateSoldiers()
            || mb->getPos() == upgradeBldPos_ || mb->getPos() == promotionHubPos_ || mb->isUnderAttack()
            || !mb->isDemolitionAllowed() || !isFlagConnected(mb->getFlag()->getPos())
            || (frontOverseas && !onSameLand(mb->getPos(), startPositions_[playerId])))
+            continue;
+        // Nach einem Seeangriff sind sie fast leer, füllen sich aber wieder
+        if(P.keepHarborGarrison != 0 && !frontOverseas && isNeededAtHarbor(*mb))
             continue;
         const std::optional<int> loss = landLostWithout(*mb, isHinterland && isDominant ? P.relocateForOre : 0);
         if(loss && *loss < lowestLoss && *loss <= (isHinterland ? maxHinterlandLoss : kMaxLoss))
