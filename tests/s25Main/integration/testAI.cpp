@@ -3485,6 +3485,49 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsWoodcuttersAtTrees, WoodSupplyFixture)
         BOOST_TEST(countTrees(woodcutter->getPos(), woodcutterRadius) >= 3u);
 }
 
+namespace {
+struct NumWoodcuttersFixture : WorldWithGCExecution<1, 90, 90>
+{
+    /// Without soldiers the number of woodcutters depends only on the starting wares and the space for foresters
+    unsigned countWoodcutters(const StartWares wares)
+    {
+        ggs.startWares = wares;
+        GoodsAndPeopleCounts goods;
+        goods.goods[GoodType::Boards] = 300;
+        goods.goods[GoodType::Stones] = 300;
+        goods.goods[GoodType::Axe] = goods.goods[GoodType::Saw] = goods.goods[GoodType::Shovel] = 20;
+        goods.people[Job::Helper] = 80;
+        goods.people[Job::Builder] = 15;
+        goods.people[Job::Planer] = 15;
+        world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
+        const auto& woodcutters =
+          world.getPlayer(curPlayer).getBuildingRegister().getBuildings(BuildingType::Woodcutter);
+        advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+        std::size_t numWoodcutters = 0;
+        for(unsigned gf = 0; gf < 15000; gf++)
+        {
+            em.executeNextGF();
+            ai.runGF(em.getCurrentGF(), true);
+            for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+                gc->execute(world, curPlayer);
+            numWoodcutters = std::max(numWoodcutters, woodcutters.size());
+        }
+        return numWoodcutters;
+    }
+};
+} // namespace
+
+// More wood means more land, but with few starting wares the boards are needed elsewhere first
+BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsMoreWoodcuttersWithNormalWares, NumWoodcuttersFixture)
+{
+    BOOST_TEST(countWoodcutters(StartWares::Normal) == 8u);
+}
+
+BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsFewerWoodcuttersWithLowWares, NumWoodcuttersFixture)
+{
+    BOOST_TEST(countWoodcutters(StartWares::Low) == 6u);
+}
+
 // Otherwise the last boards are spread over the building sites and there will never be new ones
 BOOST_FIXTURE_TEST_CASE(AdvancedAIUsesLastBoardsForWood, WoodSupplyFixture)
 {

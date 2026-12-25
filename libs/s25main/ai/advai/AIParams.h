@@ -64,8 +64,9 @@ struct AIParams
     // auf normalen Karten wird die Kette in Einheiten (1 Säge + 2 Holzfäller + 1 Förster)
     // bis zur verfügbaren Fläche hochgezogen. "Sehr kleine" Karten bleiben genügsam
     // (dort ist der Güterdurchsatz der Engpass, s. ITERATION-BEFUNDE).
-    int woodChainScaling = 1; // 1 = karten-skalierte Holzkette an (Default), 0 = altes Verhalten (für A/B-Messung)
-    int woodMaxUnits = 3;     // max. Holzketten-Einheiten (je 2 Holzfäller / 1 Förster / 1 Säge)
+    int woodChainScaling = 1;     // 1 = karten-skalierte Holzkette an (Default), 0 = altes Verhalten (für A/B-Messung)
+    int woodMaxUnits = 4;         // max. Holzketten-Einheiten (je 2 Holzfäller / 1 Förster / 1 Säge)
+    int woodMaxUnitsFewWares = 3; // ... mit weniger als normalen Startwaren, dort fehlen sonst zu früh Bretter
     int foresterPlantReserve = 14; // geforderte freie Pflanzplätze je Förster (vorher fix 10)
     // Holzfäller und Förster nach den Bäumen und Pflanzplätzen setzen, die sie wirklich erreichen, und bei
     // drohender Holznot nur noch die Holzkette bauen. 1 = an (Default), 0 = altes Verhalten (für A/B-Messung)
@@ -393,6 +394,7 @@ private:
         getI("placeDistanceBase", p.placeDistanceBase);
         getI("woodChainScaling", p.woodChainScaling);
         getI("woodMaxUnits", p.woodMaxUnits);
+        getI("woodMaxUnitsFewWares", p.woodMaxUnitsFewWares);
         getI("foresterPlantReserve", p.foresterPlantReserve);
         getI("woodPlan", p.woodPlan);
         getI("replaceLastSawmill", p.replaceLastSawmill);
