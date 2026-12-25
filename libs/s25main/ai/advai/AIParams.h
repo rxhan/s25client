@@ -97,7 +97,7 @@ struct AIParams
     int surplusSoldiersPerMil = 3;
     unsigned milSpacingSurplus = 2;
     int militaryBoardReserve = 12; // so viele Bretter bleiben dann für Militärgebäude, wenn je Militärgebäude
-    int idleSoldiersPerMil = 5;    // ... so viele Soldaten da sind
+    int idleSoldiersPerMil = 8;    // ... so viele Soldaten da sind
     int closeWithoutBoards = 1;    // bei vielen Soldaten auch ohne überzählige Bretter so eng bauen, 0 = aus
 
     // Spiel nach der ersten Stunde, je 1 = an (Default), 0 = altes Verhalten (für A/B-Messung).
