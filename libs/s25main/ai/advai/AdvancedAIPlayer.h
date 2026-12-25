@@ -664,6 +664,14 @@ private:
     bool buildOnHarborSpot();
     bool buildShipyardNearHarbor();
     bool hasHarborOrSite() const;
+    /// Ohne Granit im eigenen Land müssen die Steine vom Anfang für Hafen, Werft und die erste Kolonie reichen
+    int stonesForFirstColony() const;
+    /// Kommt ein Schiff von diesem Hafen zum Land eines Gegners?
+    bool leadsToEnemy(HarborId harborId) const;
+    /// false, wenn der Gegner nur über See erreichbar ist und noch kein Hafen zu ihm führt
+    bool hasHarborToEnemy() const;
+    /// Unsere Häfen, die zum Gegner führen. Leer, wenn das für alle oder keinen gilt
+    std::vector<HarborId> harborsToEnemyAtSeparateSea() const;
     /// Ist der Gegner nur mit Schiffen zu erreichen oder zu Fuß kein einziges Militärgebäude möglich?
     bool needsShipsToExpand() const;
     /// Der Schiffsbauer braucht Küste an einem Meer mit Häfen in Laufweite

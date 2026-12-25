@@ -1151,6 +1151,8 @@ bool AdvancedAIPlayer::canAfford(BuildingType bt, bool isOpeningBuilding) const
     // Ohne neues Holz kommen auch die Bretter für die Bergwerke nie zusammen
     if(bt != BuildingType::IronMine && bt != BuildingType::CoalMine && !(givesWood && isWoodShort()) && !isNextSawmill)
         boards -= mineBoardReserve_;
+    if(bt != BuildingType::HarborBuilding && bt != BuildingType::Shipyard && !isOpeningBuilding)
+        stones -= stonesForFirstColony();
     if(!isNextSawmill && needsNewSawmill())
     {
         boards -= BUILDING_COSTS[BuildingType::Sawmill].boards;
