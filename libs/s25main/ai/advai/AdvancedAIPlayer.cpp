@@ -838,11 +838,12 @@ void AdvancedAIPlayer::surveyWoodResources()
     // verfügbare Pflanzfläche (nicht die schon stehenden Bäume – die liegen NIE auf
     // einem baubaren Feld, daher wäre woodSpots am Bauplatz stets 0) nachhaltig, wie
     // viele Holzketten-Einheiten (je 2 Holzfäller / 1 Förster / 1 Säge) der Wald
-    // trägt. Skaliert mit dem Wald (Nutzer-Vorgabe), gedeckelt durch woodMaxUnits;
+    // trägt. Skaliert mit dem Wald (Nutzer-Vorgabe), gedeckelt durch maxUnits;
     // sehr kleine Karten bleiben bei genau 1 Einheit.
     constexpr int kPlantSpotsPerUnit = 12;
     const int byCapacity = plantSpots / kPlantSpotsPerUnit;
-    woodUnits_ = smallMap_ ? 1 : std::clamp(byCapacity, 1, std::max(1, P.woodMaxUnits));
+    const int maxUnits = ggs.startWares < StartWares::Normal ? P.woodMaxUnitsFewWares : P.woodMaxUnits;
+    woodUnits_ = smallMap_ ? 1 : std::clamp(byCapacity, 1, std::max(1, maxUnits));
     if(std::getenv("RTTR_AI_DEBUG"))
     {
         static int dn = 0;
