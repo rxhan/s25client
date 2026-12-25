@@ -863,6 +863,7 @@ void AdvancedAIPlayer::surveyWoodResources()
 // ===========================================================================
 void AdvancedAIPlayer::runEconomy()
 {
+    reserveShipyardSpot();
     // "Erneut prüfen": verfügbare Holz-Ressourcen vor jeder Bau-Planung neu erfassen
     // (Territorium wächst -> mehr Wald -> die Holzkette darf weiter wachsen).
     surveyWoodResources();
@@ -2986,6 +2987,7 @@ MapPoint AdvancedAIPlayer::nearestWarehouseFlag(MapPoint from) const
 // ===========================================================================
 void AdvancedAIPlayer::runExpansion()
 {
+    reserveShipyardSpot();
     retireSafeInlandMilitary();
     relocateSoldiers();
     concentrateSoldiers();
@@ -3921,12 +3923,14 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
       < (approachHarborSpots ? AIParams::get().boardsForMoreFrontsSea : AIParams::get().boardsForMoreFronts);
     bool placed = false;
     std::size_t numCands = 0;
+    bool canPayAny = false;
     std::vector<std::tuple<int, MapPoint, BuildingType>> unreachable;
 
     for(BuildingType bt : buildTypes)
     {
         if(!aii.canBuildBuildingtype(bt) || !canAfford(bt, isOpeningBuilding))
             continue;
+        canPayAny = true;
         const ChainInfo& ci = chainOf(bt);
         const unsigned claimR = milClaimRadius(bt);
         const int minLandGain = AIParams::get().minExpansionLandGain;
@@ -4025,6 +4029,8 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
             }
         }
         numCands += cands.size();
+        if(!cands.empty())
+            hasRoomForMilitary_ = true;
         sortCandidates(cands, std::greater<>());
         int tries = 0;
         for(const auto& c : cands)
@@ -4047,6 +4053,10 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
         if(placed)
             break;
     }
+    // Mit jedem fertigen Militärgebäude wächst das Land, erst danach steht fest, dass kein Platz mehr ist
+    if(canPayAny && numCands == 0 && !isOpeningBuilding && !denseEnough
+       && totalMilitary() == static_cast<int>(numMilitary()))
+        hasRoomForMilitary_ = false;
     if(!placed && numCands == 0 && !isOpeningBuilding && !scarce && !denseEnough && !waitsForSites)
         placed = placeMilitaryInSecondRow(buildTypes);
     // Ohne Erz im eigenen Land gibt es keine Waffen, dann lohnt sich auch eine lange Straße zu neuem Land
@@ -4513,6 +4523,9 @@ void AdvancedAIPlayer::adjustDistribution()
             value = std::min(P.toolIronShare, kMaxShare); // sonst kommen Sensen, Bögen und Angeln zu spät
         else if(good == GoodType::Ham && building == BuildingType::Skinner && usesLeather())
             value = kMaxShare;
+        else if(good == GoodType::Boards && building == BuildingType::Shipyard && aii.getNumShips() > 0
+                && countBuildings(BuildingType::Sawmill) == 0)
+            value = 0; // die letzten Bretter braucht die erste Kolonie
         else if(good == GoodType::Boards && building == BuildingType::Tannery && usesLeather())
             value = kTanneryBoards;
         else if(good == GoodType::Grain && lacksBeer)
