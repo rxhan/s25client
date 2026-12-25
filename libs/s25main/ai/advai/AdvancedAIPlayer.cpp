@@ -934,6 +934,46 @@ bool AdvancedAIPlayer::goldYieldsToCoal() const
            && hasEnemyOnlyBySea();
 }
 
+const nobUsual* AdvancedAIPlayer::findMineForUnstaffedOne(const bool lacksCoal, const bool lacksOre)
+{
+    const auto isUnstaffed = [&](BuildingType bt) {
+        const auto& mines = aii.getBuildings(bt);
+        return !mines.empty() && !helpers::containsIf(mines, [](const nobUsual* mine) { return mine->hasWorker(); });
+    };
+    if(AIParams::get().staffFirstMines == 0
+       || !((lacksCoal && isUnstaffed(BuildingType::CoalMine)) || (lacksOre && isUnstaffed(BuildingType::IronMine))))
+    {
+        unstaffedMineGF_.reset();
+        return nullptr;
+    }
+    // Vielleicht ist der Bergmann nur noch unterwegs
+    constexpr unsigned kMaxWaitGF = 3000;
+    if(!unstaffedMineGF_)
+        unstaffedMineGF_ = currentGF_;
+    if(currentGF_ - *unstaffedMineGF_ < kMaxWaitGF)
+        return nullptr;
+    const nobUsual* best = nullptr;
+    // Bergwerke ohne Bergmann helfen nicht weiter. Das einzige für Kohle oder Eisen bleibt stehen
+    for(const BuildingType bt :
+        {BuildingType::GraniteMine, BuildingType::GoldMine, BuildingType::CoalMine, BuildingType::IronMine})
+    {
+        std::vector<const nobUsual*> staffed;
+        for(const nobUsual* mine : aii.getBuildings(bt))
+        {
+            if(mine->hasWorker())
+                staffed.push_back(mine);
+        }
+        const std::size_t numKept = bt == BuildingType::GraniteMine ? 0 : 1;
+        if(staffed.size() > numKept)
+            return *std::min_element(staffed.begin(), staffed.end(), [](const nobUsual* a, const nobUsual* b) {
+                return a->getProductivity() < b->getProductivity();
+            });
+        if(!best && bt == BuildingType::GoldMine && !staffed.empty())
+            best = staffed.front();
+    }
+    return best;
+}
+
 void AdvancedAIPlayer::balanceMines()
 {
     if(AIParams::get().mineBalance == 0 || currentGF_ < nextMineBalanceGF_)
@@ -960,6 +1000,12 @@ void AdvancedAIPlayer::balanceMines()
     constexpr int kMissing = 8;
     const int coal = usableCoal();
     const int ore = stock(GoodType::IronOre);
+    if(const nobUsual* mine = findMineForUnstaffedOne(coal < kMissing, ore < kMissing))
+    {
+        aii.DestroyBuilding(mine->getPos());
+        nextMineBalanceGF_ = currentGF_ + kWaitGF;
+        return;
+    }
     BuildingType surplus, missing;
     if(coal >= kUnusedOreStock && ore < kMissing)
     {
@@ -4548,6 +4594,16 @@ void AdvancedAIPlayer::adjustDistribution()
         distribution_ = distribution;
 }
 
+bool AdvancedAIPlayer::needsIronForSoldiers() const
+{
+    const AIParams& P = AIParams::get();
+    if(P.boardsForSoldiers <= 0 || !soldiersScarce() || countBuildings(BuildingType::Armory) == 0
+       || stock(GoodType::Beer) < P.beerForSoldiers || uncommittedMaterial().boards < P.boardsForSoldiers)
+        return false;
+    // Ein paar Lagerwaren mehr bringen kein Land, solange niemand neue Militärgebäude besetzen kann
+    return stock(GoodType::Fish) + stock(GoodType::Meat) + stock(GoodType::Bread) >= P.foodForSoldiers;
+}
+
 bool AdvancedAIPlayer::mintNeedsCrucible() const
 {
     if(AIParams::get().mintBeforeWeapons == 0 || total(BuildingType::GoldMine) == 0
@@ -4685,6 +4741,12 @@ void AdvancedAIPlayer::adjustToolProduction()
         const int missingScouts =
           static_cast<int>(ggs.getNumScoutsExpedition() * aii.getNumShips()) - stock(Job::Scout) - stock(GoodType::Bow);
         demand[Tool::Bow] = std::max(demand[Tool::Bow], missingScouts);
+    }
+    if(needsIronForSoldiers())
+    {
+        for(const Tool t : {Tool::Saw, Tool::Axe, Tool::Scythe, Tool::Rollingpin, Tool::Hammer, Tool::RodAndLine,
+                            Tool::Bow, Tool::Shovel, Tool::Cleaver})
+            demand[t] = 0;
     }
     if(P.toolPlan != 0)
         limitToolDemand(demand);

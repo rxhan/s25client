@@ -163,7 +163,12 @@ struct AIParams
     int surplusLimit = 250;          // ab so vielen ungenutzten Waren im Lager halten ihre Erzeuger an, 0 = aus
     int buildingsPerStorehouse = 35; // ein Lager je so viele Gebäude, 0 = höchstens drei zusätzliche
     int donkeysPerBreeder = 15;      // eine Eselzucht je so viele Straßen, denen ein Esel fehlt, 0 = aus
-    int joinCutOffLand = 2;    // Land ohne Verbindung zum Wegenetz anschließen, 2 = auch hinter dichtem Wald, 0 = aus
+    int joinCutOffLand = 2; // Land ohne Verbindung zum Wegenetz anschließen, 2 = auch hinter dichtem Wald, 0 = aus
+    // Fehlen Soldaten, während so viele Bretter, Bier und Nahrung liegen, geht Eisen in Waffen statt in Werkzeuge
+    int boardsForSoldiers = 60; // 0 = nie
+    int beerForSoldiers = 3;
+    int foodForSoldiers = 20;
+    int staffFirstMines = 1;   // unbesetztes Kohle- oder Eisenbergwerk bekommt den Bergmann eines anderen
     int keepMinerForIron = 1;  // einen Bergmann für das erste Eisenbergwerk freihalten, auch bevor es einen Platz gibt
     int earlyGoldMine = 1;     // einen Bergmann für das erste Goldbergwerk freihalten
     int minersForNextGold = 8; // ... und ab so vielen Bergleuten auch für jedes weitere gewünschte, 0 = nie
@@ -516,6 +521,10 @@ private:
         getI("noForestersAtClearing", p.noForestersAtClearing);
         getI("siteClearers", p.siteClearers);
         getI("giveUpForMilitary", p.giveUpForMilitary);
+        getI("boardsForSoldiers", p.boardsForSoldiers);
+        getI("beerForSoldiers", p.beerForSoldiers);
+        getI("foodForSoldiers", p.foodForSoldiers);
+        getI("staffFirstMines", p.staffFirstMines);
         getI("keepMinerForIron", p.keepMinerForIron);
         getI("earlyGoldMine", p.earlyGoldMine);
         getI("minersForNextGold", p.minersForNextGold);
