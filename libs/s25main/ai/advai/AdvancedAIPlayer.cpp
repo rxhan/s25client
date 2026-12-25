@@ -941,6 +941,14 @@ void AdvancedAIPlayer::balanceMines()
         nextMineBalanceGF_ = currentGF_ + kWaitGF;
         return;
     }
+    // Gold wird ohne Kohle nicht zu Münzen, und ohne Kohle oder Eisen gibt es auch keine Werkzeuge für mehr Bergleute
+    if(AIParams::get().firstMinesBeforeGold != 0 && countBuildings(BuildingType::GoldMine) > 0
+       && (needsMiner(BuildingType::CoalMine) || needsMiner(BuildingType::IronMine)))
+    {
+        aii.DestroyBuilding(aii.getBuildings(BuildingType::GoldMine).front()->getPos());
+        nextMineBalanceGF_ = currentGF_ + kWaitGF;
+        return;
+    }
     // So wenig ist da, während das andere ungenutzt herumliegt
     constexpr int kMissing = 8;
     const int coal = usableCoal();
@@ -1146,8 +1154,12 @@ int AdvancedAIPlayer::desiredCount(BuildingType bt) const
         --staffable;
     else if(bt == BuildingType::Mint)
     {
-        // Ohne Eisenschmelze gibt es auch keine neuen Schmelztiegel mehr
-        staffable -= std::max(0, AIParams::get().cruciblesForIron - stock(Job::IronFounder));
+        // Ohne Eisenschmelze gibt es auch keine neuen Schmelztiegel mehr. Ist das Eisen erschöpft, reicht eine:
+        // Dann bringen nur noch Münzen stärkere Soldaten
+        const bool hasIron = AIParams::get().mintWithoutIron == 0 || total(BuildingType::IronMine) > 0
+                             || wantedCount(BuildingType::IronMine) > 0 || stock(GoodType::IronOre) > 0;
+        const int needed = std::min(AIParams::get().cruciblesForIron, hasIron ? INT_MAX : 1);
+        staffable -= std::max(0, needed - stock(Job::IronFounder));
     } else if(bt == BuildingType::GraniteMine)
         staffable -= isFirstMineMissing(BuildingType::CoalMine) + isFirstMineMissing(BuildingType::IronMine);
     else if(bt == BuildingType::GoldMine)

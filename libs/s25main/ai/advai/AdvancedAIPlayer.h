@@ -274,6 +274,8 @@ private:
     bool needsNewSawmill() const;
     /// Gibt andere Baustellen auf, bis die Bretter und Steine für ein Sägewerk reichen
     void saveMaterialForSawmill();
+    /// Verteilt etwas Baumaterial auf ein zweites Lager, damit mit dem größten nicht alles verloren geht
+    void spreadBuildingMaterial();
 
     // ---- Aufgeschobene Anbindung (korrekte Reihenfolge!) ----
     // Gebäude werden zuerst platziert; die Straße wird ERST gebaut, wenn die

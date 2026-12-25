@@ -491,8 +491,41 @@ void AdvancedAIPlayer::saveMaterialForSawmill()
     }
 }
 
+void AdvancedAIPlayer::spreadBuildingMaterial()
+{
+    const unsigned reserve = static_cast<unsigned>(std::max(0, AIParams::get().reserveStock));
+    if(reserve == 0)
+        return;
+    for(const GoodType good : {GoodType::Boards, GoodType::Stones})
+    {
+        const nobBaseWarehouse* largest = nullptr;
+        const nobBaseWarehouse* second = nullptr;
+        for(const nobBaseWarehouse* wh : aii.getStorehouses())
+        {
+            if(!largest || wh->getNumRealWares(good) > largest->getNumRealWares(good))
+                std::swap(largest, wh);
+            if(wh && wh->getBuildingType() != BuildingType::HarborBuilding && isFlagConnected(wh->getFlagPos())
+               && (!second || wh->getNumRealWares(good) > second->getNumRealWares(good)))
+                second = wh;
+        }
+        // Erst, wenn der Bau dadurch nicht ins Stocken gerät
+        const bool isNeeded =
+          second && second->getNumRealWares(good) < reserve && largest->getNumRealWares(good) >= 4 * reserve;
+        for(const nobBaseWarehouse* wh : aii.getStorehouses())
+        {
+            if(wh->getBuildingType() == BuildingType::HarborBuilding)
+                continue;
+            const InventorySetting desired =
+              isNeeded && wh == second ? InventorySetting(EInventorySetting::Collect) : InventorySetting();
+            if(wh->getInventorySetting(good) != desired)
+                aii.SetInventorySetting(wh->getPos(), good, desired);
+        }
+    }
+}
+
 void AdvancedAIPlayer::manageWoodSupply()
 {
+    spreadBuildingMaterial();
     if(AIParams::get().woodPlan == 0)
         return;
     // Von wenigen Sägewerken fällt auch ohne Not mal eines weg. Dann nur um das letzte kümmern

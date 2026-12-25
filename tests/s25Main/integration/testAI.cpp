@@ -1537,10 +1537,15 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpCoalMineForGold, LargeWorldWithGCExecut
     BOOST_TEST(blds.getBuildings(BuildingType::IronMine).size() == 1u);
 }
 
-// If the mints take all crucibles, no iron smelter can ever work, so there will never be iron for new ones
-BOOST_FIXTURE_TEST_CASE(AdvancedAIKeepsCruciblesForIron, LargeWorldWithGCExecution)
+struct FewCruciblesFixture : LargeWorldWithGCExecution
 {
-    constexpr unsigned numCrucibles = 4;
+    static constexpr unsigned numCrucibles = 4;
+    /// Enough gold for more mints than there are crucibles
+    void run(unsigned ironOre);
+};
+
+void FewCruciblesFixture::run(const unsigned ironOre)
+{
     for(unsigned i = 0; i < numCrucibles; i++)
     {
         BuildingFactory::createBuilding(world, BuildingType::GoldMine,
@@ -1552,14 +1557,14 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIKeepsCruciblesForIron, LargeWorldWithGCExecuti
     goods.goods[GoodType::Boards] = 200;
     goods.goods[GoodType::Stones] = 200;
     goods.goods[GoodType::Gold] = 60;
-    goods.goods[GoodType::Coal] = 60;
+    goods.goods[GoodType::Coal] = 200;
+    goods.goods[GoodType::IronOre] = ironOre;
     goods.goods[GoodType::Crucible] = numCrucibles;
     goods.people[Job::Helper] = 50;
     goods.people[Job::Builder] = 10;
     goods.people[Job::Planer] = 10;
     world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
 
-    const GamePlayer& player = world.getPlayer(curPlayer);
     advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
     for(unsigned gf = 0; gf < 20000; gf++)
     {
@@ -1568,8 +1573,25 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIKeepsCruciblesForIron, LargeWorldWithGCExecuti
         for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
             gc->execute(world, curPlayer);
     }
+}
+
+// If the mints take all crucibles, no iron smelter can ever work, so there will never be iron for new ones
+BOOST_FIXTURE_TEST_CASE(AdvancedAIKeepsCruciblesForIron, FewCruciblesFixture)
+{
+    run(200);
+    const GamePlayer& player = world.getPlayer(curPlayer);
     BOOST_TEST(player.getBuildingRegister().getBuildings(BuildingType::Mint).size() == 2u);
-    BOOST_TEST(player.getInventory()[GoodType::Crucible] == numCrucibles - 2u);
+    BOOST_TEST(player.getInventory()[GoodType::Crucible] + player.getInventory()[Job::IronFounder]
+               == numCrucibles - 2u);
+}
+
+// Without any iron ore coins are the only way to get stronger, so a single crucible is enough for later finds
+BOOST_FIXTURE_TEST_CASE(AdvancedAIUsesCruciblesForMintsWithoutIron, FewCruciblesFixture)
+{
+    run(0);
+    const GamePlayer& player = world.getPlayer(curPlayer);
+    BOOST_TEST(player.getBuildingRegister().getBuildings(BuildingType::Mint).size() == 3u);
+    BOOST_TEST(player.getInventory()[GoodType::Crucible] == numCrucibles - 3u);
 }
 
 // Without iron there are neither tools nor weapons, so the first iron mine gets scarce boards before anything else
@@ -1811,8 +1833,13 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIKeepsSpotsForMilitary, LargeWorldWithGCExecuti
     BOOST_TEST(numMilitarySpots() == 2);
 }
 
-// With only two miners a granite mine must not take the one needed for the first weapons
-BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpGraniteMineForIron, LargeWorldWithGCExecution)
+struct TwoMinersFixture : LargeWorldWithGCExecution
+{
+    /// The miners work in a coal mine and the given one, so the first iron mine lacks one
+    void checkGivesUpForIron(BuildingType otherMine);
+};
+
+void TwoMinersFixture::checkGivesUpForIron(const BuildingType otherMine)
 {
     const auto mountain = world.getDescription().terrain.find(
       [](const TerrainDesc& desc) { return desc.kind == TerrainKind::Mountain && desc.is(ETerrain::Mineable); });
@@ -1825,8 +1852,8 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpGraniteMineForIron, LargeWorldWithGCExe
     world.initAfterLoad();
     BuildingFactory::createBuilding(world, BuildingType::CoalMine, world.makeMapPoint(hqPos + Position(4, -4)),
                                     curPlayer, Nation::Romans);
-    BuildingFactory::createBuilding(world, BuildingType::GraniteMine, world.makeMapPoint(hqPos + Position(4, 4)),
-                                    curPlayer, Nation::Romans);
+    BuildingFactory::createBuilding(world, otherMine, world.makeMapPoint(hqPos + Position(4, 4)), curPlayer,
+                                    Nation::Romans);
     auto* hq = world.getSpecObj<nobBaseWarehouse>(hqPos);
     BOOST_TEST_REQUIRE(hq);
     GoodsAndPeopleCounts goods;
@@ -1849,7 +1876,19 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpGraniteMineForIron, LargeWorldWithGCExe
     }
     BOOST_TEST(blds.getBuildings(BuildingType::IronMine).size() == 1u);
     BOOST_TEST(blds.getBuildings(BuildingType::CoalMine).size() == 1u);
-    BOOST_TEST(blds.getBuildings(BuildingType::GraniteMine).empty());
+    BOOST_TEST(blds.getBuildings(otherMine).empty());
+}
+
+// With only two miners a granite mine must not take the one needed for the first weapons
+BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpGraniteMineForIron, TwoMinersFixture)
+{
+    checkGivesUpForIron(BuildingType::GraniteMine);
+}
+
+// Same for a gold mine: Without tools for more miners it would block coal or iron until it is exhausted
+BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpGoldMineForIron, TwoMinersFixture)
+{
+    checkGivesUpForIron(BuildingType::GoldMine);
 }
 
 // Military buildings nobody can occupy must not keep the AI from building one next to the ore it needs for weapons
@@ -2800,6 +2839,42 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpForesterWhereItClearsForest, CutOffLand
 }
 
 // Soldiers in a warehouse without a connection to the others would never get to the front
+BOOST_FIXTURE_TEST_CASE(AdvancedAISpreadsBuildingMaterial, LargeWorldWithGCExecution)
+{
+    const MapPoint storehousePos = world.makeMapPoint(hqPos + Position(6, 0));
+    const auto* storehouse = static_cast<nobBaseWarehouse*>(
+      BuildingFactory::createBuilding(world, BuildingType::Storehouse, storehousePos, curPlayer, Nation::Romans));
+    BOOST_TEST_REQUIRE(storehouse);
+    world.initAfterLoad();
+    auto* hq = world.getSpecObj<nobBaseWarehouse>(hqPos);
+    GoodsAndPeopleCounts goods;
+    goods.goods[GoodType::Boards] = 500;
+    goods.goods[GoodType::Stones] = 500;
+    hq->addToInventory(goods, true);
+
+    auto ai = AIFactory::create(AI::Info(AI::Type::Advanced, AI::Level::Hard), curPlayer, world);
+    const auto hasReserve = [&]() {
+        return storehouse->getNumRealWares(GoodType::Boards) >= 8u
+               && storehouse->getNumRealWares(GoodType::Stones) >= 8u;
+    };
+    const auto isCollecting = [&]() {
+        return storehouse->getInventorySetting(GoodType::Boards).isSet(EInventorySetting::Collect)
+               || storehouse->getInventorySetting(GoodType::Stones).isSet(EInventorySetting::Collect);
+    };
+    BOOST_TEST_REQUIRE(!hasReserve());
+    for(unsigned gf = 0; gf < 20000 && (!hasReserve() || isCollecting()); ++gf)
+    {
+        em.executeNextGF();
+        ai->runGF(em.getCurrentGF(), true);
+        for(gc::GameCommandPtr& gc : ai->fetchGameCommands())
+            gc->execute(world, curPlayer);
+    }
+    BOOST_TEST(hasReserve());
+    // Only a reserve: Most of it stays where it is
+    BOOST_TEST(!isCollecting());
+    BOOST_TEST(hq->getNumRealWares(GoodType::Boards) > storehouse->getNumRealWares(GoodType::Boards));
+}
+
 BOOST_FIXTURE_TEST_CASE(AdvancedAIConnectsItsWarehouses, LargeWorldWithGCExecution)
 {
     GamePlayer& player = world.getPlayer(curPlayer);
