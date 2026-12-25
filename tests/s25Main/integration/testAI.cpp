@@ -2265,6 +2265,53 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpGoldMineForIron, TwoMinersFixture)
     checkGivesUpForIron(BuildingType::GoldMine);
 }
 
+// The iron is often claimed much later than the coal. If both miners work in coal mines by then, no tools can be made
+BOOST_FIXTURE_TEST_CASE(AdvancedAIKeepsMinerForIron, LargeWorldWithGCExecution)
+{
+    const auto mountain = world.getDescription().terrain.find(
+      [](const TerrainDesc& desc) { return desc.kind == TerrainKind::Mountain && desc.is(ETerrain::Mineable); });
+    BOOST_TEST_REQUIRE(!!mountain);
+    const auto addMountain = [&](const Position& offset, ResourceType resource) {
+        for(const MapPoint& pt : world.getPointsInRadiusWithCenter(world.makeMapPoint(hqPos + offset), 3))
+        {
+            world.getNodeWriteable(pt).t1 = world.getNodeWriteable(pt).t2 = mountain;
+            world.setResource(pt, Resource(resource, 7));
+        }
+    };
+    addMountain(Position(-6, 0), ResourceType::Coal);
+    // Too far away to be claimed soon
+    addMountain(Position(28, 0), ResourceType::Iron);
+    world.initAfterLoad();
+    GoodsAndPeopleCounts goods;
+    goods.goods[GoodType::Boards] = 200;
+    goods.goods[GoodType::Stones] = 200;
+    goods.people[Job::Helper] = 50;
+    goods.people[Job::Builder] = 10;
+    goods.people[Job::Planer] = 10;
+    goods.people[Job::Miner] = 2;
+    world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
+
+    const BuildingRegister& blds = world.getPlayer(curPlayer).getBuildingRegister();
+    const auto countCoalMines = [&] {
+        const auto& sites = blds.getBuildingSites();
+        return blds.getBuildings(BuildingType::CoalMine).size()
+               + std::count_if(sites.begin(), sites.end(), [](const noBuildingSite* site) {
+                     return site->getBuildingType() == BuildingType::CoalMine;
+                 });
+    };
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    std::size_t maxCoalMines = 0;
+    for(unsigned gf = 0; gf < 12000; gf++)
+    {
+        em.executeNextGF();
+        ai.runGF(em.getCurrentGF(), true);
+        for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+            gc->execute(world, curPlayer);
+        maxCoalMines = std::max<std::size_t>(maxCoalMines, countCoalMines());
+    }
+    BOOST_TEST(maxCoalMines == 1u);
+}
+
 // Military buildings nobody can occupy must not keep the AI from building one next to the ore it needs for weapons
 BOOST_FIXTURE_TEST_CASE(AdvancedAIReplacesUnmannedMilitaryBuildings, LargeWorldWithGCExecution)
 {
@@ -2595,6 +2642,23 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIReplacesUsedUpCoal, ManyMilitaryBuildingsFixtu
     BOOST_TEST_REQUIRE(!addsMilitary(3000));
     BuildingFactory::createBuilding(world, BuildingType::Ironsmelter, world.makeMapPoint(hqPos + Position(0, 5)),
                                     curPlayer, Nation::Romans);
+    BOOST_TEST(addsMilitary(5000));
+}
+
+// Same for iron: Without it there will never be another soldier, so waiting for more of them would take forever
+BOOST_FIXTURE_TEST_CASE(AdvancedAIClaimsIronWithFewSoldiers, ManyMilitaryBuildingsFixture)
+{
+    addSoldiers(Job::Private, numBuildings + 4);
+    BOOST_TEST_REQUIRE(!addsMilitary(3000));
+    const auto mountain = world.getDescription().terrain.find(
+      [](const TerrainDesc& desc) { return desc.kind == TerrainKind::Mountain && desc.is(ETerrain::Mineable); });
+    BOOST_TEST_REQUIRE(!!mountain);
+    for(const MapPoint& pt : world.getPointsInRadiusWithCenter(world.makeMapPoint(hqPos - Position(14, 0)), 3))
+    {
+        world.getNodeWriteable(pt).t1 = world.getNodeWriteable(pt).t2 = mountain;
+        world.setResource(pt, Resource(ResourceType::Iron, 7));
+    }
+    world.initAfterLoad();
     BOOST_TEST(addsMilitary(5000));
 }
 
