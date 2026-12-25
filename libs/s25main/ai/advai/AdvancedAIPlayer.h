@@ -277,6 +277,12 @@ private:
     int minableOre(BuildingType bt, MapPoint pt) const;
     /// Freie eigene Bergbauplätze, unter denen dieses Erz liegt
     int mineableSpots(AIResource res) const;
+    /// Weitere Schmieden für Eisen und Kohle, die ungenutzt im Lager liegen
+    int armoriesForUnusedIron() const;
+    /// Für diese Schmieden fehlt noch ein Waffenschmied
+    bool armoryNeedsHammer() const;
+    /// Setzt eine solche Schmiede vor allen anderen Gebäuden oder legt die Steine dafür zurück
+    void reserveStonesForArmory();
     unsigned estimateWarehouseRoadDistance(MapPoint bldPos) const;
     int countNearbyBuildings(MapPoint pt, unsigned radius) const;
     int countNearbyOwnTerritory(MapPoint pt, unsigned radius) const;
@@ -850,6 +856,7 @@ private:
     int sawmillsToKeep_ = 0;                               ///< mit weniger Sägewerken geht ein neues vor (0 bis 2)
     bool openingPlaced_ = false; ///< alle Gebäude des Eröffnungsplans gesetzt (oder nicht setzbar)
     int mineBoardReserve_ = 0;   // Bretter für das erste Eisen- und das erste Kohlebergwerk
+    int armoryStoneReserve_ = 0; // Steine für die nächste Schmiede, wenn Eisen ungenutzt liegt
     int openingBoardReserve_ = 0, openingStoneReserve_ = 0; ///< Material für noch nicht gesetzte Plangebäude
     // ---- Holz-Ressourcen-Survey (vor dem ersten Bau + jeden Ökonomie-Takt neu) ----
     bool smallMap_ = false;   ///< sehr kleine Karte -> genügsame Holzkette (Wege-Engpass)
