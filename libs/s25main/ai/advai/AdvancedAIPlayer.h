@@ -116,6 +116,8 @@ private:
     /// Sucht die besten Plätze für die nächsten Militärgebäude. Auf engem Startgelände verbauen Betriebe sie sonst
     void reserveMilitarySpots();
     bool isReservedForMilitary(MapPoint pt) const;
+    /// Wartet Gold mit der nötigen Kohle auf die erste Prägerei? Münzen sind dann mehr wert als Land
+    bool isFirstMintUrgent() const;
     /// Gibt es einen Bauplatz für ein mittleres Haus, der nicht fürs Militär freigehalten wird?
     bool hasFreeHouseSpot() const;
     std::vector<MapPoint> militarySpots_;

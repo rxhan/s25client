@@ -1861,6 +1861,59 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsMinesOnlyWithSpaceForTheirUsers, LargeWo
     BOOST_TEST(countAll(BuildingType::IronMine) <= 1u);
 }
 
+// Coins are worth more than a bit more land, so with enough gold the first mint may take a place kept for the military
+BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsFirstMintOnSpotForMilitary, LargeWorldWithGCExecution)
+{
+    const auto mountain = world.getDescription().terrain.find(
+      [](const TerrainDesc& desc) { return desc.kind == TerrainKind::Mountain && desc.is(ETerrain::Mineable); });
+    BOOST_TEST_REQUIRE(!!mountain);
+    // Mountains around the HQ except for a single place close to the border, which is too small for two buildings
+    const MapPoint freeSpot = world.makeMapPoint(hqPos + Position(7, 0));
+    for(const MapPoint& pt : world.getPointsInRadiusWithCenter(hqPos, 10))
+    {
+        if(world.calcDistance(pt, hqPos) > 1 && world.calcDistance(pt, freeSpot) > 1)
+            world.getNodeWriteable(pt).t1 = world.getNodeWriteable(pt).t2 = mountain;
+    }
+    world.initAfterLoad();
+    for(const Position offset : {Position(-6, -4), Position(-7, 0), Position(-6, 4), Position(-2, -6), Position(-2, 6)})
+    {
+        BuildingFactory::createBuilding(world, BuildingType::Barracks, world.makeMapPoint(hqPos + offset), curPlayer,
+                                        Nation::Romans);
+    }
+    BuildingFactory::createBuilding(world, BuildingType::GoldMine, world.makeMapPoint(hqPos - Position(4, 0)),
+                                    curPlayer, Nation::Romans);
+    auto* hq = world.getSpecObj<nobBaseWarehouse>(hqPos);
+    BOOST_TEST_REQUIRE(hq);
+    GoodsAndPeopleCounts goods;
+    goods.goods[GoodType::Boards] = 200;
+    goods.goods[GoodType::Stones] = 200;
+    goods.goods[GoodType::Coal] = 20;
+    goods.goods[GoodType::Gold] = 20;
+    goods.people[Job::Helper] = 50;
+    goods.people[Job::Builder] = 10;
+    goods.people[Job::Planer] = 10;
+    goods.people[Job::Private] = 20;
+    goods.people[Job::IronFounder] = 2; // Otherwise the crucibles are kept for them
+    goods.people[Job::Minter] = 1;
+    hq->addToInventory(goods, true);
+
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    const auto isMintAtSpot = [&]() {
+        const auto& sites = world.getPlayer(curPlayer).getBuildingRegister().getBuildingSites();
+        return helpers::containsIf(sites, [&](const noBuildingSite* site) {
+            return site->getBuildingType() == BuildingType::Mint && world.calcDistance(site->getPos(), freeSpot) <= 1;
+        });
+    };
+    for(unsigned gf = 0; gf < 6000 && !isMintAtSpot(); gf++)
+    {
+        em.executeNextGF();
+        ai.runGF(em.getCurrentGF(), true);
+        for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+            gc->execute(world, curPlayer);
+    }
+    BOOST_TEST(isMintAtSpot());
+}
+
 // With only two miners a granite mine must not take the one needed for the first weapons
 BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpGraniteMineForIron, LargeWorldWithGCExecution)
 {

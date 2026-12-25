@@ -238,6 +238,13 @@ bool AdvancedAIPlayer::isReservedForMilitary(MapPoint pt) const
     return helpers::containsIf(militarySpots_, [&](MapPoint spot) { return gwb.calcDistance(pt, spot) <= kRadius; });
 }
 
+bool AdvancedAIPlayer::isFirstMintUrgent() const
+{
+    const AIParams& P = AIParams::get();
+    return P.firstMintMinGold > 0 && total(BuildingType::Mint) == 0 && stock(GoodType::Gold) >= P.firstMintMinGold
+           && stock(GoodType::Coal) >= P.firstMintMinGold && numMilitary() >= P.firstMintMinMilitary;
+}
+
 void AdvancedAIPlayer::clearObstacles(BuildingType bt, std::vector<MapPoint> obstacles,
                                       const std::vector<int>& numBlockedSites, int maxHuts)
 {
