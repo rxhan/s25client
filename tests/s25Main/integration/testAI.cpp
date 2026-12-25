@@ -3418,6 +3418,16 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpBuildingForMilitary, SingleMilitarySite
     BOOST_TEST(runUntilExpanded(30000));
 }
 
+// Without more land the game is lost, so even the only sawmill has to go
+BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpOnlySawmillForFirstMilitary, SingleMilitarySiteFixture)
+{
+    BOOST_TEST_REQUIRE(
+      BuildingFactory::createBuilding(world, BuildingType::Sawmill, sitePos, curPlayer, Nation::Romans));
+    world.BuildRoad(curPlayer, false, world.getNeighbour(sitePos, Direction::SouthEast),
+                    std::vector<Direction>(7, Direction::West));
+    BOOST_TEST(runUntilExpanded(30000));
+}
+
 // There are already enough woodcutters but none of them is close
 BOOST_FIXTURE_TEST_CASE(AdvancedAIClearsTreesForMilitary, DistantMilitarySiteFixture)
 {

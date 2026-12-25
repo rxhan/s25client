@@ -110,6 +110,8 @@ private:
     /// Plätze, an denen ein Militärgebäude neues Land brächte, auch wenn dort gerade etwas im Weg steht
     std::vector<MapPoint> possibleMilitarySites() const;
     /// Reißt einen eigenen Betrieb ab, der auf einem solchen Platz steht
+    /// Kommt die KI schon mit wenigen Militärgebäuden nicht mehr weiter? Dann ist mehr Land wichtiger als jeder Betrieb
+    bool isHemmedIn() const;
     void giveUpBlockingBuilding(const std::vector<MapPoint>& sites);
     /// Wurde der Platz gerade für ein Militärgebäude geräumt?
     bool isVacatedForMilitary(MapPoint pt) const;
@@ -649,8 +651,15 @@ private:
     bool isFreeHarborSpot(HarborId harborId) const;
     bool buildOnHarborSpot();
     bool buildShipyardNearHarbor();
+    bool hasHarborOrSite() const;
+    /// Ist der Gegner nur mit Schiffen zu erreichen oder zu Fuß kein einziges Militärgebäude möglich?
+    bool needsShipsToExpand() const;
     /// Der Schiffsbauer braucht Küste an einem Meer mit Häfen in Laufweite
     bool isShipyardAtHarbor(MapPoint pt) const;
+    bool isShipyardAtHarbor(MapPoint pt, HarborId harborId) const;
+    /// Hält auf kleinen Inseln den Platz für die erste Werft frei, sonst steht dort bald ein anderer Betrieb
+    void reserveShipyardSpot();
+    MapPoint shipyardSpot_ = MapPoint::invalid();
     /// Werften auf Schiffe stellen und anhalten, sobald genug Schiffe fahren
     void manageShipyards();
     /// Große Militärgebäude am Hafen: Nur aus ihrem Umkreis fahren Soldaten mit
@@ -703,6 +712,8 @@ private:
     /// Baumaterial geht zuerst an den ersten Hafen und die erste Werft, bis ein Schiff da ist
     void prioritizeFirstShip();
     bool prioritizesFirstShip_ = false;
+    /// Fand sich zuletzt noch ein Platz für ein Militärgebäude?
+    bool hasRoomForMilitary_ = true;
     /// Soldaten, die in Lagern statt in Militärgebäuden sitzen
     unsigned numStoredSoldiers() const;
     bool trySeaAttack();
