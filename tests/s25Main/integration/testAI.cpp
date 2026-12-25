@@ -3630,22 +3630,19 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsForestersAtWoodcutters, WoodSupplyFixtur
     }
     world.initAfterLoad();
     const BuildingRegister& blds = world.getPlayer(curPlayer).getBuildingRegister();
-    const auto countWoodcutters = [&](const MapPoint foresterPos) {
-        const auto isNear = [&](const noBaseBuilding* bld) {
-            return bld->getBuildingType() == BuildingType::Woodcutter
-                   && world.calcDistance(bld->getPos(), foresterPos) <= woodcutterRadius;
-        };
-        return helpers::countIf(blds.getBuildings(BuildingType::Woodcutter), isNear)
-               + helpers::countIf(blds.getBuildingSites(), isNear);
-    };
-    bool hasLonelyForester = false;
-    runUntil(10000, [&]() {
-        hasLonelyForester = helpers::containsIf(blds.getBuildingSites(), [&](const noBuildingSite* site) {
-            return site->getBuildingType() == BuildingType::Forester && countWoodcutters(site->getPos()) < 2u;
+    const auto hasForesterSite = [&]() {
+        return helpers::containsIf(blds.getBuildingSites(), [](const noBuildingSite* site) {
+            return site->getBuildingType() == BuildingType::Forester;
         });
-        return hasLonelyForester;
-    });
-    BOOST_TEST(!hasLonelyForester);
+    };
+    BOOST_TEST(!runUntil(10000, hasForesterSite));
+
+    for(const Position offset : {Position(6, 3), Position(6, -3)})
+    {
+        BOOST_TEST_REQUIRE(BuildingFactory::createBuilding(
+          world, BuildingType::Woodcutter, world.makeMapPoint(hqPos + offset), curPlayer, Nation::Romans));
+    }
+    BOOST_TEST(runUntil(10000, hasForesterSite));
 }
 
 BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpForesterWithoutWoodcutters, WoodSupplyFixture)
