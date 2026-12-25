@@ -110,6 +110,8 @@ private:
     /// Plätze, an denen ein Militärgebäude neues Land brächte, auch wenn dort gerade etwas im Weg steht
     std::vector<MapPoint> possibleMilitarySites() const;
     /// Reißt einen eigenen Betrieb ab, der auf einem solchen Platz steht
+    /// Kommt die KI schon mit wenigen Militärgebäuden nicht mehr weiter? Dann ist mehr Land wichtiger als jeder Betrieb
+    bool isHemmedIn() const;
     void giveUpBlockingBuilding(const std::vector<MapPoint>& sites);
     /// Wurde der Platz gerade für ein Militärgebäude geräumt?
     bool isVacatedForMilitary(MapPoint pt) const;
