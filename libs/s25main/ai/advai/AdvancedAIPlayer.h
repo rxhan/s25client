@@ -90,8 +90,8 @@ private:
     std::vector<unsigned> walkDistancesFrom(std::vector<MapPoint> queue) const;
     /// Schritte zum nächsten bekannten Land eines Gegners, sonst zu seinem Startplatz
     std::vector<unsigned> walkDistancesToEnemy() const;
-    /// Laufweg je Feld zum nächsten Gold, das noch niemandem gehört
-    std::vector<unsigned> walkDistancesToFreeGold() const;
+    /// Felder ohne Besitzer, auf denen ein Goldbergwerk Platz hat, sonst alle freien Felder mit Gold
+    std::vector<MapPoint> freeGoldFields() const;
     /// Kann von dieser Fahne aus keine Straße zu einem Lager führen, weil fremdes Land dazwischen liegt?
     bool isCutOff(MapPoint flagPos) const;
     void updateRoadLand() const;

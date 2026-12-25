@@ -173,6 +173,7 @@ struct AIParams
     // Ohne Gold im eigenen Land zuerst dorthin ausbreiten: 1 = sobald es ein Kohle- und ein Eisenbergwerk gibt,
     // 2 = sobald es ein Kohlebergwerk gibt, 3 = sofort, 0 = aus
     int claimFirstGold = 3;
+    int goldNeedsMineSpot = 1;  // ... und nur zu Gold, auf dem ein Bergwerk Platz hat, 0 = zu jedem Gold
     int goldApproachWeight = 8; // ... und je Feld, das ein Militärgebäude weiter entferntem Gold näher kommt, 0 = aus
     int weaponsBeforeGranite = 1;  // Granitbergwerk erst, wenn Kohle und Eisen je einen Bergmann haben
     int clearingWoodcutters = 4;   // so viele Holzfäller gleichzeitig roden Wald auf dem Weg nach vorn, 0 = aus
@@ -499,6 +500,7 @@ private:
         getI("firstMintMinMilitary", p.firstMintMinMilitary);
         getI("openingSawmills", p.openingSawmills);
         getI("coalForReachableIron", p.coalForReachableIron);
+        getI("goldNeedsMineSpot", p.goldNeedsMineSpot);
         getI("goldApproachWeight", p.goldApproachWeight);
         getI("weaponsBeforeGranite", p.weaponsBeforeGranite);
         getI("hubMinPrivates", p.hubMinPrivates);

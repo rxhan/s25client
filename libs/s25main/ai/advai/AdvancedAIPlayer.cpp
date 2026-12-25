@@ -634,15 +634,20 @@ std::vector<unsigned> AdvancedAIPlayer::walkDistancesToEnemy() const
     return walkDistancesFrom(std::move(sources));
 }
 
-std::vector<unsigned> AdvancedAIPlayer::walkDistancesToFreeGold() const
+std::vector<MapPoint> AdvancedAIPlayer::freeGoldFields() const
 {
-    std::vector<MapPoint> sources;
+    std::vector<MapPoint> fields;
+    std::vector<MapPoint> mineSpots;
     RTTR_FOREACH_PT(MapPoint, gwb.getSize())
     {
-        if(gwb.getNode(pt).owner == 0 && aii.getResourceRating(pt, AIResource::Gold) > 0)
-            sources.push_back(pt);
+        if(gwb.getNode(pt).owner != 0 || aii.getResourceRating(pt, AIResource::Gold) <= 0)
+            continue;
+        fields.push_back(pt);
+        if(canUseBq(aii.getBuildingQualityAnyOwner(pt), BuildingQuality::Mine))
+            mineSpots.push_back(pt);
     }
-    return walkDistancesFrom(std::move(sources));
+    // An steilen Hängen liegt Gold, auf dem kein Bergwerk Platz hat
+    return AIParams::get().goldNeedsMineSpot != 0 && !mineSpots.empty() ? mineSpots : fields;
 }
 
 bool AdvancedAIPlayer::isCutOff(MapPoint flagPos) const
@@ -3778,19 +3783,23 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
             if(BuildingProperties::isMilitary(site.type))
                 futureLand.emplace_back(site.pos, milClaimRadius(site.type));
     }
+    std::vector<MapPoint> freeGold;
+    if(claimsFirstGold || goldWeight > 0)
+        freeGold = freeGoldFields();
+    const auto numGoldFields = [&](MapPoint p, unsigned radius) {
+        return static_cast<int>(std::count_if(freeGold.begin(), freeGold.end(), [&](MapPoint gold) {
+            if(AIParams::get().goldNeedsMineSpot == 0)
+                return gwb.calcDistance(p, gold) <= radius;
+            // Bergwerk und Fahne stehen im eigenen Land, aber nicht auf der Grenze
+            return gwb.calcDistance(p, gold) < radius
+                   && gwb.calcDistance(p, gwb.getNeighbour(gold, Direction::SouthEast)) < radius;
+        }));
+    };
     const bool isGoldClaimed = std::any_of(futureLand.begin(), futureLand.end(), [&](const auto& land) {
-        return helpers::containsIf(collectPoints(land.first, land.second), [&](MapPoint pt) {
-            return gwb.getNode(pt).owner == 0 && aii.getResourceRating(pt, AIResource::Gold) > 0;
-        });
+        return numGoldFields(land.first, land.second) > 0;
     });
     auto goldValue = [&](MapPoint p, unsigned radius) {
-        if(isGoldClaimed)
-            return 0;
-        int fields = 0;
-        for(MapPoint n : collectPoints(p, radius))
-            if(gwb.getNode(n).owner == 0 && aii.getResourceRating(n, AIResource::Gold) > 0)
-                ++fields;
-        return fields * goldWeight;
+        return isGoldClaimed ? 0 : numGoldFields(p, radius) * goldWeight;
     };
 
     // Reicht noch kein Platz bis zum Gold, ihm mit jedem Militärgebäude näher kommen
@@ -3798,7 +3807,7 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
     unsigned closestToGold = 0;
     if(claimsFirstGold && !isGoldClaimed && AIParams::get().goldApproachWeight > 0)
     {
-        goldDistances = walkDistancesToFreeGold();
+        goldDistances = walkDistancesFrom(freeGold);
         closestToGold = hqPos.isValid() ? goldDistances[gwb.getIdx(hqPos)] : UINT_MAX;
         for(const auto& land : futureLand)
             closestToGold = std::min(closestToGold, goldDistances[gwb.getIdx(land.first)]);

@@ -1837,6 +1837,29 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIApproachesDistantGold, GoldLandFixture)
                <= world.calcDistance(hqPos, goldFields.front()));
 }
 
+// Gold where no mine can be built is worthless, even if it is closer
+BOOST_FIXTURE_TEST_CASE(AdvancedAIIgnoresGoldWithoutMineSpot, GoldLandFixture)
+{
+    for(const MapPoint& pt : world.getPointsInRadiusWithCenter(world.makeMapPoint(hqPos - Position(18, 0)), 2))
+        world.setResource(pt, Resource(ResourceType::Gold, 7));
+    addGold(-24);
+    const auto& sites = world.getPlayer(curPlayer).getBuildingRegister().getBuildingSites();
+    std::vector<MapPoint> militarySites;
+    playUntil(1000, [&] {
+        militarySites.clear();
+        for(const noBuildingSite* site : sites)
+        {
+            if(BuildingProperties::isMilitary(site->getBuildingType()))
+                militarySites.push_back(site->getPos());
+        }
+        return militarySites.size() >= 2;
+    });
+    BOOST_TEST_REQUIRE(militarySites.size() >= 2u);
+    // The very first one is part of the opening
+    BOOST_TEST(world.calcDistance(militarySites[1], goldFields.front()) + 5
+               <= world.calcDistance(hqPos, goldFields.front()));
+}
+
 // Coal without iron ore is useless, so more coal mines would only take miners and food
 BOOST_FIXTURE_TEST_CASE(AdvancedAIPlansCoalForReachableIron, LargeWorldWithGCExecution)
 {
