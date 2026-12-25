@@ -185,6 +185,8 @@ private:
     /// Arbeitet den Eröffnungsplan in Reihenfolge ab. true, solange noch bezahlt
     /// werden muss (dann baut die übrige Wirtschaft nichts).
     bool runOpening();
+    /// Fehlt am Anfang so viel Platz, dass Militärgebäude mehr bringen als die ersten Bauernhöfe?
+    bool needsLandBeforeFarms() const;
     /// Reißt ein Bergwerk ab, wenn sein Erz ungenutzt herumliegt und für das andere Erz Bergleute fehlen.
     void balanceMines();
     /// Bergwerk, das seinen Bergmann abgeben soll, weil sonst niemand Kohle oder Eisen fördert
