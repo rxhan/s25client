@@ -179,6 +179,9 @@ private:
     /// Mindestabstand zwischen Militärgebäuden: Wer Bretter und Soldaten übrig hat
     /// (z.B. bei vielen Startwaren), baut dichter und nimmt schneller Land.
     unsigned militarySpacing() const;
+    /// Abstand, wenn viele Soldaten auf Gebäude warten
+    unsigned closeMilitarySpacing() const;
+    bool hasSurplusSoldiers() const;
     /// Höchstzahl an Gebäuden dieses Typs, für die es Arbeiter gibt oder sie sich
     /// mit vorhandenem Werkzeug ausbilden lassen.
     int staffableCount(BuildingType bt) const;
@@ -332,7 +335,7 @@ private:
     int wantedDonkeyBreeders() const;
 
     // ---- Militär ----
-    bool placeMilitary(bool isOpeningBuilding = false);
+    bool placeMilitary(bool isOpeningBuilding = false, bool closeTogether = false);
     /// Ist an der Grenze kein Platz mehr, zählt auch einer weiter hinten, der noch freies Land gewinnt
     bool placeMilitaryInSecondRow(const std::vector<BuildingType>& buildTypes);
     void retireSafeInlandMilitary();

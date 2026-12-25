@@ -1071,6 +1071,10 @@ bool AdvancedAIPlayer::canAfford(BuildingType bt, bool isOpeningBuilding) const
     // Ohne neues Holz kommen auch die Bretter für die Bergwerke nie zusammen
     if(bt != BuildingType::IronMine && bt != BuildingType::CoalMine && !(givesWood && isWoodShort()) && !isNextSawmill)
         boards -= mineBoardReserve_;
+    // Warten viele Soldaten auf Gebäude, bringt Land mehr als der nächste Betrieb
+    if(!isOpeningBuilding && !givesWood && !BuildingProperties::isMilitary(bt) && !isNextSawmill
+       && soldiersAvailable() >= P.idleSoldiersPerMil * (totalMilitary() + 1))
+        boards -= P.militaryBoardReserve;
     if(!isNextSawmill && needsNewSawmill())
     {
         boards -= BUILDING_COSTS[BuildingType::Sawmill].boards;
@@ -1102,9 +1106,19 @@ unsigned AdvancedAIPlayer::militarySpacing() const
 {
     const AIParams& P = AIParams::get();
     if(P.openingPlan == 0 || uncommittedMaterial().boards - openingBoardReserve_ < P.surplusBoards
-       || soldiersAvailable() < P.surplusSoldiersPerMil * (numMilitary() + 1))
+       || !hasSurplusSoldiers())
         return P.milSpacing;
-    return std::min(P.milSpacing, P.milSpacingSurplus);
+    return closeMilitarySpacing();
+}
+
+unsigned AdvancedAIPlayer::closeMilitarySpacing() const
+{
+    return std::min(AIParams::get().milSpacing, AIParams::get().milSpacingSurplus);
+}
+
+bool AdvancedAIPlayer::hasSurplusSoldiers() const
+{
+    return soldiersAvailable() >= AIParams::get().surplusSoldiersPerMil * (numMilitary() + 1);
 }
 
 int AdvancedAIPlayer::staffableCount(BuildingType bt) const
@@ -3563,7 +3577,7 @@ static unsigned milClaimRadius(const BuildingType bt)
     }
 }
 
-bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
+bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding, bool closeTogether)
 {
     // GebÃ¤udewahl nach verfÃ¼gbarem Stein: stark bauen, aber auf kleinere
     // Frontposten zurÃ¼ckfallen. Sonst blockiert ein fehlender Haus-/Turmplatz die
@@ -3624,7 +3638,7 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
         buildTypes = {BuildingType::Barracks};
 
     // Bestehende MilitÃ¤rpositionen (fÃ¼r AbstandsprÃ¼fung) sammeln.
-    const unsigned milSpacing = militarySpacing();
+    const unsigned milSpacing = closeTogether ? closeMilitarySpacing() : militarySpacing();
     std::vector<MapPoint> milPos;
     for(const nobMilitary* mb : aii.getMilitaryBuildings())
         milPos.push_back(mb->getPos());
@@ -3948,6 +3962,10 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
         if(placed)
             break;
     }
+    // Lieber eng bauen als viele Soldaten im Lager warten lassen, auch wenn die Bretter knapp sind
+    if(!placed && numCands == 0 && !isOpeningBuilding && !closeTogether && AIParams::get().closeWithoutBoards != 0
+       && milSpacing > closeMilitarySpacing() && hasSurplusSoldiers())
+        return placeMilitary(isOpeningBuilding, true);
     if(!placed && numCands == 0 && !isOpeningBuilding && !scarce && !denseEnough && !waitsForSites)
         placed = placeMilitaryInSecondRow(buildTypes);
     // Ohne Erz im eigenen Land gibt es keine Waffen, dann lohnt sich auch eine lange Straße zu neuem Land

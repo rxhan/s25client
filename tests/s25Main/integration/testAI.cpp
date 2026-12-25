@@ -1875,6 +1875,77 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIKeepsSpotsForMilitary, LargeWorldWithGCExecuti
     BOOST_TEST(numMilitarySpots() == 2);
 }
 
+namespace {
+struct ManySoldiersFixture : LargeWorldWithGCExecution
+{
+    const BuildingRegister& blds = world.getPlayer(curPlayer).getBuildingRegister();
+
+    void addGoods(unsigned numBoards)
+    {
+        GoodsAndPeopleCounts goods;
+        goods.goods[GoodType::Boards] = numBoards;
+        goods.goods[GoodType::Stones] = 200;
+        goods.goods[GoodType::Saw] = goods.goods[GoodType::Axe] = goods.goods[GoodType::Shovel] = 10;
+        goods.people[Job::Helper] = 50;
+        goods.people[Job::Builder] = 10;
+        goods.people[Job::Planer] = 10;
+        goods.people[Job::Private] = 100;
+        for(const Job job : {Job::Farmer, Job::Miller, Job::Baker, Job::Brewer, Job::Carpenter, Job::Woodcutter,
+                             Job::Forester, Job::Stonemason, Job::Fisher, Job::Hunter, Job::PigBreeder, Job::Butcher})
+            goods.people[job] = 5;
+        world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
+    }
+
+    unsigned numMilitary() const
+    {
+        return blds.getMilitaryBuildings().size()
+               + helpers::countIf(blds.getBuildingSites(), [](const noBuildingSite* site) {
+                     return BuildingProperties::isMilitary(site->getBuildingType());
+                 });
+    }
+
+    template<class T_Predicate>
+    void runUntil(unsigned maxGFs, T_Predicate&& predicate)
+    {
+        advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+        for(unsigned gf = 0; gf < maxGFs && !predicate(); gf++)
+        {
+            em.executeNextGF();
+            ai.runGF(em.getCurrentGF(), true);
+            for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+                gc->execute(world, curPlayer);
+        }
+    }
+};
+} // namespace
+
+// While many soldiers wait in the HQ, farms and wells must not use up the few boards
+BOOST_FIXTURE_TEST_CASE(AdvancedAIKeepsBoardsForMilitary, ManySoldiersFixture)
+{
+    addGoods(30);
+    runUntil(8000, [&] { return numMilitary() >= 8; });
+    BOOST_TEST(numMilitary() >= 8u);
+}
+
+// More land is worth it even if the military buildings are close to each other
+BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsCloseMilitaryWithFewBoards, ManySoldiersFixture)
+{
+    const auto mountain = world.getDescription().terrain.find(
+      [](const TerrainDesc& desc) { return desc.kind == TerrainKind::Mountain && desc.is(ETerrain::Mineable); });
+    BOOST_TEST_REQUIRE(!!mountain);
+    // The only space is too close to the HQ for the usual distance but allowed by the rules
+    const MapPoint spot = world.makeMapPoint(hqPos - Position(6, 0));
+    for(const MapPoint& pt : world.getPointsInRadiusWithCenter(hqPos, 9))
+    {
+        if(world.calcDistance(pt, hqPos) > 2 && world.calcDistance(pt, spot) > 2)
+            world.getNodeWriteable(pt).t1 = world.getNodeWriteable(pt).t2 = mountain;
+    }
+    world.initAfterLoad();
+    addGoods(10);
+    runUntil(6000, [&] { return numMilitary() > 0; });
+    BOOST_TEST(numMilitary() > 0u);
+}
+
 // Without a place for a smelter or a mint nobody needs coal and iron ore, so the boards are better spent on expansion
 BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsMinesOnlyWithSpaceForTheirUsers, LargeWorldWithGCExecution)
 {
