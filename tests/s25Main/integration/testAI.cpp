@@ -3982,6 +3982,70 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsFourWoodcuttersWithoutPlantSpace, NumWoo
     BOOST_TEST(countWoodcutters(StartWares::Low) == 4u);
 }
 
+namespace {
+struct LandBeforeFarmsFixture : WorldWithGCExecution<1, 90, 90>
+{
+    /// Number of military buildings when the first farm is started
+    unsigned countMilitaryBeforeFarm(const StartWares wares, const bool isScarce)
+    {
+        ggs.startWares = wares;
+        if(isScarce)
+        {
+            // Further away from the HQ there is only space for huts between the trees
+            RTTR_FOREACH_PT(MapPoint, world.getSize())
+            {
+                if(world.calcDistance(pt, hqPos) > 5 && pt.x % 3 == 0 && pt.y % 2 == 0
+                   && world.getNO(pt)->getBM() == BlockingManner::None)
+                    world.setNO(pt, new noTree(pt, 0, 3));
+            }
+            world.initAfterLoad();
+        }
+        GoodsAndPeopleCounts goods;
+        goods.goods[GoodType::Boards] = 300;
+        goods.goods[GoodType::Stones] = 300;
+        goods.goods[GoodType::Axe] = goods.goods[GoodType::Saw] = goods.goods[GoodType::Shovel] = 20;
+        goods.goods[GoodType::Scythe] = goods.goods[GoodType::Bow] = 5;
+        goods.people[Job::Helper] = 80;
+        goods.people[Job::Builder] = goods.people[Job::Planer] = 15;
+        goods.people[Job::Private] = 40;
+        world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
+        const BuildingRegister& blds = world.getPlayer(curPlayer).getBuildingRegister();
+        const auto countSites = [&](const auto& matches) {
+            return helpers::countIf(blds.getBuildingSites(),
+                                    [&](const noBuildingSite* site) { return matches(site->getBuildingType()); });
+        };
+        advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+        for(unsigned gf = 0; gf < 25000; gf++)
+        {
+            em.executeNextGF();
+            ai.runGF(em.getCurrentGF(), true);
+            for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+                gc->execute(world, curPlayer);
+            if(countSites([](BuildingType bt) { return bt == BuildingType::Farm; }) > 0)
+                break;
+        }
+        return blds.getMilitaryBuildings().size()
+               + countSites([](BuildingType bt) { return BuildingProperties::isMilitary(bt); });
+    }
+};
+} // namespace
+
+// New land brings more than the first bread and beer if there is hardly any space left
+BOOST_FIXTURE_TEST_CASE(AdvancedAITakesLandBeforeFarmsIfSpaceIsScarce, LandBeforeFarmsFixture)
+{
+    BOOST_TEST(countMilitaryBeforeFarm(StartWares::Low, true) >= 8u);
+}
+
+BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsFarmsEarlyWithEnoughSpace, LandBeforeFarmsFixture)
+{
+    BOOST_TEST(countMilitaryBeforeFarm(StartWares::Low, false) < 8u);
+}
+
+BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsFarmsEarlyWithNormalWares, LandBeforeFarmsFixture)
+{
+    BOOST_TEST(countMilitaryBeforeFarm(StartWares::Normal, true) < 8u);
+}
+
 // Otherwise the last boards are spread over the building sites and there will never be new ones
 BOOST_FIXTURE_TEST_CASE(AdvancedAIUsesLastBoardsForWood, WoodSupplyFixture)
 {
