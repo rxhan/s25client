@@ -1080,7 +1080,7 @@ struct BridgeheadFixture : ShipAndHarborsReadyFixture<2>
     {
         auto* bld =
           static_cast<nobMilitary*>(BuildingFactory::createBuilding(world, type, pos, player, Nation::Romans));
-        auto& soldier = world.addFigure(pos, std::make_unique<nofPassiveSoldier>(pos, player, bld, bld, 0));
+        auto& soldier = world.addFigure(pos, std::make_unique<nofPassiveSoldier>(pos, player, nullptr, bld, 0));
         world.getPlayer(player).increaseInventoryJob(soldier.getJobType(), 1);
         bld->addPassiveSoldier(world.removeFigure(pos, soldier));
         return bld;
