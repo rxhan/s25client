@@ -4268,6 +4268,28 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIAsksForMissingBoards, TeamFixture)
     BOOST_TEST(hasMessage("I need boards"));
 }
 
+// Soldiers are only given away if there are more than needed to claim more land
+BOOST_FIXTURE_TEST_CASE(AdvancedAIKeepsSoldiersNeededItself, TeamFixture)
+{
+    const auto addSoldiers = [&](unsigned count) {
+        GoodsAndPeopleCounts people;
+        people.people[Job::Private] = count;
+        people.people[Job::Helper] = 20;
+        hq(curPlayer).addToInventory(people, true);
+    };
+    const MapPoint frontPos = world.makeMapPoint(hq(0).getPos() + Position(0, 5));
+    auto* front = static_cast<nobMilitary*>(
+      BuildingFactory::createBuilding(world, BuildingType::Barracks, frontPos, 0, Nation::Romans));
+    front->newEnemyMilitaryBuilding(FrontierDistance::Near);
+    addSoldiers(60);
+    run(8000);
+    BOOST_TEST_REQUIRE((front->getFrontierDistance() == FrontierDistance::Near));
+    BOOST_TEST(!hasMessage("soldiers"));
+    addSoldiers(150);
+    run(5000);
+    BOOST_TEST(hasMessage("soldiers"));
+}
+
 BOOST_FIXTURE_TEST_CASE(AdvancedAIAttacksTogetherWithAlly, TeamFixture)
 {
     const auto addMilitary = [&](BuildingType type, MapPoint pos, unsigned owner, unsigned numSoldiers) {
