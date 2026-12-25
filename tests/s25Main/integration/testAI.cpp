@@ -1255,6 +1255,38 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIOrdersOnlyAllowedMilitaryBuildings, LargeWorld
     BOOST_TEST(numRefused == 0u);
 }
 
+// The best place is often next to a site which is still under construction. Waiting for it costs a lot of land
+BOOST_FIXTURE_TEST_CASE(AdvancedAIExpandsInOtherDirectionsWhileBuilding, LargeWorldWithGCExecution)
+{
+    auto* hq = world.getSpecObj<nobBaseWarehouse>(hqPos);
+    GoodsAndPeopleCounts goods;
+    goods.goods[GoodType::Stones] = 200;
+    goods.people[Job::Helper] = 50;
+    goods.people[Job::Builder] = 10;
+    goods.people[Job::Planer] = 10;
+    goods.people[Job::Private] = 50;
+    hq->addToInventory(goods, true);
+
+    const BuildingRegister& buildings = world.getPlayer(curPlayer).getBuildingRegister();
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    for(unsigned gf = 0; gf < 5000; gf++)
+    {
+        // Always some boards, but not many
+        const unsigned boards = hq->getNumRealWares(GoodType::Boards);
+        if(gf % 100 == 0 && boards < 30)
+        {
+            GoodsAndPeopleCounts newBoards;
+            newBoards.goods[GoodType::Boards] = 30 - boards;
+            hq->addToInventory(newBoards, true);
+        }
+        em.executeNextGF();
+        ai.runGF(em.getCurrentGF(), true);
+        for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+            gc->execute(world, curPlayer);
+    }
+    BOOST_TEST(buildings.getMilitaryBuildings().size() > 5u);
+}
+
 // Often there is no space left at the border, but buildings behind it can reach new land too
 BOOST_FIXTURE_TEST_CASE(AdvancedAIExpandsFromBehindTheBorder, LargeWorldWithGCExecution)
 {

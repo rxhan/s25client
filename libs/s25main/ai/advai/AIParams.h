@@ -227,7 +227,8 @@ struct AIParams
     int attackStrengthPct = 130;      // so stark müssen die Angreifer im Vergleich zu den Verteidigern sein
 
     // Mit weniger unverplanten Brettern auf die Baustelle neben dem besten Platz warten, statt woanders zu bauen
-    int boardsForMoreFronts = 40;
+    int boardsForMoreFronts = 12;
+    int boardsForMoreFrontsSea = 40; // ... auf dem Weg zu einem fernen Hafenplatz, der den Gegner erst erreichbar macht
     // Ohne Platz an der Grenze Militärgebäude auch dahinter bauen, wenn sie so viele freie Felder gewinnen. 0 = nie
     int secondRowMinGain = 15;
 
@@ -422,6 +423,7 @@ private:
         getI("maxOpenSites", p.maxOpenSites);
         getI("surplusBoards", p.surplusBoards);
         getI("boardsForMoreFronts", p.boardsForMoreFronts);
+        getI("boardsForMoreFrontsSea", p.boardsForMoreFrontsSea);
         getI("secondRowMinGain", p.secondRowMinGain);
         getI("surplusSoldiersPerMil", p.surplusSoldiersPerMil);
         getU("milSpacingSurplus", p.milSpacingSurplus);

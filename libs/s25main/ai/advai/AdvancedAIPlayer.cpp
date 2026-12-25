@@ -3858,7 +3858,9 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
         });
     };
 
-    const bool waitsForSites = uncommittedMaterial().boards < AIParams::get().boardsForMoreFronts;
+    const bool waitsForSites =
+      uncommittedMaterial().boards
+      < (approachHarborSpots ? AIParams::get().boardsForMoreFrontsSea : AIParams::get().boardsForMoreFronts);
     bool placed = false;
     std::size_t numCands = 0;
     std::vector<std::tuple<int, MapPoint, BuildingType>> unreachable;
