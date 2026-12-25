@@ -955,6 +955,9 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpNeedlessWell, DistantBakeryFixture)
       BuildingFactory::createBuilding(world, BuildingType::Bakery, bakeryPos, curPlayer, Nation::Romans));
     for(const MapPoint pt : {nearPos, farPos})
         BOOST_TEST_REQUIRE(BuildingFactory::createBuilding(world, BuildingType::Well, pt, curPlayer, Nation::Romans));
+    // Dry wells are always given up
+    RTTR_FOREACH_PT(MapPoint, world.getSize())
+        world.getNodeWriteable(pt).resources = Resource(ResourceType::Water, 7);
     GoodsAndPeopleCounts goods;
     goods.goods[GoodType::Water] = 100;
     world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
@@ -2987,12 +2990,13 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIPlansBreweriesForUnusedSwords, FrontFixture)
     }));
 }
 
-// Houses do not fit next to trees, so workplaces need somebody to clear them
-BOOST_FIXTURE_TEST_CASE(AdvancedAIClearsTreesForWorkplaces, FrontFixture)
+// Nothing but flags fits next to granite, so workplaces need somebody to clear it even if there are enough stones
+BOOST_FIXTURE_TEST_CASE(AdvancedAIClearsGraniteForWorkplaces, FrontFixture)
 {
     const MapPoint sitePos = world.makeMapPoint(hqPos + Position(7, 0));
     GoodsAndPeopleCounts goods;
-    goods.goods[GoodType::Axe] = 10;
+    goods.goods[GoodType::PickAxe] = 20;
+    goods.goods[GoodType::Stones] = 500;
     world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
     // Everywhere else there is only space for huts
     RTTR_FOREACH_PT(MapPoint, world.getSize())
@@ -3000,21 +3004,22 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIClearsTreesForWorkplaces, FrontFixture)
         if(world.calcDistance(pt, hqPos) > 2 && world.calcDistance(pt, sitePos) > 3)
             world.getNodeWriteable(pt).altitude = 10 + (pt.x % 2) * 3;
     }
-    // Enough woodcutters which are busy elsewhere
-    for(const Position& offset : {Position(-4, 0), Position(-4, 3), Position(-4, -3), Position(-6, 0)})
-        BOOST_TEST_REQUIRE(BuildingFactory::createBuilding(
-          world, BuildingType::Woodcutter, world.makeMapPoint(hqPos + offset), curPlayer, Nation::Romans));
-    for(const MapPoint pt : world.getPointsInRadius(hqPos, 9))
-        if(pt.x + 5 < hqPos.x && !world.getNode(pt).obj)
-            world.setNO(pt, new noTree(pt, 0, 3));
-    for(const MapPoint pt : world.getPointsInRadius(sitePos, 2))
+    // The opening is done
+    const std::pair<BuildingType, Position> buildings[] = {
+      {BuildingType::Sawmill, {-4, 0}},   {BuildingType::Woodcutter, {-7, 0}}, {BuildingType::Woodcutter, {-7, 4}},
+      {BuildingType::Forester, {-7, -4}}, {BuildingType::Quarry, {-4, -4}},    {BuildingType::Woodcutter, {-10, 0}},
+      {BuildingType::Quarry, {-10, 4}},   {BuildingType::Farm, {0, -5}},       {BuildingType::Farm, {0, 5}},
+      {BuildingType::Sawmill, {-4, 4}}};
+    for(const auto& bld : buildings)
+        BOOST_TEST_REQUIRE(BuildingFactory::createBuilding(world, bld.first, world.makeMapPoint(hqPos + bld.second),
+                                                           curPlayer, Nation::Romans));
+    for(const MapPoint pt : world.getNeighbours(sitePos))
         if(!world.getNode(pt).obj)
-            world.setNO(pt, new noTree(pt, 0, 3));
+            world.setNO(pt, new noGranite(GraniteType::One, 0));
     world.initAfterLoad();
-    BOOST_TEST_REQUIRE(world.getBQ(sitePos, curPlayer) < BuildingQuality::House);
+    // The farms need a mill
     BOOST_TEST(runUntil(32000, [&] {
-        return world.getBQ(sitePos, curPlayer) >= BuildingQuality::House || world.getSpecObj<nobUsual>(sitePos)
-               || world.getSpecObj<noBuildingSite>(sitePos);
+        return !world.getPlayer(curPlayer).getBuildingRegister().getBuildings(BuildingType::Mill).empty();
     }));
 }
 

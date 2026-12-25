@@ -140,8 +140,10 @@ void AdvancedAIPlayer::limitSurplus()
                       << static_cast<int>(bt) << (hadSurplus ? " continues, " : " pauses, ") << unused << " unused\n";
         for(const nobUsual* building : aii.getBuildings(bt))
         {
-            if(building->isProductionDisabled() != hasSurplus_[bt])
-                aii.SetProductionEnabled(building->getPos(), !hasSurplus_[bt]);
+            // Wer Platz schafft, arbeitet auch bei vollem Lager weiter
+            const bool pause = hasSurplus_[bt] && !helpers::contains(workplaceClearings_, building->getPos());
+            if(building->isProductionDisabled() != pause)
+                aii.SetProductionEnabled(building->getPos(), !pause);
         }
     }
 }
