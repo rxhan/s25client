@@ -1716,8 +1716,10 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIReplacesSiteBySawmillOnSmallIsland, SmallIslan
 {
     BOOST_TEST_REQUIRE(
       BuildingFactory::createBuilding(world, BuildingType::HarborBuilding, harborPos, curPlayer, Nation::Romans));
-    BuildingFactory::createBuilding(world, BuildingType::Shipyard, world.makeMapPoint(workshopPos - Position(4, 0)),
-                                    curPlayer, Nation::Romans);
+    const MapPoint shipyardPos = world.makeMapPoint(workshopPos - Position(4, 0));
+    for(const MapPoint pt : {shipyardPos, world.getNeighbour(shipyardPos, Direction::SouthEast)})
+        world.destroyNO(pt, false);
+    BuildingFactory::createBuilding(world, BuildingType::Shipyard, shipyardPos, curPlayer, Nation::Romans);
     blockOtherSpots(0);
     world.SetBuildingSite(BuildingType::Brewery, workshopPos, curPlayer);
     BOOST_TEST_REQUIRE(hasSiteOrBuilding(BuildingType::Brewery));
