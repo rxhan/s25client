@@ -647,6 +647,9 @@ private:
     bool hasBridgeheadHarbor() const;
     /// Reißt eigene Flaggen ab, die einen Hafenplatz blockieren
     void clearHarborSpots();
+    /// Baumaterial geht zuerst an den ersten Hafen und die erste Werft, bis ein Schiff da ist
+    void prioritizeFirstShip();
+    bool prioritizesFirstShip_ = false;
     /// Soldaten, die in Lagern statt in Militärgebäuden sitzen
     unsigned numStoredSoldiers() const;
     bool trySeaAttack();

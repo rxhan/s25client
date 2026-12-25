@@ -1429,6 +1429,57 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIConnectsHarborToMilitaryFlag, SeaWorldWithGCEx
     BOOST_TEST(buildings.getHarbors().size() == 1u);
 }
 
+// Other construction sites would use up all stones otherwise, and no attack is possible without a ship
+BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsFirstHarborDespiteLackOfStones, SeaWorldWithGCExecution<2>)
+{
+    initGameRNG();
+    ggs.setSelection(AddonId::SEA_ATTACK, 0);
+    const MapPoint hqPos = world.getPlayer(curPlayer).getHQPos();
+    // The enemy is only reachable by sea
+    const auto water = world.getNode(MapPoint(0, 0)).t1;
+    for(const MapCoord y : {hqPos.y + 10, hqPos.y + 11, hqPos.y + 12})
+    {
+        for(MapPoint pt(0, y); pt.x < world.getWidth(); ++pt.x)
+            world.getNodeWriteable(pt).t1 = world.getNodeWriteable(pt).t2 = water;
+    }
+    // Harbors are only built after some land is claimed
+    for(const int x : {-16, -13, -10, 10, 13, 16})
+    {
+        const MapPoint pos = world.makeMapPoint(hqPos + Position(x, 0));
+        auto* bld = static_cast<nobMilitary*>(
+          BuildingFactory::createBuilding(world, BuildingType::Barracks, pos, curPlayer, Nation::Romans));
+        auto& soldier = world.addFigure(pos, std::make_unique<nofPassiveSoldier>(pos, curPlayer, bld, bld, 0));
+        world.getPlayer(curPlayer).increaseInventoryJob(soldier.getJobType(), 1);
+        bld->addPassiveSoldier(world.removeFigure(pos, soldier));
+    }
+    world.initAfterLoad();
+
+    auto* hq = world.getSpecObj<nobBaseWarehouse>(hqPos);
+    BOOST_TEST_REQUIRE(hq->getNumRealWares(GoodType::Stones) == 0u);
+    GoodsAndPeopleCounts goods;
+    goods[GoodType::Boards] = 100;
+    goods[Job::Builder] = 5;
+    goods[Job::Planer] = 5;
+    goods[Job::Helper] = 50;
+    hq->addToInventory(goods, true);
+
+    const BuildingRegister& buildings = world.getPlayer(curPlayer).getBuildingRegister();
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    const auto hasSite = [&] {
+        return helpers::containsIf(buildings.getBuildingSites(), [](const noBuildingSite* site) {
+            return site->getBuildingType() == BuildingType::HarborBuilding;
+        });
+    };
+    for(unsigned gf = 0; gf < 5000 && !hasSite(); gf++)
+    {
+        em.executeNextGF();
+        ai.runGF(em.getCurrentGF(), true);
+        for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+            gc->execute(world, curPlayer);
+    }
+    BOOST_TEST(hasSite());
+}
+
 using SeaWorldWide = SeaWorldWithGCExecution<2, 160, 62>;
 
 // The harbor spot is too far away for a single military building, and there is only material for a few

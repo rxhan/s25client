@@ -2695,6 +2695,7 @@ void AdvancedAIPlayer::joinRoadNetworks()
         if(!onSameLand(harbor->getPos(), main->getPos()))
             suppliers.push_back(harbor);
     std::vector<const noRoadNode*> supplierFlags;
+    supplierFlags.reserve(suppliers.size());
     for(const nobBaseWarehouse* supplier : suppliers)
         supplierFlags.push_back(supplier->getFlag());
     const std::set<const noRoadNode*> suppliedNetwork = connectedNodes(supplierFlags, {});

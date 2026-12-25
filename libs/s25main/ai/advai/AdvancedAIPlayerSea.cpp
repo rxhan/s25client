@@ -331,6 +331,7 @@ void AdvancedAIPlayer::runSea()
     updateEnemyPositions();
     updateCutOffGarrisons();
     clearHarborSpots();
+    prioritizeFirstShip();
     if(numMilitary() >= (hasEnemyOnlyBySea() ? P.seaMinMilitary : P.seaMinMilitaryLand))
         buildOnHarborSpot();
     if(aii.getHarbors().empty())
@@ -359,6 +360,20 @@ void AdvancedAIPlayer::runSea()
                   << " harbors=" << aii.getHarbors().size() << " ships=" << aii.getNumShips() << " waiting=" << waiting
                   << " expedition=" << expedition << " exploring=" << exploring << " attacking=" << attacking << "\n";
     }
+}
+
+void AdvancedAIPlayer::prioritizeFirstShip()
+{
+    const bool isNeeded = AIParams::get().firstHarborFirst > 1 && aii.getNumShips() == 0
+                          && (countSites(BuildingType::HarborBuilding) > 0 || countSites(BuildingType::Shipyard) > 0);
+    if(isNeeded == prioritizesFirstShip_)
+        return;
+    BuildOrders order = GamePlayer::getStandardBuildOrder();
+    std::stable_partition(order.begin(), order.end(), [](const BuildingType bt) {
+        return bt == BuildingType::HarborBuilding || bt == BuildingType::Shipyard;
+    });
+    if(aii.ChangeBuildOrder(isNeeded, order))
+        prioritizesFirstShip_ = isNeeded;
 }
 
 void AdvancedAIPlayer::clearHarborSpots()
@@ -390,7 +405,11 @@ unsigned AdvancedAIPlayer::numStoredSoldiers() const
 
 bool AdvancedAIPlayer::buildOnHarborSpot()
 {
-    if(total(BuildingType::HarborBuilding) > 0 || !canAfford(BuildingType::HarborBuilding))
+    if(total(BuildingType::HarborBuilding) > 0)
+        return false;
+    // Fehlen Steine, nehmen die vielen anderen Bauten dem ersten Hafen sonst stundenlang jeden weg
+    const bool isFirst = aii.getHarbors().empty() && AIParams::get().firstHarborFirst != 0;
+    if(!isFirst && !canAfford(BuildingType::HarborBuilding))
         return false;
     // Nur aus dem Umkreis eines Hafens fahren Soldaten mit. Warten viele im Lager, hilft ein zweiter Hafen
     constexpr unsigned kManyStoredSoldiers = 20;
@@ -454,7 +473,11 @@ bool AdvancedAIPlayer::buildShipyardNearHarbor()
                           || std::any_of(shipyards.begin(), shipyards.end(),
                                          [&](const nobUsual* yard) { return isShipyardAtHarbor(yard->getPos()); }) :
                         total(BuildingType::Shipyard) > 0;
-    if(hasShipyard || !canAfford(BuildingType::Shipyard))
+    if(hasShipyard)
+        return false;
+    // Ohne Schiff nützt auch der erste Hafen nichts
+    const bool isFirst = aii.getNumShips() == 0 && AIParams::get().firstHarborFirst != 0;
+    if(!isFirst && !canAfford(BuildingType::Shipyard))
         return false;
     // Direkt am Hafen ist oft alles verbaut, ohne Werft fährt aber nie ein Schiff
     return placeNear(BuildingType::Shipyard, centers, kShipyardRadius)
