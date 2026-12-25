@@ -156,6 +156,7 @@ struct AIParams
     int buildingsPerStorehouse = 35; // ein Lager je so viele Gebäude, 0 = höchstens drei zusätzliche
     int donkeysPerBreeder = 15;      // eine Eselzucht je so viele Straßen, denen ein Esel fehlt, 0 = aus
     int joinCutOffLand = 2;   // Land ohne Verbindung zum Wegenetz anschließen, 2 = auch hinter dichtem Wald, 0 = aus
+    int keepMinerForIron = 1; // einen Bergmann für das erste Eisenbergwerk freihalten, auch bevor es einen Platz gibt
     int earlyGoldMine = 1;    // einen Bergmann für das erste Goldbergwerk freihalten
     int cruciblesForIron = 2; // so viele Schmelztiegel lassen die Münzprägereien den Eisenschmelzen übrig
     int coalForReachableIron = 1;       // Kohlebergwerke nur für Eisen planen, das es im eigenen Land gibt, 0 = aus
@@ -172,6 +173,8 @@ struct AIParams
     int firstMinesFirst = 1; // Bretter zuerst für das erste Eisen- und das erste Kohlebergwerk, 0 = aus
     // Ohne Gold im eigenen Land zuerst dorthin ausbreiten: 1 = sobald es ein Kohle- und ein Eisenbergwerk gibt,
     // 2 = sobald es ein Kohlebergwerk gibt, 3 = sofort, 0 = aus
+    int claimFirstIron = 1;         // mit knappen Soldaten zuerst zum Eisen, ohne Waffen kommt nie ein Soldat hinzu
+    int ironDespiteFewSoldiers = 1; // ... auch wenn die Soldaten sonst zu dünn verteilt sind
     int claimFirstGold = 3;
     int goldApproachWeight = 8; // ... und je Feld, das ein Militärgebäude weiter entferntem Gold näher kommt, 0 = aus
     int weaponsBeforeGranite = 1;  // Granitbergwerk erst, wenn Kohle und Eisen je einen Bergmann haben
@@ -488,8 +491,11 @@ private:
         getI("noForestersAtClearing", p.noForestersAtClearing);
         getI("siteClearers", p.siteClearers);
         getI("giveUpForMilitary", p.giveUpForMilitary);
+        getI("keepMinerForIron", p.keepMinerForIron);
         getI("earlyGoldMine", p.earlyGoldMine);
         getI("cruciblesForIron", p.cruciblesForIron);
+        getI("claimFirstIron", p.claimFirstIron);
+        getI("ironDespiteFewSoldiers", p.ironDespiteFewSoldiers);
         getI("claimFirstGold", p.claimFirstGold);
         getI("firstMinesFirst", p.firstMinesFirst);
         getI("reservedMilitarySpots", p.reservedMilitarySpots);

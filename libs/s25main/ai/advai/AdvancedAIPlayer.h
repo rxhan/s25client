@@ -91,7 +91,7 @@ private:
     /// Schritte zum nächsten bekannten Land eines Gegners, sonst zu seinem Startplatz
     std::vector<unsigned> walkDistancesToEnemy() const;
     /// Laufweg je Feld zum nächsten Gold, das noch niemandem gehört
-    std::vector<unsigned> walkDistancesToFreeGold() const;
+    std::vector<unsigned> walkDistancesToFreeOre(AIResource ore) const;
     /// Kann von dieser Fahne aus keine Straße zu einem Lager führen, weil fremdes Land dazwischen liegt?
     bool isCutOff(MapPoint flagPos) const;
     void updateRoadLand() const;
@@ -187,6 +187,10 @@ private:
     void balanceMines();
     /// Ohne das erste Kohle- und Eisenbergwerk gibt es keine Waffen
     bool isFirstMineMissing(BuildingType bt) const;
+    /// Liegt Eisen auf derselben Landmasse in freiem oder eigenem Land?
+    bool hasIronInReach(bool onlyFree) const;
+    /// Ohne Eisenerz gibt es keine Spitzhacke für weitere Bergleute: Einer bleibt dafür frei
+    bool keepsMinerForIron() const;
     /// Gold liegt im eigenen Land, aber alle Bergleute graben nach Kohle und Eisen
     bool missesFirstGoldMine() const;
     /// Reicht das Material für ein weiteres Gebäude? Zieht ab, was offene Baustellen

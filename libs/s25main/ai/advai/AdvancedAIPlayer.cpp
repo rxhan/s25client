@@ -634,12 +634,12 @@ std::vector<unsigned> AdvancedAIPlayer::walkDistancesToEnemy() const
     return walkDistancesFrom(std::move(sources));
 }
 
-std::vector<unsigned> AdvancedAIPlayer::walkDistancesToFreeGold() const
+std::vector<unsigned> AdvancedAIPlayer::walkDistancesToFreeOre(const AIResource ore) const
 {
     std::vector<MapPoint> sources;
     RTTR_FOREACH_PT(MapPoint, gwb.getSize())
     {
-        if(gwb.getNode(pt).owner == 0 && aii.getResourceRating(pt, AIResource::Gold) > 0)
+        if(gwb.getNode(pt).owner == 0 && aii.getResourceRating(pt, ore) > 0)
             sources.push_back(pt);
     }
     return walkDistancesFrom(std::move(sources));
@@ -1131,6 +1131,23 @@ bool AdvancedAIPlayer::isFirstMineMissing(BuildingType bt) const
     return AIParams::get().weaponsBeforeGranite != 0 && total(bt) == 0 && wantedCount(bt) > 0;
 }
 
+bool AdvancedAIPlayer::hasIronInReach(const bool onlyFree) const
+{
+    RTTR_FOREACH_PT(MapPoint, gwb.getSize())
+    {
+        const unsigned char owner = gwb.getNode(pt).owner;
+        if((owner == 0 || (!onlyFree && owner == playerId + 1)) && aii.getResourceRating(pt, AIResource::Ironore) > 0
+           && aii.getBuildingQualityAnyOwner(pt) == BuildingQuality::Mine && onSameLand(pt, startPositions_[playerId]))
+            return true;
+    }
+    return false;
+}
+
+bool AdvancedAIPlayer::keepsMinerForIron() const
+{
+    return AIParams::get().keepMinerForIron != 0 && total(BuildingType::IronMine) == 0 && hasIronInReach(false);
+}
+
 bool AdvancedAIPlayer::missesFirstGoldMine() const
 {
     // So viele Bergleute versorgen Kohle, Eisen und Gold zugleich
@@ -1149,14 +1166,17 @@ int AdvancedAIPlayer::desiredCount(BuildingType bt) const
     const int wanted = std::max(wantedCount(bt), openingPlan_.target[bt]);
     // Ohne Arbeiter und Werkzeug verbraucht ein Gebäude nur Bretter.
     int staffable = staffableCount(bt);
-    if(bt == BuildingType::CoalMine && staffable < wanted)
+    if(bt == BuildingType::CoalMine && staffable <= wanted)
     {
+        const int miners = maxWorkers(aii.getInventory(), Job::Miner);
+        int ironMines = miners >= 2 && keepsMinerForIron() ? 1 : 0;
         // Wenige Bergleute: Kohle steht in der Bauliste vorn und bekäme alle, ohne
         // Eisenerz nützt sie aber nichts. Bis zur Hälfte für Eisen freihalten.
-        const int miners = maxWorkers(aii.getInventory(), Job::Miner);
-        const int ironMines = std::min(wantedCount(BuildingType::IronMine), miners / 2);
+        if(staffable < wanted)
+            ironMines = std::max(ironMines, std::min(wantedCount(BuildingType::IronMine), miners / 2));
+        const bool keepsForGold = staffable < wanted && missesFirstGoldMine();
         staffable -= std::max(0, ironMines - total(BuildingType::IronMine));
-        if(missesFirstGoldMine())
+        if(keepsForGold)
             --staffable;
     } else if(bt == BuildingType::IronMine && total(bt) > 0 && missesFirstGoldMine())
         --staffable;
@@ -1168,7 +1188,8 @@ int AdvancedAIPlayer::desiredCount(BuildingType bt) const
         const int numForIron = AIParams::get().cruciblesForIron;
         staffable = std::max(keepForIron(numForIron), std::min(1, keepForIron(std::min(1, numForIron))));
     } else if(bt == BuildingType::GraniteMine)
-        staffable -= isFirstMineMissing(BuildingType::CoalMine) + isFirstMineMissing(BuildingType::IronMine);
+        staffable -= isFirstMineMissing(BuildingType::CoalMine)
+                     + (isFirstMineMissing(BuildingType::IronMine) || keepsMinerForIron());
     else if(bt == BuildingType::GoldMine)
     {
         // Ohne Waffen nützt Gold nichts: je ein Bergmann bleibt für Kohle und Eisen frei
@@ -3619,7 +3640,11 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
     // Reicht am Brückenkopf kein Angriff mehr bis zum Gegner, geht es nur mit neuen Militärgebäuden weiter
     const bool advanceOverseas =
       !isOpeningBuilding && AIParams::get().bridgeheadHarbor != 0 && numLandTargets_ == 0 && hasBridgeheadHarbor();
-    const bool denseEnough = !isOpeningBuilding && spreadsSoldiersTooThin();
+    // Sind die Soldaten verbraucht, bevor Eisen im eigenen Land liegt, bleibt alles stehen. Das geht dem Gold vor
+    const bool claimsFirstIron = scarce && AIParams::get().claimFirstIron != 0
+                                 && lacksOre(BuildingType::IronMine, AIResource::Ironore) && hasIronInReach(true);
+    const bool denseEnough = !isOpeningBuilding && spreadsSoldiersTooThin()
+                             && !(claimsFirstIron && AIParams::get().ironDespiteFewSoldiers != 0);
     // Neue Gebäude daheim binden Soldaten, die auf der anderen Insel fehlen
     const bool onlyOverseas = !isOpeningBuilding && isFrontOverseas();
     // Kommt der Gegner nur per Schiff, braucht das eigene Land weniger Wachen als die Waffenschmieden Kohle
@@ -3758,18 +3783,22 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
     const bool missesGoldLand =
       ggs.getMaxMilitaryRank() > 0 && total(BuildingType::GoldMine) == 0 && mineableSpots(AIResource::Gold) == 0;
     // Bis die ersten Münzen fertig sind, vergeht viel Zeit, deshalb nicht erst auf Waffen warten
-    const bool claimsFirstGold = missesGoldLand && !isOpeningBuilding && AIParams::get().claimFirstGold != 0
-                                 && (AIParams::get().claimFirstGold >= 3 || total(BuildingType::CoalMine) > 0)
-                                 && (AIParams::get().claimFirstGold >= 2 || total(BuildingType::IronMine) > 0);
+    const AIResource firstOre = claimsFirstIron ? AIResource::Ironore : AIResource::Gold;
+    // Direkt an der Grenze passt kein Bergwerk hin
+    const unsigned borderWidth = claimsFirstIron ? 2 : 0;
+    const bool claimsFirstOre = claimsFirstIron
+                                || (missesGoldLand && !isOpeningBuilding && AIParams::get().claimFirstGold != 0
+                                    && (AIParams::get().claimFirstGold >= 3 || total(BuildingType::CoalMine) > 0)
+                                    && (AIParams::get().claimFirstGold >= 2 || total(BuildingType::IronMine) > 0));
     const int goldWeight =
-      claimsFirstGold || (missesGoldLand && goldMinesForPrivates() > 0) ? AIParams::get().goldLandWeight : 0;
+      claimsFirstOre || (missesGoldLand && goldMinesForPrivates() > 0) ? AIParams::get().goldLandWeight : 0;
     auto numCoalFields = [&](MapPoint p, unsigned radius) {
         return static_cast<int>(std::count_if(freeCoal.begin(), freeCoal.end(),
                                               [&](MapPoint coal) { return gwb.calcDistance(p, coal) <= radius; }));
     };
     // Ein Gebäude am Gold genügt, danach zählt wieder das übrige Land
     std::vector<std::pair<MapPoint, unsigned>> futureLand;
-    if(claimsFirstGold)
+    if(claimsFirstOre)
     {
         for(const nobMilitary* mb : aii.getMilitaryBuildings())
             if(mb->isNewBuilt())
@@ -3782,16 +3811,16 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
                 futureLand.emplace_back(site.pos, milClaimRadius(site.type));
     }
     const bool isGoldClaimed = std::any_of(futureLand.begin(), futureLand.end(), [&](const auto& land) {
-        return helpers::containsIf(collectPoints(land.first, land.second), [&](MapPoint pt) {
-            return gwb.getNode(pt).owner == 0 && aii.getResourceRating(pt, AIResource::Gold) > 0;
+        return helpers::containsIf(collectPoints(land.first, land.second - borderWidth), [&](MapPoint pt) {
+            return gwb.getNode(pt).owner == 0 && aii.getResourceRating(pt, firstOre) > 0;
         });
     });
     auto goldValue = [&](MapPoint p, unsigned radius) {
         if(isGoldClaimed)
             return 0;
         int fields = 0;
-        for(MapPoint n : collectPoints(p, radius))
-            if(gwb.getNode(n).owner == 0 && aii.getResourceRating(n, AIResource::Gold) > 0)
+        for(MapPoint n : collectPoints(p, radius - borderWidth))
+            if(gwb.getNode(n).owner == 0 && aii.getResourceRating(n, firstOre) > 0)
                 ++fields;
         return fields * goldWeight;
     };
@@ -3799,9 +3828,9 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
     // Reicht noch kein Platz bis zum Gold, ihm mit jedem Militärgebäude näher kommen
     std::vector<unsigned> goldDistances;
     unsigned closestToGold = 0;
-    if(claimsFirstGold && !isGoldClaimed && AIParams::get().goldApproachWeight > 0)
+    if(claimsFirstOre && !isGoldClaimed && AIParams::get().goldApproachWeight > 0)
     {
-        goldDistances = walkDistancesToFreeGold();
+        goldDistances = walkDistancesToFreeOre(firstOre);
         closestToGold = hqPos.isValid() ? goldDistances[gwb.getIdx(hqPos)] : UINT_MAX;
         for(const auto& land : futureLand)
             closestToGold = std::min(closestToGold, goldDistances[gwb.getIdx(land.first)]);
@@ -3909,8 +3938,7 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
                 const int goldLandValue = goldWeight > 0 ? goldValue(pt, claimR) : 0;
                 const int goldProgress = inColony ? 0 : goldApproach(pt);
                 const bool claimsScarceSpot = claimsHarborSpot || approachesHarborSpot || coalFields > 0
-                                              || goldProgress > 0
-                                              || (claimsFirstGold && !inColony && goldLandValue > 0);
+                                              || goldProgress > 0 || (claimsFirstOre && !inColony && goldLandValue > 0);
                 // In die Lücke passt oft kein Gebäude, dann zählt auch ein Platz weiter hinten
                 const bool closesGap = !inColony && isNearGap(pt) && (frontDist != 0 || usableLandGain(pt, claimR) > 0);
                 if(frontDist == 0 && !claimsScarceSpot && !closesGap)
