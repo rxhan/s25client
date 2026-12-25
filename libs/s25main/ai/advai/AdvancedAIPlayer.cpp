@@ -1934,8 +1934,13 @@ int AdvancedAIPlayer::scorePlacement(BuildingType bt, MapPoint pt, MapPoint cent
         const bool surfaceDeposit = (ci.resource == AIResource::Stones || ci.resource == AIResource::Fish);
         // Plantspace per Umkreis fÃ¼r den BAUERNHOF (misst echte FeldflÃ¤che ringsum).
         const bool areaResource = surfaceDeposit || (ci.resource == AIResource::Plantspace && bt == BuildingType::Farm);
-        const int rating =
-          areaResource ? aii.calcResourceValue(pt, ci.resource) : aii.getResourceRating(pt, ci.resource);
+        int rating = areaResource ? aii.calcResourceValue(pt, ci.resource) : aii.getResourceRating(pt, ci.resource);
+        if(bt == BuildingType::Farm && P.farmsBesideRoads != 0)
+        {
+            for(const MapPoint field : collectPoints(pt, nofFarmhand::getWorkRadius(ggs, Job::Farmer)))
+                if(gwb.isOnRoad(field))
+                    rating -= std::max(0, aii.getResourceRating(field, ci.resource));
+        }
         if((ci.isMine || surfaceDeposit) && rating <= 0)
             return INT_MIN;
         if(bt == BuildingType::Farm && rating < 12)
@@ -2697,6 +2702,7 @@ bool AdvancedAIPlayer::buildShortcutFrom(MapPoint fromFlag)
             continue;
         if(blocksHarborSpot(fromFlag, route) && !findRoadAroundHarborSpots(fromFlag, pt, route, newLen))
             continue;
+        avoidFarmland(fromFlag, pt, route, newLen);
         if(newLen < 2)
             continue; // schon (quasi) benachbart
         // Fahnbarkeit der neuen StraÃŸe prÃ¼fen (max. 2 nicht-fahnbare in Folge).
@@ -2899,10 +2905,13 @@ bool AdvancedAIPlayer::planConnection(MapPoint bldFlag, std::vector<Direction>& 
             continue;
         if(blocksHarborSpot(bldFlag, route) && !findRoadAroundHarborSpots(bldFlag, pt, route, length))
             continue;
+        avoidFarmland(bldFlag, pt, route, length);
         const unsigned maxNon = routeFlaggable(route);
         if(maxNon > 2)
             continue;
-        const unsigned cost = 10u * length + distance / 4u + 10u * maxNon;
+        const auto farmlandCost = static_cast<unsigned>(std::max(0, AIParams::get().farmlandRoadCost));
+        const unsigned cost =
+          10u * (length + farmlandCost * countFarmland(bldFlag, route)) + distance / 4u + 10u * maxNon;
         if(cost < bestCost || (bestIsMilitary && !isMilitaryFlag))
         {
             bestCost = cost;

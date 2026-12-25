@@ -156,6 +156,8 @@ struct AIParams
     int ignorePoorOre = 1;           // Erz, das kein Bergwerk lohnt, zählt nicht als eigenes Vorkommen
     int reconnectSites = 1;          // abgeschnittene Baustellen wieder anschließen oder aufgeben
     int joinRoadNetworks = 1;        // getrennte Wegenetze der Lager wieder verbinden
+    int farmlandRoadCost = 2;        // so viele Punkte Umweg je vermiedenem Punkt auf Feldern, 0 = aus
+    int farmsBesideRoads = 1;        // Felder eines Bauernhofs zählen nur, wenn keine Straße darauf liegt, 0 = aus
     int reliefRoads = 1;             // Wege an vollen Fahnen vorbei bauen
     int surplusLimit = 250;          // ab so vielen ungenutzten Waren im Lager halten ihre Erzeuger an, 0 = aus
     int buildingsPerStorehouse = 35; // ein Lager je so viele Gebäude, 0 = höchstens drei zusätzliche
@@ -497,6 +499,8 @@ private:
         getI("ignorePoorOre", p.ignorePoorOre);
         getI("reconnectSites", p.reconnectSites);
         getI("joinRoadNetworks", p.joinRoadNetworks);
+        getI("farmlandRoadCost", p.farmlandRoadCost);
+        getI("farmsBesideRoads", p.farmsBesideRoads);
         getI("reliefRoads", p.reliefRoads);
         getI("surplusLimit", p.surplusLimit);
         getI("buildingsPerStorehouse", p.buildingsPerStorehouse);
