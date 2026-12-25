@@ -142,8 +142,9 @@ struct AIParams
     int surplusLimit = 250;          // ab so vielen ungenutzten Waren im Lager halten ihre Erzeuger an, 0 = aus
     int buildingsPerStorehouse = 35; // ein Lager je so viele Gebäude, 0 = höchstens drei zusätzliche
     int donkeysPerBreeder = 15;      // eine Eselzucht je so viele Straßen, denen ein Esel fehlt, 0 = aus
-    int joinCutOffLand = 2; // Land ohne Verbindung zum Wegenetz anschließen, 2 = auch hinter dichtem Wald, 0 = aus
-    int earlyGoldMine = 1;  // einen Bergmann für das erste Goldbergwerk freihalten
+    int joinCutOffLand = 2;   // Land ohne Verbindung zum Wegenetz anschließen, 2 = auch hinter dichtem Wald, 0 = aus
+    int earlyGoldMine = 1;    // einen Bergmann für das erste Goldbergwerk freihalten
+    int cruciblesForIron = 2; // so viele Schmelztiegel lassen die Münzprägereien den Eisenschmelzen übrig
     int coalForReachableIron = 1;       // Kohlebergwerke nur für Eisen planen, das es im eigenen Land gibt, 0 = aus
     int reservedMilitarySpots = 3;      // so viele Plätze für Militärgebäude nicht mit Betrieben verbauen, 0 = aus
     int reserveSpotsUntilMilitary = 10; // ... solange es weniger Militärgebäude gibt
@@ -443,6 +444,7 @@ private:
         getI("siteClearers", p.siteClearers);
         getI("giveUpForMilitary", p.giveUpForMilitary);
         getI("earlyGoldMine", p.earlyGoldMine);
+        getI("cruciblesForIron", p.cruciblesForIron);
         getI("claimFirstGold", p.claimFirstGold);
         getI("firstMinesFirst", p.firstMinesFirst);
         getI("reservedMilitarySpots", p.reservedMilitarySpots);

@@ -1144,7 +1144,11 @@ int AdvancedAIPlayer::desiredCount(BuildingType bt) const
             --staffable;
     } else if(bt == BuildingType::IronMine && total(bt) > 0 && missesFirstGoldMine())
         --staffable;
-    else if(bt == BuildingType::GraniteMine)
+    else if(bt == BuildingType::Mint)
+    {
+        // Ohne Eisenschmelze gibt es auch keine neuen Schmelztiegel mehr
+        staffable -= std::max(0, AIParams::get().cruciblesForIron - stock(Job::IronFounder));
+    } else if(bt == BuildingType::GraniteMine)
         staffable -= isFirstMineMissing(BuildingType::CoalMine) + isFirstMineMissing(BuildingType::IronMine);
     else if(bt == BuildingType::GoldMine)
     {
@@ -2877,6 +2881,7 @@ void AdvancedAIPlayer::runExpansion()
     retireSafeInlandMilitary();
     relocateSoldiers();
     concentrateSoldiers();
+    giveUpNeedlessLookoutTower();
     buildLookoutTower();
 
     // Bis zu N MilitÃ¤rgebÃ¤ude pro Tick (Territorium schneller ausdehnen) â€“ tunebar.
@@ -3222,6 +3227,29 @@ void AdvancedAIPlayer::adjustMidGarrisons()
         extraMidGarrison_ = std::min<int>(extraMidGarrison_ + 2, MILITARY_SETTINGS_SCALE[5]);
     else if(extraMidGarrison_ > 0 && idleSoldiers() == 0)
         --extraMidGarrison_;
+}
+
+void AdvancedAIPlayer::giveUpNeedlessLookoutTower()
+{
+    const auto& towers = aii.getBuildings(BuildingType::LookoutTower);
+    const int numStaffed = static_cast<int>(
+      std::count_if(towers.begin(), towers.end(), [](const nobUsual* tower) { return tower->hasWorker(); }));
+    // Ein weiterer Späher ist sonst schon auf dem Weg
+    if(AIParams::get().lookoutTowers == 0 || numStaffed == countBuildings(BuildingType::LookoutTower)
+       || stock(GoodType::Bow) > 0 || stock(Job::Scout) > numStaffed)
+        return;
+    for(const nobUsual* tower : towers)
+    {
+        const auto targets = gwb.lookForMilitaryBuildings(tower->getPos(), 3);
+        if(tower->hasWorker() && std::none_of(targets.begin(), targets.end(), [&](const nobBaseMilitary* target) {
+               return aii.isPlayerAttackable(target->getPlayer())
+                      && gwb.calcDistance(tower->getPos(), target->getPos()) < VISUALRANGE_LOOKOUTTOWER;
+           }))
+        {
+            aii.DestroyBuilding(tower->getPos());
+            return;
+        }
+    }
 }
 
 void AdvancedAIPlayer::buildLookoutTower()
