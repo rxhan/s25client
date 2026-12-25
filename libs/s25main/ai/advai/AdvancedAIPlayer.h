@@ -118,6 +118,10 @@ private:
     bool isReservedForMilitary(MapPoint pt) const;
     /// Wartet Gold mit der nötigen Kohle auf die erste Prägerei? Münzen sind dann mehr wert als Land
     bool isFirstMintUrgent() const;
+    /// Liegen Schwerter herum, weil es noch keine Brauerei gibt?
+    bool isFirstBreweryUrgent() const;
+    /// Baut die erste Brauerei vor allen anderen Betrieben. Fehlt der Platz, weicht ihr ein entbehrlicher Betrieb
+    void buildFirstBrewery();
     /// Gibt es einen Bauplatz für ein mittleres Haus, der nicht fürs Militär freigehalten wird?
     bool hasFreeHouseSpot() const;
     std::vector<MapPoint> militarySpots_;
