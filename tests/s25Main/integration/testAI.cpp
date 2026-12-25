@@ -911,12 +911,10 @@ struct DistantBakeryFixture : BiggerWorldWithGCExecution
         world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
         ai = AIFactory::create(AI::Info(AI::Type::Advanced, AI::Level::Hard), curPlayer, world);
     }
-    std::vector<MapPoint> getWells() const
+    std::vector<MapPoint> getWellSites() const
     {
         std::vector<MapPoint> result;
         const BuildingRegister& blds = world.getPlayer(curPlayer).getBuildingRegister();
-        for(const nobUsual* well : blds.getBuildings(BuildingType::Well))
-            result.push_back(well->getPos());
         for(const noBuildingSite* site : blds.getBuildingSites())
             if(site->getBuildingType() == BuildingType::Well)
                 result.push_back(site->getPos());
@@ -934,7 +932,7 @@ struct DistantBakeryFixture : BiggerWorldWithGCExecution
             if(condition())
                 return true;
         }
-        return false;
+        return false; // LCOV_EXCL_LINE
     }
 };
 } // namespace
@@ -948,8 +946,8 @@ BOOST_DATA_TEST_CASE_F(DistantBakeryFixture, AdvancedAIBuildsWellNextToConsumer,
     BOOST_TEST_REQUIRE(BuildingFactory::createBuilding(world, consumer, bakeryPos, curPlayer, Nation::Romans));
     // The AI must not build on top of it
     world.recalcBQAroundPointBig(bakeryPos);
-    BOOST_TEST_REQUIRE(runUntil(6000, [&] { return !getWells().empty(); }));
-    const unsigned distance = world.calcDistance(getWells().front(), bakeryPos);
+    BOOST_TEST_REQUIRE(runUntil(6000, [&] { return !getWellSites().empty(); }));
+    const unsigned distance = world.calcDistance(getWellSites().front(), bakeryPos);
     BOOST_TEST(distance > 0u);
     BOOST_TEST(distance <= 4u);
 }
