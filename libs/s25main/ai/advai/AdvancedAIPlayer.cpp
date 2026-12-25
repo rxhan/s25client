@@ -4528,6 +4528,13 @@ bool AdvancedAIPlayer::mintNeedsCrucible() const
     return countBuildings(BuildingType::GoldMine) > 0 || total(BuildingType::Mint) > 0;
 }
 
+bool AdvancedAIPlayer::smelterNeedsCrucible() const
+{
+    const int minUnused = AIParams::get().crucibleForUnusedOre;
+    return minUnused > 0 && stock(GoodType::IronOre) >= minUnused && stock(GoodType::Coal) >= minUnused
+           && staffableCount(BuildingType::Ironsmelter) < wantedCount(BuildingType::Ironsmelter);
+}
+
 void AdvancedAIPlayer::limitToolDemand(helpers::EnumArray<int, Tool>& demand) const
 {
     if(!ggs.isEnabled(AddonId::TOOL_ORDERING))
@@ -4706,7 +4713,7 @@ void AdvancedAIPlayer::adjustToolProduction()
         // Spitzhacken zuerst.
         if(P.toolPlan != 0 && demand[Tool::PickAxe] > 0)
             ts[Tool::PickAxe] = 5;
-        if(crucibleFirst)
+        if(crucibleFirst || smelterNeedsCrucible())
             ts[Tool::Crucible] = 10;
     } else
     {
@@ -4725,7 +4732,7 @@ void AdvancedAIPlayer::adjustToolProduction()
             for(const Tool t : helpers::enumRange<Tool>())
                 ts[t] = t == Tool::PickAxe ? 10 : std::min(ts[t], kOtherTools);
         }
-        if(crucibleFirst)
+        if(crucibleFirst || smelterNeedsCrucible())
             ts[Tool::Crucible] = 10;
     }
 

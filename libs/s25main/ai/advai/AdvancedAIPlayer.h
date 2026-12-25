@@ -237,6 +237,8 @@ private:
     void adjustTransport();
     /// Liegt Gold bereit, das ohne Münzpräger niemand verarbeitet?
     bool mintNeedsCrucible() const;
+    /// Bleiben Eisenerz und Kohle liegen, weil der nächsten Eisenschmelze der Schmelztiegel fehlt?
+    bool smelterNeedsCrucible() const;
     /// Behält vom Bedarf nur so viele der dringendsten Werkzeuge, wie die Schlosserei bald schafft.
     void limitToolDemand(helpers::EnumArray<int, Tool>& demand) const;
     /// Zulieferer-Gebäudetypen einer Produktionsstufe (für räumliche Nähe):

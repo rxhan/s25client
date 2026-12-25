@@ -777,6 +777,47 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIOrdersBowsBeforeScythes, BiggerWorldWithGCExec
     BOOST_TEST(player.getToolsOrdered(Tool::Bow) >= 1u);
 }
 
+// The metalworks picks orders at random, so the crucible for the next smelter may come very late while ore piles up
+BOOST_FIXTURE_TEST_CASE(AdvancedAIPrefersCrucibleIfOreIsLeft, BiggerWorldWithGCExecution)
+{
+    ggs.setSelection(AddonId::TOOL_ORDERING, 1);
+    auto* hq = world.getSpecObj<nobBaseWarehouse>(hqPos);
+    BOOST_TEST_REQUIRE(hq);
+    const GamePlayer& player = world.getPlayer(curPlayer);
+    for(const int y : {-3, 3})
+    {
+        BuildingFactory::createBuilding(world, BuildingType::CoalMine, world.makeMapPoint(hqPos + Position(4, y)),
+                                        curPlayer, Nation::Romans);
+        BuildingFactory::createBuilding(world, BuildingType::IronMine, world.makeMapPoint(hqPos + Position(-4, y)),
+                                        curPlayer, Nation::Romans);
+    }
+    // One smelter can be staffed, but two are wanted
+    GoodsAndPeopleCounts goods;
+    goods.people[Job::IronFounder] = 1;
+    hq->addToInventory(goods, true);
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    const auto getCruciblePriority = [&]() {
+        for(unsigned gf = 0; gf < 2000; gf++)
+        {
+            em.executeNextGF();
+            ai.runGF(em.getCurrentGF(), true);
+            for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+                gc->execute(world, curPlayer);
+        }
+        return static_cast<unsigned>(player.getToolPriority(Tool::Crucible));
+    };
+    BOOST_TEST(getCruciblePriority() == 0u);
+    goods = GoodsAndPeopleCounts();
+    goods.goods[GoodType::IronOre] = 20;
+    goods.goods[GoodType::Coal] = 40;
+    hq->addToInventory(goods, true);
+    BOOST_TEST(getCruciblePriority() == 10u);
+    goods = GoodsAndPeopleCounts();
+    goods.people[Job::IronFounder] = 3;
+    hq->addToInventory(goods, true);
+    BOOST_TEST(getCruciblePriority() == 0u);
+}
+
 // The iron is kept for weapons if no tool is missing
 BOOST_FIXTURE_TEST_CASE(AdvancedAIStopsMetalworksWithoutToolDemand, BiggerWorldWithGCExecution)
 {
