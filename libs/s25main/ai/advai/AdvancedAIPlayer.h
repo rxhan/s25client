@@ -286,6 +286,14 @@ private:
     /// Bäume in Reichweite eines Holzfällers. Teilt er sie mit anderen, zählen sie nur anteilig.
     int woodcutterValue(MapPoint pos) const;
     int foresterValue(MapPoint pos) const;
+    /// So viele Holzfäller hätte ein Förster an dieser Stelle in seinem Umkreis.
+    /// Wen mehrere Förster versorgen, der zählt für jeden nur anteilig
+    double woodcuttersAtForester(MapPoint pos) const;
+    bool hasEnoughWoodcutters(MapPoint foresterPos) const;
+    /// Förster in der Nähe, dem noch Holzfäller fehlen?
+    bool isNearLonelyForester(MapPoint woodcutterPos) const;
+    /// Förster abreißen, bei denen niemand fällt. Ihr Wald versperrt nur Bauplätze
+    void giveUpLonelyForester();
     /// Bretter, mit denen noch zu rechnen ist: Bestand, Stämme und erreichbare Bäume ohne den Bedarf der Baustellen
     int boardOutlook() const;
     /// Bäume, die vorhandene Holzfäller noch fällen, und was arbeitende Förster bald nachliefern
@@ -821,7 +829,8 @@ private:
         unsigned firstGF = 0;
     };
     std::vector<DepletedWoodcutter> depletedWoodcutters_;
-    std::map<unsigned, unsigned> idleForesters_; ///< Förster ohne Platz: Index des Feldes -> seit wann
+    std::map<unsigned, unsigned> lonelyForesters_; ///< Förster ohne Holzfäller: Index des Feldes -> seit wann
+    std::map<unsigned, unsigned> idleForesters_;   ///< Förster ohne Platz: Index des Feldes -> seit wann
     /// Holzfäller und Förster nach Bäumen und Pflanzplätzen aussuchen statt nach kurzen Wegen
     bool rankByWood_ = false;
     mutable int reachableWood_ = 0;

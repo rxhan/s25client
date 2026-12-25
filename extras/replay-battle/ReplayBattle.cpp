@@ -18,6 +18,8 @@
 #include "buildings/nobUsual.h"
 #include "factories/AIFactory.h"
 #include "factories/GameCommandFactory.h"
+#include "figures/nofFarmhand.h"
+#include "helpers/containerUtils.h"
 #include "random/Random.h"
 #include "variant.h"
 #include "world/GameWorld.h"
@@ -381,6 +383,31 @@ void ReplayBattle::writeSpace(std::ostream& os, const GameWorld& world, unsigned
        << "}";
 }
 
+void ReplayBattle::writeWoodSupply(std::ostream& os, const GameWorld& world, unsigned playerId)
+{
+    // For each hut: productivity in percent and number of finished huts of the other type within the work radius
+    const BuildingRegister& buildings = world.getPlayer(playerId).getBuildingRegister();
+    const auto writeHuts = [&](const char* name, BuildingType bt, BuildingType partner) {
+        const unsigned radius = nofFarmhand::getWorkRadius(world.getGGS(), Job::Forester);
+        os << "\"" << name << "\":[";
+        bool isFirst = true;
+        for(const nobUsual* hut : buildings.getBuildings(bt))
+        {
+            const auto numPartners = helpers::countIf(buildings.getBuildings(partner), [&](const nobUsual* other) {
+                return world.calcDistance(hut->getPos(), other->getPos()) <= radius;
+            });
+            os << (isFirst ? "[" : ",[") << hut->getProductivity() << "," << numPartners << "]";
+            isFirst = false;
+        }
+        os << "]";
+    };
+    os << "\"wood\":{";
+    writeHuts("foresters", BuildingType::Forester, BuildingType::Woodcutter);
+    os << ",";
+    writeHuts("woodcutters", BuildingType::Woodcutter, BuildingType::Forester);
+    os << "}";
+}
+
 void ReplayBattle::takeSnapshot()
 {
     std::ostringstream ss;
@@ -418,6 +445,8 @@ void ReplayBattle::takeSnapshot()
         writeTraffic(ss, game_->world_, playerId);
         ss << ",";
         writeSpace(ss, game_->world_, playerId);
+        ss << ",";
+        writeWoodSupply(ss, game_->world_, playerId);
         ss << "}";
     }
     ss << "]}";
