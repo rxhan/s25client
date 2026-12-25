@@ -137,6 +137,12 @@ struct AIParams
     int goldSpread = 1;        // ohne Kaserne: Münzen an alle Militärgebäude statt nur an ein Beförderungs-Gebäude
     int promotionHub = 1;      // Kaserne: Münzen dort bündeln, wo jede bis zu vier Soldaten befördert
     int hubSupply = 1;         // Fehlen der Kaserne Gefreite, schicken die übrigen Gebäude ihre dorthin
+    // Kaserne behalten, solange es jemanden zu befördern gibt, und nirgends mehr Münzen annehmen als nötig:
+    // 1 = an (Default), 0 = nur ab hubMinPrivates (für A/B-Messung). "steadyHub0", "steadyHub1", ... legen es
+    // für einen einzelnen Spieler fest.
+    int steadyHub = 1;
+    std::array<int, MAX_PLAYERS> playerSteadyHub = make_filled(1);
+    int coinSurplusLimit = 15; // so viele Münzen oder Gold im Lager, mindestens eins je Gefreiten, 0 = surplusLimit
     int denseFrom = 10;        // ab so vielen Militärgebäuden braucht jedes weitere mehrere Soldaten, 0 = aus
     int denseSoldiers = 3;     // so viele sind es dann je weiterem Gebäude
     int idleArmyGF = 6000;     // erreicht eine starke Armee so lange keinen Gegner, rückt sie trotzdem vor, 0 = aus
@@ -494,6 +500,11 @@ private:
         getI("oreLandWeight", p.oreLandWeight);
         getI("promotionHub", p.promotionHub);
         getI("hubSupply", p.hubSupply);
+        getI("steadyHub", p.steadyHub);
+        getI("coinSurplusLimit", p.coinSurplusLimit);
+        p.playerSteadyHub.fill(p.steadyHub);
+        for(unsigned i = 0; i < p.playerSteadyHub.size(); ++i)
+            getI(("steadyHub" + std::to_string(i)).c_str(), p.playerSteadyHub[i]);
         getI("denseFrom", p.denseFrom);
         getI("denseSoldiers", p.denseSoldiers);
         getI("idleArmyGF", p.idleArmyGF);

@@ -4477,6 +4477,11 @@ void AdvancedAIPlayer::adjustMilitarySettings()
     // GebÃ¤ude-Limit hÃ¤tte eine ~1000-GF-LÃ¼cke -> GebÃ¤udeverluste). Das +1-
     // Grundlevel hÃ¤lt Inland-Bauten besetzt, das BefÃ¶rderungs-GebÃ¤ude behÃ¤lt genug.
     ms[5] = static_cast<uint8_t>(std::min<int>(ms[5] + extraMidGarrison_, MILITARY_SETTINGS_SCALE[5]));
+    // Liegt die Kaserne in der zweiten Reihe, braucht sie trotzdem von jedem Dienstgrad einen
+    constexpr uint8_t kMidHubGarrison = 5;
+    const auto* hub = promotionHubPos_.isValid() ? gwb.getSpecObj<nobMilitary>(promotionHubPos_) : nullptr;
+    if(hub && keepsPromotionHub() && hub->getFrontierDistance() == FrontierDistance::Mid)
+        ms[5] = std::max(ms[5], kMidHubGarrison);
     aii.ChangeMilitary(ms);
 }
 
@@ -5040,11 +5045,36 @@ void AdvancedAIPlayer::manageMilitaryGold()
     }
 }
 
+namespace {
+/// Ab so vielen Münzen bekommen nicht mehr nur die Gefreiten in der Kaserne welche
+constexpr int kSpareCoins = 10;
+/// So viele Gefreite sollen dort auf die nächsten Münzen warten
+constexpr int kHubPrivates = 3;
+} // namespace
+
 const nobMilitary* AdvancedAIPlayer::findPromotionHub() const
 {
-    if(ggs.getMaxMilitaryRank() == 0 || stock(Job::Private) < AIParams::get().hubMinPrivates)
+    const unsigned maxRank = ggs.getMaxMilitaryRank();
+    if(maxRank == 0)
         return nullptr;
-    if(stock(GoodType::Coins) == 0 && (aii.getBuildings(BuildingType::Mint).empty() || stock(GoodType::Gold) == 0))
+    const bool isSteady = keepsPromotionHub();
+    const bool hasHub = promotionHubPos_.isValid();
+    const bool hasCoins =
+      stock(GoodType::Coins) > 0 || (!aii.getBuildings(BuildingType::Mint).empty() && stock(GoodType::Gold) > 0);
+    if(isSteady)
+    {
+        // Jede Auflösung schickt halb ausgebildete Soldaten fort. Deshalb bleibt die Kaserne, solange es
+        // jemanden zu befördern gibt, auch wenn kurz das Gold ausgeht.
+        constexpr int kMinToStart = 5;
+        constexpr unsigned kMaxGFWithoutCoins = 6000;
+        int promotable = 0;
+        for(unsigned rank = 0; rank < maxRank; ++rank)
+            promotable += stock(SOLDIER_JOBS[rank]);
+        if(promotable < (hasHub ? 1 : kMinToStart))
+            return nullptr;
+        if(!hasCoins && (!hasHub || currentGF_ - lastHubCoinsGF_ >= kMaxGFWithoutCoins))
+            return nullptr;
+    } else if(stock(Job::Private) < AIParams::get().hubMinPrivates || !hasCoins)
         return nullptr;
 
     const nobMilitary* best = nullptr;
@@ -5053,7 +5083,13 @@ const nobMilitary* AdvancedAIPlayer::findPromotionHub() const
     {
         const BuildingType bt = mb->getBuildingType();
         if((bt != BuildingType::Watchtower && bt != BuildingType::Fortress) || mb->isNewBuilt()
-           || mb->getFrontierDistance() != FrontierDistance::Far || !isFlagConnected(mb->getFlag()->getPos()))
+           || !isFlagConnected(mb->getFlag()->getPos()))
+            continue;
+        // Notfalls auch in der zweiten Reihe
+        const bool isFar = mb->getFrontierDistance() == FrontierDistance::Far;
+        if(!isFar
+           && (!isSteady || mb->getFrontierDistance() != FrontierDistance::Mid || mb->isUnderAttack()
+               || mb->isBeingCaptured()))
             continue;
         unsigned distance = UINT_MAX;
         for(const nobBaseWarehouse* wh : aii.getStorehouses())
@@ -5061,7 +5097,14 @@ const nobMilitary* AdvancedAIPlayer::findPromotionHub() const
         if(distance == UINT_MAX)
             continue;
         // Kurze Wege für Münzen und Soldaten. Ein Wechsel kostet Zeit und Münzen im alten Gebäude.
-        const int score = (mb->getPos() == promotionHubPos_ ? 30 : 0) - static_cast<int>(distance);
+        int score = (mb->getPos() == promotionHubPos_ ? 30 : 0) - static_cast<int>(distance);
+        if(isSteady)
+        {
+            // In einer Burg warten mehr Gefreite auf die nächste Münze
+            constexpr int kFortressBonus = 8;
+            constexpr int kMidPenalty = 20;
+            score += (bt == BuildingType::Fortress ? kFortressBonus : 0) - (isFar ? 0 : kMidPenalty);
+        }
         if(score > bestScore)
         {
             bestScore = score;
@@ -5071,12 +5114,109 @@ const nobMilitary* AdvancedAIPlayer::findPromotionHub() const
     return best;
 }
 
+bool AdvancedAIPlayer::keepsPromotionHub() const
+{
+    return AIParams::get().playerSteadyHub[playerId] != 0;
+}
+
+AdvancedAIPlayer::HubSupply AdvancedAIPlayer::planHubSupply(const nobMilitary& hub) const
+{
+    HubSupply supply;
+    int storedCoins = 0;
+    std::array<int, NUM_SOLDIER_RANKS> stored{};
+    // Soldaten auf dem Weg ins Lager: Für sie muss niemand sonst gehen
+    std::array<int, NUM_SOLDIER_RANKS> returning{};
+    for(unsigned rank = 0; rank < NUM_SOLDIER_RANKS; ++rank)
+        returning[rank] = stock(SOLDIER_JOBS[rank]);
+    for(const nobBaseWarehouse* wh : aii.getStorehouses())
+    {
+        storedCoins += static_cast<int>(wh->getNumRealWares(GoodType::Coins));
+        for(unsigned rank = 0; rank < NUM_SOLDIER_RANKS; ++rank)
+        {
+            const int numStored = static_cast<int>(wh->getNumRealFigures(SOLDIER_JOBS[rank]));
+            stored[rank] += numStored;
+            returning[rank] -= numStored + static_cast<int>(*wh->getReserveAvailablePointer(rank));
+        }
+    }
+    std::vector<const nobMilitary*> others;
+    for(const nobMilitary* mb : aii.getMilitaryBuildings())
+    {
+        const auto soldiers = mb->getTotalSoldiersByRank();
+        for(unsigned rank = 0; rank < NUM_SOLDIER_RANKS; ++rank)
+            returning[rank] -= static_cast<int>(soldiers[rank]);
+        if(mb != &hub && !mb->isNewBuilt() && !mb->isUnderAttack() && !mb->isBeingCaptured())
+            others.push_back(mb);
+    }
+    const unsigned maxRank = ggs.getMaxMilitaryRank();
+    supply.storedCoins = storedCoins;
+    supply.storedPrivates = stored[0];
+    supply.storedGenerals = stored[maxRank];
+    if(AIParams::get().hubSupply == 0 || storedCoins + hub.getNumCoins() == 0)
+        return supply;
+
+    std::sort(others.begin(), others.end(), [&](const nobMilitary* lhs, const nobMilitary* rhs) {
+        const unsigned distanceL = gwb.calcDistance(lhs->getPos(), hub.getPos());
+        const unsigned distanceR = gwb.calcDistance(rhs->getPos(), hub.getPos());
+        return std::make_pair(distanceL, lhs->getObjId()) < std::make_pair(distanceR, rhs->getObjId());
+    });
+    int idleGenerals = supply.storedGenerals;
+    const auto request = [&](unsigned rank, int count) {
+        // Wo ein General das Land halten kann, wird zuerst ein einfacher Soldat frei
+        for(const nobMilitary* mb : others)
+        {
+            if(count <= 0 || idleGenerals <= 0)
+                break;
+            const auto soldiers = mb->getTotalSoldiersByRank();
+            if(mb->getFrontierDistance() != FrontierDistance::Far || mb->getNumTroops() != 1 || soldiers[rank] != 1
+               || soldiers[maxRank] != 0 || !isFlagConnected(mb->getFlag()->getPos()))
+                continue;
+            supply.replacedByGeneral.push_back(mb);
+            --idleGenerals;
+            --count;
+        }
+        for(const nobMilitary* mb : others)
+        {
+            if(count <= 0)
+                break;
+            if(mb->getFrontierDistance() == FrontierDistance::Far || mb->getNumTroops() <= 1
+               || mb->getTotalSoldiersByRank()[rank] == 0)
+                continue;
+            supply.donors[rank].push_back(mb);
+            --count;
+        }
+    };
+
+    const auto inHub = hub.getTotalSoldiersByRank();
+    const int numPrivates = static_cast<int>(inHub[0]);
+    if(numPrivates >= kHubPrivates)
+        return supply;
+    supply.isNeeded[0] = true;
+    const int numComing = stored[0] + std::max(0, returning[0]);
+    request(0, kHubPrivates - numPrivates - numComing);
+    if(storedCoins < kSpareCoins || numPrivates + numComing > 0 || !supply.donors[0].empty()
+       || !supply.replacedByGeneral.empty())
+        return supply;
+    // Kommen trotz vieler Münzen keine Gefreiten nach, werden wenigstens die höheren Dienstgrade zu Generälen
+    for(unsigned rank = 1; rank < maxRank; ++rank)
+    {
+        if(inHub[rank] > 0)
+            continue;
+        supply.isNeeded[rank] = true;
+        request(rank, 1 - stored[rank] - std::max(0, returning[rank]));
+    }
+    return supply;
+}
+
 void AdvancedAIPlayer::managePromotionHub()
 {
     const unsigned maxRank = ggs.getMaxMilitaryRank();
+    if(stock(GoodType::Coins) > 0)
+        lastHubCoinsGF_ = currentGF_;
     const nobMilitary* hub = findPromotionHub();
-    const bool hadHub = promotionHubPos_.isValid();
+    const MapPoint oldHubPos = promotionHubPos_;
     promotionHubPos_ = hub ? hub->getPos() : MapPoint::invalid();
+    const bool isSteady = keepsPromotionHub();
+    const HubSupply supply = isSteady && hub ? planHubSupply(*hub) : HubSupply();
 
     const auto setLimits = [&](const nobMilitary& mb, auto&& limitOfRank) {
         for(unsigned rank = 0; rank < NUM_SOLDIER_RANKS; ++rank)
@@ -5088,45 +5228,74 @@ void AdvancedAIPlayer::managePromotionHub()
     };
 
     // Bleiben Münzen liegen, bekommen auch die übrigen Gebäude welche.
-    constexpr int kSpareCoins = 10;
-    const bool spareCoins = hub && stock(GoodType::Coins) >= kSpareCoins;
+    const bool spareCoins = hub && (isSteady ? supply.storedCoins : stock(GoodType::Coins)) >= kSpareCoins;
     // Neue Soldaten gehen immer zuerst an die Front. Solange Münzen ohne Gefreite in der Kaserne
     // liegen, nimmt die Front deshalb keine weiteren an und bekommt später die Generäle.
-    constexpr unsigned kHubPrivates = 3;
     const bool hubNeedsPrivates = AIParams::get().hubSupply != 0 && hub && stock(GoodType::Coins) > 0
-                                  && hub->getTotalSoldiersByRank()[0] < kHubPrivates;
-    const auto frontPrivates = [&](const nobMilitary& mb) {
+                                  && static_cast<int>(hub->getTotalSoldiersByRank()[0]) < kHubPrivates;
+    const auto frontLimit = [&](const nobMilitary& mb, unsigned rank) {
         const unsigned capacity = mb.getMaxTroopsCt();
-        if(!hubNeedsPrivates || mb.isNewBuilt() || mb.isUnderAttack() || mb.isBeingCaptured())
+        if(mb.isNewBuilt() || mb.isUnderAttack() || mb.isBeingCaptured())
+            return capacity;
+        if(isSteady)
+        {
+            if(!supply.isNeeded[rank])
+                return capacity;
+            const unsigned soldiers = mb.getTotalSoldiersByRank()[rank];
+            return soldiers - (helpers::contains(supply.donors[rank], &mb) ? 1u : 0u);
+        }
+        if(rank != 0 || !hubNeedsPrivates)
             return capacity;
         const unsigned privates = mb.getTotalSoldiersByRank()[0];
         const bool canSpare = mb.getNumTroops() > 1;
         return privates - (canSpare && privates > 0 ? 1u : 0u);
     };
+    // Ein General hält das Land, solange er nirgends fehlt, und überlässt der Kaserne den einfachen Soldaten
+    const auto isHeldByGeneral = [&](const nobMilitary& mb) {
+        if(!isSteady)
+            return false;
+        if(helpers::contains(supply.replacedByGeneral, &mb))
+            return true;
+        const bool canSwapBack = !supply.isNeeded[0] && supply.storedPrivates > 0 && supply.storedGenerals == 0;
+        return mb.getTotalSoldiersByRank()[maxRank] > 0 && !canSwapBack;
+    };
     for(const nobMilitary* mb : aii.getMilitaryBuildings())
     {
         const unsigned capacity = mb->getMaxTroopsCt();
         if(mb == hub)
-            setLimits(*mb, [&](unsigned rank) { return rank == 0 ? capacity : (rank < maxRank ? 1u : 0u); });
-        else if(hub && mb->getFrontierDistance() == FrontierDistance::Far && !mb->isNewBuilt())
-            setLimits(*mb, [](unsigned rank) { return rank == 0 ? 1u : 0u; });
-        else if(needsSoldiersForOre_ && !mb->isNewBuilt() && !mb->isUnderAttack() && !mb->isBeingCaptured())
+        {
+            // Wer dort keine Münze zu erwarten hat, wird an der Front gebraucht
+            const unsigned waiting = static_cast<unsigned>(kHubPrivates + supply.storedCoins);
+            const unsigned maxPrivates =
+              isSteady ? std::min(capacity, std::max(waiting, mb->getTotalSoldiersByRank()[0])) : capacity;
+            setLimits(*mb, [&](unsigned rank) { return rank == 0 ? maxPrivates : (rank < maxRank ? 1u : 0u); });
+        } else if(hub && mb->getFrontierDistance() == FrontierDistance::Far && !mb->isNewBuilt())
+        {
+            const unsigned guardRank = isHeldByGeneral(*mb) ? maxRank : 0u;
+            setLimits(*mb, [&](unsigned rank) { return rank == guardRank ? 1u : 0u; });
+        } else if(needsSoldiersForOre_ && !mb->isNewBuilt() && !mb->isUnderAttack() && !mb->isBeingCaptured())
         {
             // Einer hält das Land, die übrigen besetzen das leere Gebäude am Erz
             setLimits(*mb, [](unsigned rank) { return rank == 0 ? 1u : 0u; });
         } else
-        {
-            const unsigned maxPrivates = frontPrivates(*mb);
-            setLimits(*mb, [&](unsigned rank) { return rank == 0 ? maxPrivates : capacity; });
-        }
+            setLimits(*mb, [&](unsigned rank) { return frontLimit(*mb, rank); });
 
-        const bool wantCoins =
-          !economyGoals_.keepCoins
-          && (!hub || mb == hub || (spareCoins && mb->getFrontierDistance() != FrontierDistance::Far));
+        bool wantCoins = !economyGoals_.keepCoins
+                         && (!hub || mb == hub || (spareCoins && mb->getFrontierDistance() != FrontierDistance::Far));
+        if(isSteady && wantCoins)
+        {
+            // Mehr Münzen als Soldaten, die sie noch brauchen, lägen dort nutzlos herum
+            const auto soldiers = mb->getTotalSoldiersByRank();
+            const unsigned promotable = std::accumulate(soldiers.begin(), soldiers.begin() + maxRank, 0u);
+            // Mit einem Gefreiten bringt jede Münze in der Kaserne vier Beförderungen, ohne ihn immer weniger.
+            // Rückt keiner nach, warten die höheren Dienstgrade dort auf den nächsten.
+            const bool waitsForPrivates = mb == hub && !spareCoins;
+            wantCoins = mb->getNumCoins() < (waitsForPrivates ? soldiers[0] : promotable);
+        }
         if(mb->isGoldDisabled() == wantCoins)
             aii.SetCoinsAllowed(mb, wantCoins);
     }
-    if(hadHub != promotionHubPos_.isValid())
+    if(oldHubPos != promotionHubPos_ && (isSteady || oldHubPos.isValid() != promotionHubPos_.isValid()))
         adjustMilitarySettings();
 }
 
