@@ -1071,10 +1071,6 @@ bool AdvancedAIPlayer::canAfford(BuildingType bt, bool isOpeningBuilding) const
     // Ohne neues Holz kommen auch die Bretter für die Bergwerke nie zusammen
     if(bt != BuildingType::IronMine && bt != BuildingType::CoalMine && !(givesWood && isWoodShort()) && !isNextSawmill)
         boards -= mineBoardReserve_;
-    // Warten viele Soldaten auf Gebäude, bringt Land mehr als der nächste Betrieb
-    if(!isOpeningBuilding && !givesWood && !BuildingProperties::isMilitary(bt) && !isNextSawmill
-       && soldiersAvailable() >= P.idleSoldiersPerMil * (totalMilitary() + 1))
-        boards -= P.militaryBoardReserve;
     if(!isNextSawmill && needsNewSawmill())
     {
         boards -= BUILDING_COSTS[BuildingType::Sawmill].boards;

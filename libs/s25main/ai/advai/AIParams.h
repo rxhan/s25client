@@ -103,9 +103,7 @@ struct AIParams
     int surplusBoards = 12;
     int surplusSoldiersPerMil = 3;
     unsigned milSpacingSurplus = 2;
-    int militaryBoardReserve = 12; // so viele Bretter bleiben dann für Militärgebäude, wenn je Militärgebäude
-    int idleSoldiersPerMil = 8;    // ... so viele Soldaten da sind
-    int closeWithoutBoards = 1;    // bei vielen Soldaten auch ohne überzählige Bretter so eng bauen, 0 = aus
+    int closeWithoutBoards = 1; // bei vielen Soldaten auch ohne überzählige Bretter so eng bauen, 0 = aus
 
     // Spiel nach der ersten Stunde, je 1 = an (Default), 0 = altes Verhalten (für A/B-Messung).
     int miningPlan = 1;    // Bergwerke nach Erzvorrat im Umkreis setzen, doppelt so viel Kohle wie Eisen
@@ -418,8 +416,6 @@ private:
         getI("surplusSoldiersPerMil", p.surplusSoldiersPerMil);
         getU("milSpacingSurplus", p.milSpacingSurplus);
         getI("closeWithoutBoards", p.closeWithoutBoards);
-        getI("militaryBoardReserve", p.militaryBoardReserve);
-        getI("idleSoldiersPerMil", p.idleSoldiersPerMil);
         getI("buildingsPerExtraSite", p.buildingsPerExtraSite);
         getI("miningPlan", p.miningPlan);
         getI("soldierBudget", p.soldierBudget);
