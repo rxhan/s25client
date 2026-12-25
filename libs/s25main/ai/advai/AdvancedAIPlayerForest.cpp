@@ -615,6 +615,23 @@ void AdvancedAIPlayer::saveMaterialForSawmill()
     {
         boards -= BUILDING_COSTS[BuildingType::Sawmill].boards;
         stones -= BUILDING_COSTS[BuildingType::Sawmill].stones;
+        // Im Notfallprogramm warten andere Baustellen vergeblich auf Bretter und belegen nur den Platz
+        constexpr int kEmergencyBoards = 10;
+        if(total(BuildingType::Sawmill) == 0 && stock(GoodType::Boards) <= kEmergencyBoards)
+        {
+            const auto& sites = aii.getBuildingSites();
+            const auto it = std::find_if(sites.begin(), sites.end(), [](const noBuildingSite* site) {
+                const BuildingType bt = site->getBuildingType();
+                return bt != BuildingType::HarborBuilding && bt != BuildingType::Shipyard
+                       && canUseBq(BUILDING_SIZE[bt], BuildingQuality::House)
+                       && site->getBoards() + site->getUsedBoards() + site->getStones() == 0;
+            });
+            if(it != sites.end())
+            {
+                aii.DestroyBuilding((*it)->getPos());
+                return;
+            }
+        }
     }
     for(const noBuildingSite* site : aii.getBuildingSites())
     {
@@ -677,6 +694,10 @@ void AdvancedAIPlayer::manageWoodSupply()
     constexpr int kManySawmills = 4;
     const int sawmills = countBuildings(BuildingType::Sawmill);
     sawmillsToKeep_ = std::max(sawmillsToKeep_, sawmills >= kManySawmills ? 2 : std::min(1, sawmills));
+    // Auf kleinen Inseln war für das erste Sägewerk vielleicht kein Platz. Ohne eines bekommen andere Baustellen aber
+    // keine Bretter mehr, sobald nur noch wenige da sind
+    if(hasEnemyOnlyBySea() && hasHarborOrSite())
+        sawmillsToKeep_ = std::max(sawmillsToKeep_, 1);
     if(hasLostSawmills())
         saveMaterialForSawmill();
     constexpr unsigned kIdleGF = 3000;

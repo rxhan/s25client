@@ -221,7 +221,7 @@ bool AdvancedAIPlayer::isFreeHarborSpot(HarborId harborId) const
 std::vector<MapPoint> AdvancedAIPlayer::harborSpotsToClaim() const
 {
     std::vector<MapPoint> spots;
-    if(usefulHarbors_.empty() || !aii.getHarbors().empty() || total(BuildingType::HarborBuilding) > 0
+    if(usefulHarbors_.empty() || hasHarborOrSite()
        || (!hasEnemyOnlyBySea() && static_cast<int>(numMilitary()) < AIParams::get().seaMinMilitaryLand))
         return spots;
     for(const HarborId harborId : usefulHarbors_)
@@ -248,6 +248,8 @@ bool AdvancedAIPlayer::isReservedForHarbor(BuildingType bt, MapPoint pt) const
         return false;
     // Förster und Höfe stellen auch ihre Umgebung mit Bäumen und Feldern zu
     const unsigned radius = bt == BuildingType::Forester ? 8 : bt == BuildingType::Farm ? 5 : 2;
+    if(bt != BuildingType::Shipyard && shipyardSpot_.isValid() && gwb.calcDistance(pt, shipyardSpot_) <= radius)
+        return true;
     return std::any_of(usefulHarbors_.begin(), usefulHarbors_.end(), [&](const HarborId harborId) {
         const MapPoint spot = gwb.getHarborPoint(harborId);
         return (gwb.calcDistance(pt, spot) <= radius || ruinsHarborGround(gwb, bt, pt, spot))
@@ -273,6 +275,9 @@ bool AdvancedAIPlayer::hasEnoughSitesOverseas() const
 
 bool AdvancedAIPlayer::isNeededForHarbor(MapPoint pt) const
 {
+    if(shipyardSpot_.isValid() && gwb.calcDistance(pt, shipyardSpot_) <= 1
+       && pt != gwb.getNeighbour(shipyardSpot_, Direction::SouthEast))
+        return true;
     return std::any_of(usefulHarbors_.begin(), usefulHarbors_.end(), [&](const HarborId harborId) {
         const MapPoint spot = gwb.getHarborPoint(harborId);
         if(gwb.calcDistance(pt, spot) > 1 || !isFreeHarborSpot(harborId))
@@ -285,6 +290,8 @@ bool AdvancedAIPlayer::isNeededForHarbor(MapPoint pt) const
 
 bool AdvancedAIPlayer::isNextToHarborFlag(MapPoint pt) const
 {
+    if(shipyardSpot_.isValid() && gwb.calcDistance(pt, gwb.getNeighbour(shipyardSpot_, Direction::SouthEast)) == 1)
+        return true;
     return std::any_of(usefulHarbors_.begin(), usefulHarbors_.end(), [&](const HarborId harborId) {
         const MapPoint flagPos = gwb.getNeighbour(gwb.getHarborPoint(harborId), Direction::SouthEast);
         return gwb.calcDistance(pt, flagPos) == 1 && isFreeHarborSpot(harborId);
@@ -295,6 +302,7 @@ bool AdvancedAIPlayer::blocksHarborSpot(MapPoint start, const std::vector<Direct
 {
     // Der Weg von der Hafenflagge selbst darf neben dem Hafenplatz entlang, an der Küste geht es oft nicht anders
     if(usefulHarbors_.empty()
+       || (shipyardSpot_.isValid() && start == gwb.getNeighbour(shipyardSpot_, Direction::SouthEast))
        || std::any_of(usefulHarbors_.begin(), usefulHarbors_.end(), [&](const HarborId harborId) {
               return start == gwb.getNeighbour(gwb.getHarborPoint(harborId), Direction::SouthEast);
           }))
@@ -336,8 +344,13 @@ void AdvancedAIPlayer::runSea()
     updateCutOffGarrisons();
     clearHarborSpots();
     prioritizeFirstShip();
-    if(numMilitary() >= (hasEnemyOnlyBySea() ? P.seaMinMilitary : P.seaMinMilitaryLand))
+    // Auf kleinen Inseln geht es ohne Hafen nicht weiter
+    const bool isIslandFull = !hasRoomForMilitary_ && hasEnemyOnlyBySea();
+    if(isIslandFull || numMilitary() >= (hasEnemyOnlyBySea() ? P.seaMinMilitary : P.seaMinMilitaryLand))
         buildOnHarborSpot();
+    // Auf kleinen Inseln nicht auf den fertigen Hafen warten, sonst ist der letzte Platz für die Werft weg
+    if(shipyardSpot_.isValid() && hasHarborOrSite() && placeAt(BuildingType::Shipyard, shipyardSpot_))
+        shipyardSpot_ = MapPoint::invalid();
     if(aii.getHarbors().empty())
         return;
     buildShipyardNearHarbor();
@@ -470,6 +483,9 @@ bool AdvancedAIPlayer::buildOnHarborSpot()
         const MapPoint pt = gwb.getHarborPoint(harborId);
         if(!aii.isOwnTerritory(pt) || aii.getBuildingQuality(pt) != BuildingQuality::Harbor)
             continue;
+        // Ein Hafen ohne Platz für die Werft bekommt nie ein Schiff
+        if(shipyardSpot_.isValid() && !isShipyardAtHarbor(shipyardSpot_, harborId))
+            continue;
         // Weitere Häfen auf demselben Land nur mit Abstand, sonst binden sie bloß Material
         if(std::any_of(aii.getHarbors().begin(), aii.getHarbors().end(), [&](const nobHarborBuilding* harbor) {
                return onSameLand(harbor->getPos(), pt) && gwb.calcDistance(harbor->getPos(), pt) < minDistance;
@@ -486,27 +502,79 @@ namespace {
     constexpr unsigned kMaxShipyardRadius = 14;
 } // namespace
 
+bool AdvancedAIPlayer::hasHarborOrSite() const
+{
+    return !aii.getHarbors().empty() || total(BuildingType::HarborBuilding) > 0;
+}
+
 bool AdvancedAIPlayer::isShipyardAtHarbor(MapPoint pt) const
 {
     return helpers::containsIf(aii.getHarbors(), [&](const nobHarborBuilding* harbor) {
-        const unsigned distance = gwb.calcDistance(pt, harbor->getPos());
-        if(distance <= kShipyardRadius)
-            return true;
-        if(distance > kMaxShipyardRadius)
-            return false;
-        // Weiter weg zählt nur, ob dort Schiffe für diesen Hafen entstehen können
-        constexpr unsigned kWorkRadius = 5;          // der Schiffsbauer sucht bis 8
-        constexpr unsigned kMaxWalkingDistance = 12; // und geht bis 15
-        const MapPoint flagPos = gwb.getNeighbour(pt, Direction::SouthEast);
-        return gwb.checkPointsInRadius(
-          flagPos, kWorkRadius,
-          [&](const MapPoint shipPos, unsigned) {
-              const SeaId seaId = gwb.getSeaFromCoastalPoint(shipPos);
-              return seaId && gwb.isHarborAtSea(harbor->getHarborPosID(), seaId)
-                     && gwb.findHumanPath(flagPos, shipPos, kMaxWalkingDistance);
-          },
-          false);
+        return isShipyardAtHarbor(pt, harbor->getHarborPosID());
     });
+}
+
+bool AdvancedAIPlayer::isShipyardAtHarbor(MapPoint pt, HarborId harborId) const
+{
+    const unsigned distance = gwb.calcDistance(pt, gwb.getHarborPoint(harborId));
+    if(distance <= kShipyardRadius)
+        return true;
+    if(distance > kMaxShipyardRadius)
+        return false;
+    // Weiter weg zählt nur, ob dort Schiffe für diesen Hafen entstehen können
+    constexpr unsigned kWorkRadius = 5;          // der Schiffsbauer sucht bis 8
+    constexpr unsigned kMaxWalkingDistance = 12; // und geht bis 15
+    const MapPoint flagPos = gwb.getNeighbour(pt, Direction::SouthEast);
+    return gwb.checkPointsInRadius(
+      flagPos, kWorkRadius,
+      [&](const MapPoint shipPos, unsigned) {
+          const SeaId seaId = gwb.getSeaFromCoastalPoint(shipPos);
+          return seaId && gwb.isHarborAtSea(harborId, seaId)
+                 && gwb.findHumanPath(flagPos, shipPos, kMaxWalkingDistance);
+      },
+      false);
+}
+
+void AdvancedAIPlayer::reserveShipyardSpot()
+{
+    shipyardSpot_ = MapPoint::invalid();
+    if(usefulHarbors_.empty() || total(BuildingType::Shipyard) > 0 || aii.getNumShips() > 0 || !hasEnemyOnlyBySea())
+        return;
+    constexpr unsigned kManySpots = 10;
+    unsigned numSpots = 0;
+    bool isSafeSpot = false;
+    for(const HarborId harborId : usefulHarbors_)
+    {
+        const MapPoint harborPos = gwb.getHarborPoint(harborId);
+        if(!aii.isOwnTerritory(harborPos) || !onSameLand(harborPos, startPositions_[playerId]))
+            continue;
+        // Steht der Hafen schon, muss die Werft zu ihm passen
+        if(hasHarborOrSite() && !gwb.getSpecObj<noBaseBuilding>(harborPos) && !isNearPendingSite(harborPos))
+            continue;
+        const MapPoint harborFlagPos = gwb.getNeighbour(harborPos, Direction::SouthEast);
+        // Nach Abstand sortiert, der erste Platz ist also der nächste
+        for(const MapPoint pt : collectPoints(harborPos, kMaxShipyardRadius))
+        {
+            if(!aii.isOwnTerritory(pt) || !canUseBq(aii.getBuildingQuality(pt), BuildingQuality::House)
+               || gwb.calcDistance(pt, harborPos) <= 2 || isKnownUnreachable(pt) || isNearPendingSite(pt)
+               || gwb.calcDistance(gwb.getNeighbour(pt, Direction::SouthEast), harborPos) <= 1
+               || gwb.calcDistance(gwb.getNeighbour(pt, Direction::SouthEast), harborFlagPos) <= 1
+               || !isShipyardAtHarbor(pt, harborId))
+                continue;
+            // Direkt neben dem Hafen nimmt dessen Bau oft den Platz weg
+            constexpr unsigned kSafeDistance = 4;
+            if(!shipyardSpot_.isValid() || (!isSafeSpot && gwb.calcDistance(pt, harborPos) >= kSafeDistance))
+            {
+                shipyardSpot_ = pt;
+                isSafeSpot = gwb.calcDistance(pt, harborPos) >= kSafeDistance;
+            }
+            if(++numSpots >= kManySpots)
+            {
+                shipyardSpot_ = MapPoint::invalid();
+                return;
+            }
+        }
+    }
 }
 
 bool AdvancedAIPlayer::buildShipyardNearHarbor()
@@ -528,8 +596,11 @@ bool AdvancedAIPlayer::buildShipyardNearHarbor()
     if(!isFirst && !canAfford(BuildingType::Shipyard))
         return false;
     // Direkt am Hafen ist oft alles verbaut, ohne Werft fährt aber nie ein Schiff
-    return placeNear(BuildingType::Shipyard, centers, kShipyardRadius)
-           || placeNear(BuildingType::Shipyard, centers, kMaxShipyardRadius);
+    if(!placeNear(BuildingType::Shipyard, centers, kShipyardRadius)
+       && !placeNear(BuildingType::Shipyard, centers, kMaxShipyardRadius))
+        return false;
+    shipyardSpot_ = MapPoint::invalid();
+    return true;
 }
 
 void AdvancedAIPlayer::manageShipyards()

@@ -4,6 +4,7 @@
 
 #include "GamePlayer.h"
 #include "PointOutput.h"
+#include "RttrForeachPt.h"
 #include "Ware.h"
 #include "ai/advai/AdvancedAIPlayer.h"
 #include "ai/advai/HarborGround.h"
@@ -1598,6 +1599,132 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsFirstHarborDespiteLackOfStones, SeaWorld
             gc->execute(world, curPlayer);
     }
     BOOST_TEST(hasSite());
+}
+
+namespace {
+/// Island with so little space that no military building fits
+struct SmallIslandFixture : SeaWorldWithGCExecution<2>
+{
+    const MapPoint harborPos = world.getHarborPoint(HarborId(2));
+    /// The only place for a workshop
+    MapPoint workshopPos = MapPoint::invalid();
+
+    SmallIslandFixture()
+    {
+        initGameRNG();
+        ggs.setSelection(AddonId::SEA_ATTACK, 0);
+        const MapPoint hqPos = world.getPlayer(curPlayer).getHQPos();
+        // The enemy is only reachable by sea
+        const auto water = world.getNode(MapPoint(0, 0)).t1;
+        for(const MapCoord y : {hqPos.y + 10, hqPos.y + 11, hqPos.y + 12})
+        {
+            for(MapPoint pt(0, y); pt.x < world.getWidth(); ++pt.x)
+                world.getNodeWriteable(pt).t1 = world.getNodeWriteable(pt).t2 = water;
+        }
+        world.initAfterLoad();
+        BOOST_TEST_REQUIRE(world.getBQ(harborPos, curPlayer) == BuildingQuality::Harbor);
+        for(const MapPoint pt : world.getPointsInRadius(harborPos, 7))
+        {
+            if(world.calcDistance(pt, harborPos) >= 5 && canUseBq(world.getBQ(pt, curPlayer), BuildingQuality::House))
+            {
+                workshopPos = pt;
+                break;
+            }
+        }
+        BOOST_TEST_REQUIRE(workshopPos.isValid());
+        // Roads to both places, everything else is blocked
+        const MapPoint hqFlagPos = world.getNeighbour(hqPos, Direction::SouthEast);
+        for(const MapPoint pt : {workshopPos, harborPos})
+        {
+            // Not across the building
+            world.setNO(pt, new noStaticObject(pt, 500));
+            const MapPoint flagPos = world.getNeighbour(pt, Direction::SouthEast);
+            this->SetFlag(flagPos);
+            const std::vector<Direction> road = findRoadPath(hqFlagPos, flagPos, world);
+            BOOST_TEST_REQUIRE(!road.empty(), "No road to " << pt);
+            this->BuildRoad(hqFlagPos, false, road);
+            world.destroyNO(pt);
+            world.recalcBQAroundPointBig(pt);
+        }
+        BOOST_TEST_REQUIRE(world.getBQ(harborPos, curPlayer) == BuildingQuality::Harbor);
+        blockOtherSpots(2);
+        BOOST_TEST_REQUIRE(world.getBQ(harborPos, curPlayer) == BuildingQuality::Harbor);
+        BOOST_TEST_REQUIRE(canUseBq(world.getBQ(workshopPos, curPlayer), BuildingQuality::House));
+    }
+
+    /// Only the harbor spot and the workshop can be built on
+    void blockOtherSpots(const unsigned freeRadiusAroundHarbor)
+    {
+        RTTR_FOREACH_PT(MapPoint, world.getSize())
+        {
+            if(pt != workshopPos && world.calcDistance(pt, harborPos) > freeRadiusAroundHarbor
+               && world.calcDistance(pt, workshopPos) > 1 && canUseBq(world.getNode(pt).bq, BuildingQuality::Hut))
+            {
+                world.setNO(pt, new noStaticObject(pt, 500));
+                world.recalcBQAroundPointBig(pt);
+            }
+        }
+    }
+
+    void addGoods(const unsigned boards)
+    {
+        GoodsAndPeopleCounts goods;
+        goods[GoodType::Boards] = boards;
+        goods[GoodType::Stones] = 100;
+        goods[GoodType::Saw] = 1;
+        goods[Job::Woodcutter] = 1;
+        goods[Job::Builder] = 5;
+        goods[Job::Planer] = 5;
+        goods[Job::Helper] = 50;
+        world.getSpecObj<nobBaseWarehouse>(world.getPlayer(curPlayer).getHQPos())->addToInventory(goods, true);
+    }
+
+    bool hasSiteOrBuilding(const BuildingType bt) const
+    {
+        const BuildingRegister& buildings = world.getPlayer(curPlayer).getBuildingRegister();
+        return (bt == BuildingType::HarborBuilding ? !buildings.getHarbors().empty() :
+                                                     !buildings.getBuildings(bt).empty())
+               || helpers::containsIf(buildings.getBuildingSites(),
+                                      [bt](const noBuildingSite* site) { return site->getBuildingType() == bt; });
+    }
+
+    void runUntilHasSiteOrBuilding(const BuildingType bt)
+    {
+        advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+        for(unsigned gf = 0; gf < 15000 && !hasSiteOrBuilding(bt); gf++)
+        {
+            em.executeNextGF();
+            ai.runGF(em.getCurrentGF(), true);
+            for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+                gc->execute(world, curPlayer);
+        }
+    }
+};
+} // namespace
+
+// Without a harbor there is no way to leave the island, and without a shipyard next to it no ship
+BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsHarborAndShipyardOnSmallIsland, SmallIslandFixture)
+{
+    addGoods(100);
+    runUntilHasSiteOrBuilding(BuildingType::Shipyard);
+    BOOST_TEST(hasSiteOrBuilding(BuildingType::HarborBuilding));
+    BOOST_TEST(hasSiteOrBuilding(BuildingType::Shipyard));
+}
+
+// With only a few boards left the emergency program delivers them to nothing but woodcutters and sawmills
+BOOST_FIXTURE_TEST_CASE(AdvancedAIReplacesSiteBySawmillOnSmallIsland, SmallIslandFixture)
+{
+    BOOST_TEST_REQUIRE(
+      BuildingFactory::createBuilding(world, BuildingType::HarborBuilding, harborPos, curPlayer, Nation::Romans));
+    BuildingFactory::createBuilding(world, BuildingType::Shipyard, world.makeMapPoint(workshopPos - Position(4, 0)),
+                                    curPlayer, Nation::Romans);
+    blockOtherSpots(0);
+    world.SetBuildingSite(BuildingType::Brewery, workshopPos, curPlayer);
+    BOOST_TEST_REQUIRE(hasSiteOrBuilding(BuildingType::Brewery));
+    addGoods(6);
+    world.getPlayer(curPlayer).testForEmergencyProgramm();
+    runUntilHasSiteOrBuilding(BuildingType::Sawmill);
+    BOOST_TEST(hasSiteOrBuilding(BuildingType::Sawmill));
 }
 
 using SeaWorldWide = SeaWorldWithGCExecution<2, 160, 62>;
