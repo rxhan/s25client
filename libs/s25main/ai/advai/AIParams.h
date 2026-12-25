@@ -67,6 +67,7 @@ struct AIParams
     int woodChainScaling = 1;     // 1 = karten-skalierte Holzkette an (Default), 0 = altes Verhalten (für A/B-Messung)
     int woodMaxUnits = 4;         // max. Holzketten-Einheiten (je 2 Holzfäller / 1 Förster / 1 Säge)
     int woodMaxUnitsFewWares = 3; // ... mit weniger als normalen Startwaren, dort fehlen sonst zu früh Bretter
+    int woodMinUnits = 2;         // min. Holzketten-Einheiten, auch bei wenig freier Fläche
     int foresterPlantReserve = 14; // geforderte freie Pflanzplätze je Förster (vorher fix 10)
     // Holzfäller und Förster nach den Bäumen und Pflanzplätzen setzen, die sie wirklich erreichen, und bei
     // drohender Holznot nur noch die Holzkette bauen. 1 = an (Default), 0 = altes Verhalten (für A/B-Messung)
@@ -166,6 +167,7 @@ struct AIParams
     int keepMinerForIron = 1;  // einen Bergmann für das erste Eisenbergwerk freihalten, auch bevor es einen Platz gibt
     int earlyGoldMine = 1;     // einen Bergmann für das erste Goldbergwerk freihalten
     int minersForNextGold = 8; // ... und ab so vielen Bergleuten auch für jedes weitere gewünschte, 0 = nie
+    int nextGoldAfterMint = 1; // weitere Goldbergwerke erst, wenn eine Münzprägerei begonnen ist, 0 = aus
     int goldFoodShare = 10;    // so viel Nahrung bekommt Gold mindestens (Kohle 10), 0 = nach Zahl der Bergwerke
     int mintPerGoldMine = 1;   // eine Münzprägerei je Goldbergwerk statt einer für zwei
     int crucibleForUnusedOre =
@@ -410,6 +412,7 @@ private:
         getI("placeDistanceBase", p.placeDistanceBase);
         getI("woodChainScaling", p.woodChainScaling);
         getI("woodMaxUnits", p.woodMaxUnits);
+        getI("woodMinUnits", p.woodMinUnits);
         getI("woodMaxUnitsFewWares", p.woodMaxUnitsFewWares);
         getI("foresterPlantReserve", p.foresterPlantReserve);
         getI("woodPlan", p.woodPlan);
@@ -515,6 +518,7 @@ private:
         getI("minersForNextGold", p.minersForNextGold);
         getI("mintPerGoldMine", p.mintPerGoldMine);
         getI("goldFoodShare", p.goldFoodShare);
+        getI("nextGoldAfterMint", p.nextGoldAfterMint);
         getI("cruciblesForIron", p.cruciblesForIron);
         getI("crucibleForUnusedOre", p.crucibleForUnusedOre);
         getI("claimFirstIron", p.claimFirstIron);
