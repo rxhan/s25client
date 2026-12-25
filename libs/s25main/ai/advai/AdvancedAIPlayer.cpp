@@ -2872,7 +2872,7 @@ bool AdvancedAIPlayer::planConnection(MapPoint bldFlag, std::vector<Direction>& 
         const unsigned maxNon = routeFlaggable(route);
         if(maxNon > 2)
             continue;
-        const unsigned farmlandCost = static_cast<unsigned>(std::max(0, AIParams::get().farmlandRoadCost));
+        const auto farmlandCost = static_cast<unsigned>(std::max(0, AIParams::get().farmlandRoadCost));
         const unsigned cost =
           10u * (length + farmlandCost * countFarmland(bldFlag, route)) + distance / 4u + 10u * maxNon;
         if(cost < bestCost || (bestIsMilitary && !isMilitaryFlag))

@@ -302,7 +302,7 @@ void AdvancedAIPlayer::avoidFarmland(MapPoint start, MapPoint target, std::vecto
     };
     std::vector<Direction> detour;
     unsigned detourLength = 0;
-    const unsigned costPerField = static_cast<unsigned>(AIParams::get().farmlandRoadCost);
+    const auto costPerField = static_cast<unsigned>(AIParams::get().farmlandRoadCost);
     const unsigned maxLength = length + costPerField * numFields;
     if(gwb.getFreePathFinder().findPath(start, target, false, maxLength, &detour, &detourLength, nullptr,
                                         Condition(*this, start))
