@@ -843,7 +843,8 @@ void AdvancedAIPlayer::surveyWoodResources()
     constexpr int kPlantSpotsPerUnit = 12;
     const int byCapacity = plantSpots / kPlantSpotsPerUnit;
     const int maxUnits = ggs.startWares < StartWares::Normal ? P.woodMaxUnitsFewWares : P.woodMaxUnits;
-    woodUnits_ = smallMap_ ? 1 : std::clamp(byCapacity, 1, std::max(1, maxUnits));
+    // Auch bei wenig freier Fläche: Mit nur zwei Holzfällern fehlen bald Bretter für weiteres Land
+    woodUnits_ = smallMap_ ? 1 : std::max(1, std::min(std::max(byCapacity, P.woodMinUnits), maxUnits));
     if(std::getenv("RTTR_AI_DEBUG"))
     {
         static int dn = 0;
@@ -1580,6 +1581,9 @@ int AdvancedAIPlayer::basicCount(BuildingType bt) const
                       enoughCoal ? ironWanted : std::max(1, (total(BuildingType::CoalMine) + 1) / 2);
                     return std::min({ironWanted, coalLimited, total(bt) + mineableSpots(AIResource::Ironore)});
                 }
+                // Ohne Münzprägerei läge das Gold nur herum, die Bretter fehlten aber den Militärgebäuden
+                if(AIParams::get().nextGoldAfterMint != 0 && total(BuildingType::Mint) == 0)
+                    return std::min(1, total(bt) + mineableSpots(AIResource::Gold));
                 return std::min(1 + mil / 15 + profile_.extraGoldMines + goldMinesForPrivates(),
                                 total(bt) + mineableSpots(AIResource::Gold));
             }

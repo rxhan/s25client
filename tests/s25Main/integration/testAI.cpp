@@ -1826,8 +1826,14 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsOneMintPerGoldMine, LargeWorldWithGCExec
     BOOST_TEST(mints.size() == 2u);
 }
 
-// Coal and iron mines are planned first and would take every new miner, so there would never be a second gold mine
-BOOST_FIXTURE_TEST_CASE(AdvancedAIKeepsMinerForNextGoldMine, LargeWorldWithGCExecution)
+namespace {
+struct NextGoldMineFixture : LargeWorldWithGCExecution
+{
+    /// There is one gold mine, space for more and everything needed to build them
+    std::size_t countGoldMines(bool withMint);
+};
+
+std::size_t NextGoldMineFixture::countGoldMines(const bool withMint)
 {
     const auto mountain = world.getDescription().terrain.find(
       [](const TerrainDesc& desc) { return desc.kind == TerrainKind::Mountain && desc.is(ETerrain::Mineable); });
@@ -1844,12 +1850,16 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIKeepsMinerForNextGoldMine, LargeWorldWithGCExe
     addOre(Position(0, 7), ResourceType::Iron);
     world.initAfterLoad();
     const auto addBuilding = [&](BuildingType type, Position offset) {
-        BuildingFactory::createBuilding(world, type, world.makeMapPoint(hqPos + offset), curPlayer, Nation::Romans);
+        const MapPoint pos = world.makeMapPoint(hqPos + offset);
+        BuildingFactory::createBuilding(world, type, pos, curPlayer, Nation::Romans);
+        world.recalcBQAroundPointBig(pos);
     };
     for(const int y : {-6, -4, -2, 0, 2})
         addBuilding(BuildingType::CoalMine, Position(7, y));
     addBuilding(BuildingType::IronMine, Position(7, 4));
     addBuilding(BuildingType::GoldMine, Position(7, 6));
+    if(withMint)
+        addBuilding(BuildingType::Mint, Position(-4, -4));
     // So many military buildings make further mines of each kind worthwhile
     for(const int x : {-12, -9, 10})
     {
@@ -1875,7 +1885,20 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIKeepsMinerForNextGoldMine, LargeWorldWithGCExe
         for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
             gc->execute(world, curPlayer);
     }
-    BOOST_TEST(goldMines.size() == 2u);
+    return goldMines.size();
+}
+} // namespace
+
+// Coal and iron mines are planned first and would take every new miner, so there would never be a second gold mine
+BOOST_FIXTURE_TEST_CASE(AdvancedAIKeepsMinerForNextGoldMine, NextGoldMineFixture)
+{
+    BOOST_TEST(countGoldMines(true) == 2u);
+}
+
+// Without a mint the gold is useless and the boards are missing for military buildings
+BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsMintBeforeNextGoldMine, NextGoldMineFixture)
+{
+    BOOST_TEST(countGoldMines(false) == 1u);
 }
 
 // With only two crucibles one has to be enough for the iron, otherwise the gold would wait far too long for a mint
@@ -3835,6 +3858,23 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsMoreWoodcuttersWithNormalWares, NumWoodc
 BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsFewerWoodcuttersWithLowWares, NumWoodcuttersFixture)
 {
     BOOST_TEST(countWoodcutters(StartWares::Low) == 6u);
+}
+
+// Two woodcutters run out of trees soon, then there are no boards for the military buildings that bring new land
+BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsFourWoodcuttersWithoutPlantSpace, NumWoodcuttersFixture)
+{
+    const auto barren = world.getDescription().terrain.find(
+      [](const TerrainDesc& desc) { return desc.is(ETerrain::Buildable) && !desc.isVital(); });
+    BOOST_TEST_REQUIRE(!!barren);
+    RTTR_FOREACH_PT(MapPoint, world.getSize())
+        world.getNodeWriteable(pt).t1 = world.getNodeWriteable(pt).t2 = barren;
+    for(const Position offset : {Position(-7, 0), Position(7, 0)})
+    {
+        for(const MapPoint pt : world.getPointsInRadiusWithCenter(world.makeMapPoint(hqPos + offset), 1))
+            world.setNO(pt, new noTree(pt, 0, 3));
+    }
+    world.initAfterLoad();
+    BOOST_TEST(countWoodcutters(StartWares::Low) == 4u);
 }
 
 // Otherwise the last boards are spread over the building sites and there will never be new ones
