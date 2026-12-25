@@ -3202,13 +3202,16 @@ void AdvancedAIPlayer::concentrateSoldiers()
     // Mit erdrückender Übermacht entscheidet nur noch der Angriff, dafür dürfen auch Betriebe wegfallen
     const AIParams& P = AIParams::get();
     const std::optional<unsigned> strength = strengthPercent();
-    const bool isDominant = P.dominantHinterland > 0 && P.dominantStrengthPct > 0 && strength
-                            && static_cast<int>(*strength) >= P.dominantStrengthPct;
+    const bool frontOverseas = isFrontOverseas();
+    const bool isDominant =
+      P.dominantHinterland > 0
+      && (frontOverseas
+          || (P.dominantStrengthPct > 0 && strength && static_cast<int>(*strength) >= P.dominantStrengthPct));
     const int maxHinterlandLoss = enemyCanLand() ? 0 : (isDominant ? P.dominantHinterland : P.freeHinterland);
     const bool isCalm = currentGF_ - lastAttackGF_ >= kMaxCalmGF;
     const bool freeHinterland = maxHinterlandLoss > 0;
     if(AIParams::get().concentrateSoldiers == 0 || currentGF_ < nextConcentrationGF_ || (!isCalm && !freeHinterland)
-       || hasEnemyOnlyBySea() || !isSuperior() || hasIdleArmy())
+       || (hasEnemyOnlyBySea() && !frontOverseas) || !isSuperior() || hasIdleArmy())
         return;
     nextConcentrationGF_ = currentGF_ + kWaitGF;
     const nobMilitary* cheapest = nullptr;
@@ -3218,7 +3221,8 @@ void AdvancedAIPlayer::concentrateSoldiers()
         const bool isHinterland = mb->getFrontierDistance() == FrontierDistance::Far;
         if(mb->isNewBuilt() || !(isHinterland ? freeHinterland : isCalm) || mb->getNumTroops() != 1
            || mb->getPos() == upgradeBldPos_ || mb->getPos() == promotionHubPos_ || mb->isUnderAttack()
-           || !mb->isDemolitionAllowed() || !isFlagConnected(mb->getFlag()->getPos()))
+           || !mb->isDemolitionAllowed() || !isFlagConnected(mb->getFlag()->getPos())
+           || (frontOverseas && !onSameLand(mb->getPos(), startPositions_[playerId])))
             continue;
         const std::optional<int> loss = landLostWithout(*mb, isHinterland && isDominant ? P.relocateForOre : 0);
         if(loss && *loss < lowestLoss && *loss <= (isHinterland ? maxHinterlandLoss : kMaxLoss))
@@ -3576,6 +3580,8 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
     const bool advanceOverseas =
       !isOpeningBuilding && AIParams::get().bridgeheadHarbor != 0 && numLandTargets_ == 0 && hasBridgeheadHarbor();
     const bool denseEnough = !isOpeningBuilding && spreadsSoldiersTooThin();
+    // Neue Gebäude daheim binden Soldaten, die auf der anderen Insel fehlen
+    const bool onlyOverseas = !isOpeningBuilding && isFrontOverseas();
     // Kommt der Gegner nur per Schiff, braucht das eigene Land weniger Wachen als die Waffenschmieden Kohle
     const std::vector<MapPoint> freeCoal = isOpeningBuilding ? std::vector<MapPoint>{} : coalFieldsToClaim();
     if(denseEnough && !advance && !advanceOverseas && freeCoal.empty())
@@ -3874,6 +3880,8 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
                 const unsigned enemyDistance = advance ? enemyDistances[gwb.getIdx(pt)] : UINT_MAX;
                 const bool atSpearhead = advance && !inColony && (enemyDistance <= maxEnemyDistance || closesGap);
                 if(denseEnough && !atSpearhead && !(inColony ? advanceOverseas : anyLandForCoal || coalFields > 0))
+                    continue;
+                if(onlyOverseas && !inColony && !claimsScarceSpot)
                     continue;
                 const bool onlyRuleSpacing = inColony || claimsScarceSpot || atSpearhead;
                 if(minD < wantedSpacing && !claimsScarceSpot && !atSpearhead)

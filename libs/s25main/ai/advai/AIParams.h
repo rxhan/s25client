@@ -71,6 +71,7 @@ struct AIParams
     // drohender Holznot nur noch die Holzkette bauen. 1 = an (Default), 0 = altes Verhalten (für A/B-Messung)
     int woodPlan = 1;
     int firstMinesBeforeGold = 1; // fehlt der Bergmann für die erste Kohle- oder Eisenmine, weicht eine Goldmine
+    int concentrateOverseas = 1;  // Hinterland auch dann räumen, wenn die Front jenseits des Meeres liegt
     int reserveStock = 8;         // so viele Bretter und Steine auch in einem zweiten Lager halten, 0 = aus
     int replaceLastSawmill = 1;   // Bretter zuerst in ein neues Sägewerk, wenn fast alle verloren sind
     int woodScarce = 10;         // bei weniger Holz in Aussicht zählt für Holzfäller und Förster nicht mehr der Weg
@@ -379,6 +380,7 @@ private:
         getI("woodPlan", p.woodPlan);
         getI("replaceLastSawmill", p.replaceLastSawmill);
         getI("firstMinesBeforeGold", p.firstMinesBeforeGold);
+        getI("concentrateOverseas", p.concentrateOverseas);
         getI("reserveStock", p.reserveStock);
         getI("woodScarce", p.woodScarce);
         getI("woodReserve", p.woodReserve);
