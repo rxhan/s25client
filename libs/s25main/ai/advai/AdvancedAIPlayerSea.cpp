@@ -203,6 +203,12 @@ bool AdvancedAIPlayer::enemyCanLand() const
     });
 }
 
+bool AdvancedAIPlayer::isFrontOverseas() const
+{
+    return AIParams::get().concentrateOverseas != 0 && numLandTargets_ > 0 && hasEnemyOnlyBySea() && isSuperior()
+           && hasBridgeheadHarbor() && !enemyCanLand();
+}
+
 bool AdvancedAIPlayer::isFreeHarborSpot(HarborId harborId) const
 {
     return !aii.isBuildingOnNode(gwb.getHarborPoint(harborId), BuildingType::HarborBuilding);

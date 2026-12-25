@@ -592,9 +592,11 @@ private:
     /// Weg, der freie Hafenplätze umgeht (auch den, den die zugehörige Baustelle gleich belegt)
     bool findRoadAroundHarborSpots(MapPoint start, MapPoint target, std::vector<Direction>& route,
                                    unsigned& length) const;
-    /// Steht an diesem Hafenplatz weder ein Hafen noch dessen Baustelle?
     /// Hat ein Gegner einen Hafen, von dem aus er übers Meer angreifen kann?
     bool enemyCanLand() const;
+    /// Entscheidet sich der Kampf am Brückenkopf, während das Land daheim auch ohne Soldaten sicher ist?
+    bool isFrontOverseas() const;
+    /// Steht an diesem Hafenplatz weder ein Hafen noch dessen Baustelle?
     bool isFreeHarborSpot(HarborId harborId) const;
     bool buildOnHarborSpot();
     bool buildShipyardNearHarbor();
