@@ -1642,6 +1642,35 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIKeepsCruciblesForIron, LargeWorldWithGCExecuti
     BOOST_TEST(player.getInventory()[GoodType::Crucible] == numCrucibles - 2u);
 }
 
+// One mint can't keep up with a large stock of gold, no matter how few gold mines there are
+BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsMoreMintsForUnusedGold, LargeWorldWithGCExecution)
+{
+    BuildingFactory::createBuilding(world, BuildingType::GoldMine, world.makeMapPoint(hqPos + Position(4, 0)),
+                                    curPlayer, Nation::Romans);
+    world.initAfterLoad();
+    GoodsAndPeopleCounts goods;
+    goods.goods[GoodType::Boards] = 200;
+    goods.goods[GoodType::Stones] = 200;
+    goods.goods[GoodType::Gold] = 60;
+    goods.goods[GoodType::Coal] = 60;
+    goods.goods[GoodType::Crucible] = 6;
+    goods.people[Job::Helper] = 50;
+    goods.people[Job::Builder] = 10;
+    goods.people[Job::Planer] = 10;
+    world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
+
+    const auto& mints = world.getPlayer(curPlayer).getBuildingRegister().getBuildings(BuildingType::Mint);
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    for(unsigned gf = 0; gf < 20000 && mints.size() < 2u; gf++)
+    {
+        em.executeNextGF();
+        ai.runGF(em.getCurrentGF(), true);
+        for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+            gc->execute(world, curPlayer);
+    }
+    BOOST_TEST(mints.size() == 2u);
+}
+
 // With only two crucibles one has to be enough for the iron, otherwise the gold would wait far too long for a mint
 BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsFirstMintWithFewCrucibles, LargeWorldWithGCExecution)
 {

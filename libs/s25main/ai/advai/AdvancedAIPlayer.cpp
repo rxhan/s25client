@@ -1605,11 +1605,15 @@ int AdvancedAIPlayer::basicCount(BuildingType bt) const
                 return std::min(1, goldMines);
             // Eine Münzprägerei verarbeitet das Gold von etwa zwei Bergwerken. Bleibt
             // trotzdem Gold liegen, kommt eine dazu.
-            constexpr int kUnusedGold = 10;
+            const AIParams& P = AIParams::get();
+            const int gold = stock(GoodType::Gold);
             const int wanted = (goldMines + 1) / 2;
-            if(stock(GoodType::Gold) >= kUnusedGold && countSites(bt) == 0)
-                return std::max(wanted, std::min(goldMines, countBuildings(bt) + 1));
-            return wanted;
+            if(gold < P.goldForNextMint || countSites(bt) > 0)
+                return wanted;
+            // Ein großer Vorrat beschäftigt auch mehr Prägereien, als es Bergwerke gibt
+            const bool isLargeStock = P.goldBeyondMines > 0 && gold >= P.goldBeyondMines;
+            const int nextMint = countBuildings(bt) + 1;
+            return std::max(wanted, isLargeStock ? nextMint : std::min(goldMines, nextMint));
         }
         // Eselzucht: Esel beschleunigen den Warentransport auf stark genutzten
         // Wegen (EselstraÃŸen). In der Regel genÃ¼gt EINE; bei groÃŸem Reich (viel
