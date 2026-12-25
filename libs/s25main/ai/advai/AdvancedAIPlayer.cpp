@@ -4509,7 +4509,12 @@ void AdvancedAIPlayer::adjustDistribution()
             else if(building == BuildingType::IronMine)
                 value = share(building, GoodType::IronOre);
             else if(building == BuildingType::GoldMine)
+            {
                 value = share(building, GoodType::Gold);
+                // Die ersten Münzen entscheiden frühe Kämpfe, und bei wenig Essen geht das Goldbergwerk sonst leer aus
+                if(stock(GoodType::Gold) < kUnusedOre)
+                    value = std::max(value, P.goldFoodShare);
+            }
         } else if(good == GoodType::Iron && building == BuildingType::Metalworks && P.toolIronShare > 0)
             value = std::min(P.toolIronShare, kMaxShare); // sonst kommen Sensen, Bögen und Angeln zu spät
         else if(good == GoodType::Ham && building == BuildingType::Skinner && usesLeather())
@@ -4543,6 +4548,13 @@ bool AdvancedAIPlayer::mintNeedsCrucible() const
         return false;
     // Der Tiegel braucht Zeit, deshalb schon bestellen, wenn das Goldbergwerk fertig ist
     return countBuildings(BuildingType::GoldMine) > 0 || total(BuildingType::Mint) > 0;
+}
+
+bool AdvancedAIPlayer::smelterNeedsCrucible() const
+{
+    const int minUnused = AIParams::get().crucibleForUnusedOre;
+    return minUnused > 0 && stock(GoodType::IronOre) >= minUnused && stock(GoodType::Coal) >= minUnused
+           && staffableCount(BuildingType::Ironsmelter) < wantedCount(BuildingType::Ironsmelter);
 }
 
 void AdvancedAIPlayer::limitToolDemand(helpers::EnumArray<int, Tool>& demand) const
@@ -4723,7 +4735,7 @@ void AdvancedAIPlayer::adjustToolProduction()
         // Spitzhacken zuerst.
         if(P.toolPlan != 0 && demand[Tool::PickAxe] > 0)
             ts[Tool::PickAxe] = 5;
-        if(crucibleFirst)
+        if(crucibleFirst || smelterNeedsCrucible())
             ts[Tool::Crucible] = 10;
     } else
     {
@@ -4742,7 +4754,7 @@ void AdvancedAIPlayer::adjustToolProduction()
             for(const Tool t : helpers::enumRange<Tool>())
                 ts[t] = t == Tool::PickAxe ? 10 : std::min(ts[t], kOtherTools);
         }
-        if(crucibleFirst)
+        if(crucibleFirst || smelterNeedsCrucible())
             ts[Tool::Crucible] = 10;
     }
 
