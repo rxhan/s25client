@@ -135,9 +135,10 @@ private:
     bool isNearBlockingTree(MapPoint pt) const;
 
     // ---- Sparsamer Umgang mit Bauplätzen (AdvancedAIPlayerSpace.cpp) ----
-    /// Brunnen nach vorhandenen Abnehmern und übrigem Wasser
-    int wantedWells() const;
-    /// Abnehmer von Wasser ohne eigenen Brunnen, sonst alle
+    int countWaterConsumers() const;
+    /// Brunnen nach vorhandenen und geplanten Abnehmern und übrigem Wasser
+    int wantedWells(int plannedConsumers) const;
+    /// Abnehmer von Wasser ohne eigenen Brunnen, sonst alle. Gibt es keine, die Mühlen oder Höfe
     std::vector<MapPoint> wellCenters() const;
     /// Reißt den abgelegensten Brunnen ab, wenn viel Wasser übrig ist
     void giveUpNeedlessWell();
