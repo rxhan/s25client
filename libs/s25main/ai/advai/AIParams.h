@@ -87,7 +87,12 @@ struct AIParams
     int woodScarce = 10;         // bei weniger Holz in Aussicht zählt für Holzfäller und Förster nicht mehr der Weg
     int woodReserve = 6;         // so viele Bretter müssen nach einem anderen Bau noch in Aussicht sein
     int foresterMinSpots = 8;    // so viele Pflanzplätze braucht ein neuer Förster wirklich
-    int foresterMinCapacity = 6; // mit weniger Bäumen und Pflanzplätzen im Umkreis lohnt ein Förster nicht mehr
+    int woodcuttersPerForester = 2;    // Holzfäller je Förster auf der ganzen Karte. Mit 3 fehlt bald Holz
+    int foresterMinWoodcutters = 2;    // so viele Holzfäller braucht jeder Förster in seinem Umkreis, 0 = egal
+    int foresterWoodcutterShare = 100; // ... und dieser Anteil daran in Prozent, wenn andere Förster sie mitversorgen
+    int woodcutterAtForester = 300;    // so viel zählt ein Platz bei einem Förster mehr, dem Holzfäller fehlen
+    int giveUpLonelyForesters = 1;     // Förster abreißen, bei denen dauerhaft niemand fällt
+    int foresterMinCapacity = 6;   // mit weniger Bäumen und Pflanzplätzen im Umkreis lohnt ein Förster nicht mehr
     int foresterKeepCapacity = 14; // andere Gebäude lassen einem Förster mindestens so viele Bäume und Pflanzplätze
     int spareBoardsReserve = 10;   // so viele freie Bretter behält die KI, wenn ein Verbündeter welche braucht
     int smallMapArea = 4096;       // Karten mit Fläche x*y < diesem Wert gelten als "sehr klein"
@@ -412,6 +417,11 @@ private:
         getI("woodScarce", p.woodScarce);
         getI("woodReserve", p.woodReserve);
         getI("foresterMinSpots", p.foresterMinSpots);
+        getI("woodcuttersPerForester", p.woodcuttersPerForester);
+        getI("foresterMinWoodcutters", p.foresterMinWoodcutters);
+        getI("foresterWoodcutterShare", p.foresterWoodcutterShare);
+        getI("woodcutterAtForester", p.woodcutterAtForester);
+        getI("giveUpLonelyForesters", p.giveUpLonelyForesters);
         getI("foresterMinCapacity", p.foresterMinCapacity);
         getI("foresterKeepCapacity", p.foresterKeepCapacity);
         getI("spareBoardsReserve", p.spareBoardsReserve);

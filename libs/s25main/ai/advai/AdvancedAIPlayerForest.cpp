@@ -475,6 +475,75 @@ int AdvancedAIPlayer::foresterValue(MapPoint pos) const
     return static_cast<int>(value) + (hasWoodcutter ? kWoodcutterBonus : 0);
 }
 
+double AdvancedAIPlayer::woodcuttersAtForester(const MapPoint pos) const
+{
+    const unsigned radius = nofFarmhand::getWorkRadius(ggs, Job::Forester);
+    const std::vector<MapPoint> foresters = positionsOf(BuildingType::Forester);
+    double result = 0;
+    for(const MapPoint woodcutter : positionsOf(BuildingType::Woodcutter))
+    {
+        if(gwb.calcDistance(pos, woodcutter) > radius)
+            continue;
+        const auto numOthers = helpers::countIf(
+          foresters, [&](MapPoint other) { return other != pos && gwb.calcDistance(other, woodcutter) <= radius; });
+        result += 1. / static_cast<double>(1 + numOthers);
+    }
+    return result;
+}
+
+bool AdvancedAIPlayer::hasEnoughWoodcutters(const MapPoint foresterPos) const
+{
+    const int minWoodcutters = AIParams::get().foresterMinWoodcutters;
+    if(minWoodcutters <= 0)
+        return true;
+    // Fehlt Holz, zählt jeder Baum. Mit nur einem Holzfäller genügt dieser
+    const int needed = isWoodShort() || isWoodScarce() ? 1 : minWoodcutters;
+    const unsigned radius = nofFarmhand::getWorkRadius(ggs, Job::Forester);
+    const auto numNear = helpers::countIf(positionsOf(BuildingType::Woodcutter), [&](MapPoint woodcutter) {
+        return gwb.calcDistance(foresterPos, woodcutter) <= radius;
+    });
+    if(static_cast<int>(numNear) < std::min(needed, total(BuildingType::Woodcutter)))
+        return false;
+    constexpr double kRounding = 0.01; // Summe von Brüchen
+    return std::min(needed, total(BuildingType::Woodcutter)) < minWoodcutters
+           || woodcuttersAtForester(foresterPos) + kRounding >= AIParams::get().foresterWoodcutterShare / 100.;
+}
+
+bool AdvancedAIPlayer::isNearLonelyForester(const MapPoint woodcutterPos) const
+{
+    const unsigned radius = nofFarmhand::getWorkRadius(ggs, Job::Forester);
+    return helpers::containsIf(positionsOf(BuildingType::Forester), [&](MapPoint forester) {
+        return gwb.calcDistance(forester, woodcutterPos) <= radius
+               && woodcuttersAtForester(forester) < AIParams::get().foresterMinWoodcutters;
+    });
+}
+
+void AdvancedAIPlayer::giveUpLonelyForester()
+{
+    constexpr unsigned kLonelyGF = 6000; // so lange kann noch ein Holzfäller dazukommen
+    constexpr double kFewWoodcutters = 0.9;
+    std::map<unsigned, unsigned> lonely;
+    const nobUsual* useless = nullptr;
+    if(AIParams::get().giveUpLonelyForesters != 0 && openingPlaced_ && !isWoodShort() && !isWoodScarce()
+       && countBuildings(BuildingType::Forester) > 1)
+    {
+        for(const nobUsual* forester : aii.getBuildings(BuildingType::Forester))
+        {
+            if(woodcuttersAtForester(forester->getPos()) >= kFewWoodcutters)
+                continue;
+            const unsigned idx = gwb.getIdx(forester->getPos());
+            const auto it = lonelyForesters_.find(idx);
+            const unsigned since = it == lonelyForesters_.end() ? currentGF_ : it->second;
+            lonely[idx] = since;
+            if(currentGF_ - since >= kLonelyGF)
+                useless = forester;
+        }
+    }
+    lonelyForesters_ = std::move(lonely);
+    if(useless)
+        aii.DestroyBuilding(useless->getPos());
+}
+
 int AdvancedAIPlayer::reachableWood() const
 {
     if(reachableWoodGF_ == currentGF_)
@@ -629,6 +698,8 @@ void AdvancedAIPlayer::manageWoodSupply()
     idleForesters_ = std::move(idle);
     if(useless)
         aii.DestroyBuilding(useless->getPos());
+    else
+        giveUpLonelyForester();
 
     // Jedes Brett, das jetzt noch auf eine andere Baustelle geht, fehlt für den nächsten Holzfäller
     const bool isOpening = !openingPlaced_ && currentGF_ < kOpeningGF && total(BuildingType::Woodcutter) > 0;
