@@ -1677,32 +1677,6 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIFillsHarborGarrisonsWithIdleArmy, HomeHarborFi
     BOOST_TEST(isFilled());
 }
 
-// Nobody can walk from the headquarters to a conquered building without a road, so that is no reason to stay at home
-BOOST_FIXTURE_TEST_CASE(AdvancedAIFillsHarborGarrisonsInSpiteOfCutOffBuilding, HomeHarborFixture)
-{
-    const MapPoint enemyHqPos = world.getPlayer(1 - curPlayer).getHQPos();
-    const std::vector<MapPoint> pts = world.getPointsInRadius(enemyHqPos, BASE_ATTACKING_DISTANCE);
-    const auto itConqueredPos = helpers::findIf(pts, [&](const MapPoint pt) {
-        return world.getNode(pt).owner == 0 && canUseBq(world.getNode(pt).bq, BuildingQuality::Hut);
-    });
-    BOOST_TEST_REQUIRE((itConqueredPos != pts.end()));
-    const MapPoint conqueredPos = *itConqueredPos;
-    occupy(BuildingType::Barracks, conqueredPos);
-    const auto isAtFront = [&] {
-        const auto* conquered = world.getSpecObj<nobMilitary>(conqueredPos);
-        return conquered && conquered->getFrontierDistance() == FrontierDistance::Near;
-    };
-    BOOST_TEST_REQUIRE(isAtFront());
-    const GamePlayer& player = world.getPlayer(curPlayer);
-    const auto isFilled = [&] { return player.getMilitarySetting(6) == MILITARY_SETTINGS_SCALE[6]; };
-    runUntil(500, [] { return false; });
-    BOOST_TEST(!isFilled());
-    addGoods(60);
-    runUntil(1000, isFilled);
-    BOOST_TEST(isFilled());
-    BOOST_TEST(isAtFront());
-}
-
 BOOST_FIXTURE_TEST_CASE(AdvancedAIKeepsFortressAtHarbor, HomeHarborFixture)
 {
     addGoods(0);

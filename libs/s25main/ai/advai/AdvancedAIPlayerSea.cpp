@@ -186,10 +186,8 @@ bool AdvancedAIPlayer::fightsFromHarbors() const
     const int minIdle = AIParams::get().harborArmy;
     return minIdle > 0 && allowsSeaAttacks() && ggs.isEnabled(AddonId::SEA_ATTACK) && !aii.getHarbors().empty()
            && idleSoldiers() >= minIdle
-           && !helpers::containsIf(aii.getMilitaryBuildings(), [&](const nobMilitary* building) {
-                  // Zu eroberten Gebäuden jenseits des Wassers kommt aus den Lagern ohnehin niemand
-                  return building->getFrontierDistance() == FrontierDistance::Near
-                         && isFlagConnected(building->getFlagPos());
+           && !helpers::containsIf(aii.getMilitaryBuildings(), [](const nobMilitary* building) {
+                  return building->getFrontierDistance() == FrontierDistance::Near;
               });
 }
 
