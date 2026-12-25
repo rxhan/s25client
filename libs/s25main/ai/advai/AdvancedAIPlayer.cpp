@@ -2689,12 +2689,23 @@ void AdvancedAIPlayer::joinRoadNetworks()
     const nobBaseWarehouse* main = aii.getHeadquarter();
     if(!main)
         main = warehouses.front();
-    const std::set<const noRoadNode*> mainNetwork = connectedNodes({main->getFlag()}, {});
+    // Jenseits des Meers kommt der Nachschub über einen Hafen
+    std::vector<const nobBaseWarehouse*> suppliers{main};
+    for(const nobHarborBuilding* harbor : aii.getHarbors())
+        if(!onSameLand(harbor->getPos(), main->getPos()))
+            suppliers.push_back(harbor);
+    std::vector<const noRoadNode*> supplierFlags;
+    for(const nobBaseWarehouse* supplier : suppliers)
+        supplierFlags.push_back(supplier->getFlag());
+    const std::set<const noRoadNode*> suppliedNetwork = connectedNodes(supplierFlags, {});
     for(const nobBaseWarehouse* wh : warehouses)
     {
-        if(mainNetwork.count(wh->getFlag()) != 0 || !onSameLand(wh->getPos(), main->getPos()))
+        if(suppliedNetwork.count(wh->getFlag()) != 0
+           || std::none_of(suppliers.begin(), suppliers.end(), [&](const nobBaseWarehouse* supplier) {
+                  return onSameLand(wh->getPos(), supplier->getPos());
+              }))
             continue;
-        if(joinRoadNetworks(connectedNodes({wh->getFlag()}, {}), mainNetwork))
+        if(joinRoadNetworks(connectedNodes({wh->getFlag()}, {}), suppliedNetwork))
             return;
     }
 }

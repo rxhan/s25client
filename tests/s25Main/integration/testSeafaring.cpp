@@ -1673,6 +1673,56 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIConnectsRoadsOfGarrisonToHarbor, SeaWorldWithG
     BOOST_TEST(isConnected());
 }
 
+// Nothing would ever arrive in a storehouse overseas that has no road to the harbor there
+BOOST_FIXTURE_TEST_CASE(AdvancedAIConnectsStorehouseToHarborOverseas, SeaWorldWithGCExecution<2>)
+{
+    initGameRNG();
+    ggs.setSelection(AddonId::SEA_ATTACK, 0);
+    const MapPoint hqPos = world.getPlayer(curPlayer).getHQPos();
+    // Separate the land at the top from the rest, so only ships reach the other harbor spots
+    const auto water = world.getNode(MapPoint(0, 0)).t1;
+    for(const MapCoord y : {hqPos.y + 10, hqPos.y + 11, hqPos.y + 12})
+    {
+        for(MapPoint pt(0, y); pt.x < world.getWidth(); ++pt.x)
+            world.getNodeWriteable(pt).t1 = world.getNodeWriteable(pt).t2 = water;
+    }
+    world.initAfterLoad();
+    MapPoint harborPos = MapPoint::invalid();
+    for(const HarborId harborId : helpers::idRange<HarborId>(world.getNumHarborPoints()))
+    {
+        const MapPoint pt = world.getHarborPoint(harborId);
+        if(world.getNode(pt).owner == 0 && !world.findHumanPath(hqPos, pt))
+            harborPos = pt;
+    }
+    BOOST_TEST_REQUIRE(harborPos.isValid());
+    const auto* harbor = static_cast<const nobHarborBuilding*>(
+      BuildingFactory::createBuilding(world, BuildingType::HarborBuilding, harborPos, curPlayer, Nation::Romans));
+    world.initAfterLoad();
+    const std::vector<MapPoint> candidates = world.getPointsInRadius(harborPos, 7);
+    const auto storehousePos = helpers::findIf(candidates, [&](const MapPoint pt) {
+        return world.calcDistance(pt, harborPos) >= 4 && canUseBq(world.getBQ(pt, curPlayer), BuildingQuality::House)
+               && !findRoadPath(world.getNeighbour(pt, Direction::SouthEast), harbor->getFlagPos(), world).empty();
+    });
+    BOOST_TEST_REQUIRE((storehousePos != candidates.end()));
+    const auto* storehouse = static_cast<const nobBaseWarehouse*>(
+      BuildingFactory::createBuilding(world, BuildingType::Storehouse, *storehousePos, curPlayer, Nation::Romans));
+    world.initAfterLoad();
+
+    const auto isConnected = [&] {
+        return world.getRoadPathFinder().pathExists(*storehouse->getFlag(), *harbor->getFlag(), false);
+    };
+    BOOST_TEST_REQUIRE(!isConnected());
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    for(unsigned gf = 0; gf < 5000 && !isConnected(); gf++)
+    {
+        em.executeNextGF();
+        ai.runGF(em.getCurrentGF(), true);
+        for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+            gc->execute(world, curPlayer);
+    }
+    BOOST_TEST(isConnected());
+}
+
 namespace {
 /// Our harbor stands next to the headquarters, the enemy is far away but reachable by land and sea
 struct HomeHarborFixture : SeaWorldWide
