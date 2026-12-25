@@ -4490,7 +4490,12 @@ void AdvancedAIPlayer::adjustDistribution()
             else if(building == BuildingType::IronMine)
                 value = share(building, GoodType::IronOre);
             else if(building == BuildingType::GoldMine)
+            {
                 value = share(building, GoodType::Gold);
+                // Die ersten Münzen entscheiden frühe Kämpfe, und bei wenig Essen geht das Goldbergwerk sonst leer aus
+                if(stock(GoodType::Gold) < kUnusedOre)
+                    value = std::max(value, P.goldFoodShare);
+            }
         } else if(good == GoodType::Iron && building == BuildingType::Metalworks && P.toolIronShare > 0)
             value = std::min(P.toolIronShare, kMaxShare); // sonst kommen Sensen, Bögen und Angeln zu spät
         else if(good == GoodType::Ham && building == BuildingType::Skinner && usesLeather())

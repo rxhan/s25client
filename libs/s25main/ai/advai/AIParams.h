@@ -164,6 +164,7 @@ struct AIParams
     int keepMinerForIron = 1;  // einen Bergmann für das erste Eisenbergwerk freihalten, auch bevor es einen Platz gibt
     int earlyGoldMine = 1;     // einen Bergmann für das erste Goldbergwerk freihalten
     int minersForNextGold = 8; // ... und ab so vielen Bergleuten auch für jedes weitere gewünschte, 0 = nie
+    int goldFoodShare = 10;    // so viel Nahrung bekommt Gold mindestens (Kohle 10), 0 = nach Zahl der Bergwerke
     int mintPerGoldMine = 1;   // eine Münzprägerei je Goldbergwerk statt einer für zwei
     int cruciblesForIron = 2;  // so viele Schmelztiegel lassen die Münzprägereien den Eisenschmelzen übrig
     int coalForReachableIron = 1;       // Kohlebergwerke nur für Eisen planen, das es im eigenen Land gibt, 0 = aus
@@ -507,6 +508,7 @@ private:
         getI("earlyGoldMine", p.earlyGoldMine);
         getI("minersForNextGold", p.minersForNextGold);
         getI("mintPerGoldMine", p.mintPerGoldMine);
+        getI("goldFoodShare", p.goldFoodShare);
         getI("cruciblesForIron", p.cruciblesForIron);
         getI("claimFirstIron", p.claimFirstIron);
         getI("ironDespiteFewSoldiers", p.ironDespiteFewSoldiers);
