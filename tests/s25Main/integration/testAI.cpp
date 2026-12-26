@@ -4036,6 +4036,9 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIMovesWoodcutterForMilitary, DistantMilitarySit
     const std::vector<Position> hutOffsets{Position(-4, 0), Position(-2, -3), Position(1, -4),
                                            Position(-2, 3), Position(1, 4),   Position(3, -2)};
     auto* hq = world.getSpecObj<nobBaseWarehouse>(hqPos);
+    // The carriers of the road have to be gone before the HQ gets cleared
+    for(unsigned gf = 0; gf < 1000; gf++)
+        em.executeNextGF();
     hq->clear();
     GoodsAndPeopleCounts goods;
     goods.goods[GoodType::Boards] = 250;
