@@ -224,6 +224,7 @@ struct AIParams
     int siteClearers = 3;          // so viele Hütten je Art machen Plätze für Militärgebäude frei, 0 = aus
     int movingHutBoards = 100;    // ab so vielen übrigen Brettern zieht dafür notfalls eine andere Hütte um, 0 = aus
     int giveUpForMilitary = 1;    // ... und Betriebe weichen, wenn sonst nirgends Platz ist
+    int pauseHemmedForester = 1;  // ... und Förster pflanzen dort nichts, solange genug Bretter da sind
     int hubMinPrivates = 10;      // so viele Gefreite braucht es, damit sich eine Kaserne lohnt
     int privatesPerGoldMine = 40; // je so viele unbeförderte Soldaten ein Goldbergwerk mehr, 0 = aus
     int goldLandWeight = 3;       // Zuschlag je Goldfeld beim Expandieren, solange ein Goldbergwerk fehlt
@@ -573,6 +574,7 @@ private:
         getI("siteClearers", p.siteClearers);
         getI("movingHutBoards", p.movingHutBoards);
         getI("giveUpForMilitary", p.giveUpForMilitary);
+        getI("pauseHemmedForester", p.pauseHemmedForester);
         getI("boardsForSoldiers", p.boardsForSoldiers);
         getI("beerForSoldiers", p.beerForSoldiers);
         getI("foodForSoldiers", p.foodForSoldiers);

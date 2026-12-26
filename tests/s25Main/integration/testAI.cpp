@@ -4019,6 +4019,27 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpOnlySawmillForFirstMilitary, SingleMili
     BOOST_TEST(runUntilExpanded(30000));
 }
 
+// Foresters would plant trees on the only spot again and again
+BOOST_FIXTURE_TEST_CASE(AdvancedAIPausesForesterWhenHemmedIn, SingleMilitarySiteFixture)
+{
+    for(const MapPoint pt : world.getPointsInRadiusWithCenter(sitePos, 2))
+        if(!world.getNode(pt).obj)
+            world.setNO(pt, new noTree(pt, 0, 3));
+    BOOST_TEST_REQUIRE(BuildingFactory::createBuilding(
+      world, BuildingType::Sawmill, world.makeMapPoint(hqPos - Position(4, 0)), curPlayer, Nation::Romans));
+    for(const Position offset : {Position(-3, 3), Position(-3, -3)})
+        BOOST_TEST_REQUIRE(BuildingFactory::createBuilding(
+          world, BuildingType::Woodcutter, world.makeMapPoint(hqPos + offset), curPlayer, Nation::Romans));
+    const auto* forester = static_cast<const nobUsual*>(BuildingFactory::createBuilding(
+      world, BuildingType::Forester, world.makeMapPoint(hqPos + Position(3, 2)), curPlayer, Nation::Romans));
+    BOOST_TEST_REQUIRE(forester);
+    world.initAfterLoad();
+    BOOST_TEST(runUntil(10000, [&] { return forester->isProductionDisabled(); }));
+    // With the new land there is no reason to pause anymore
+    BOOST_TEST(runUntilExpanded(30000));
+    BOOST_TEST(runUntil(10000, [&] { return !forester->isProductionDisabled(); }));
+}
+
 // There are already enough woodcutters but none of them is close
 BOOST_FIXTURE_TEST_CASE(AdvancedAIClearsTreesForMilitary, DistantMilitarySiteFixture)
 {
