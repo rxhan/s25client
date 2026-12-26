@@ -777,6 +777,41 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIOrdersBowsBeforeScythes, BiggerWorldWithGCExec
     BOOST_TEST(player.getToolsOrdered(Tool::Bow) >= 1u);
 }
 
+// Without foresters the woodcutters run out of trees, but the shovel used to be ordered nearly last
+BOOST_FIXTURE_TEST_CASE(AdvancedAIOrdersShovelForMissingForester, BiggerWorldWithGCExecution)
+{
+    ggs.setSelection(AddonId::TOOL_ORDERING, 1);
+    // Many other tools are missing too
+    GoodsAndPeopleCounts goods;
+    goods.goods[GoodType::Saw] = 10;
+    goods.goods[GoodType::Axe] = 10;
+    goods.people[Job::Helper] = 100;
+    world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
+    for(const auto& [type, offset] :
+        std::initializer_list<std::pair<BuildingType, Position>>{{BuildingType::Metalworks, {4, 0}},
+                                                                 {BuildingType::Sawmill, {-4, 0}},
+                                                                 {BuildingType::Woodcutter, {-3, 4}},
+                                                                 {BuildingType::Woodcutter, {3, 4}}})
+    {
+        BOOST_TEST_REQUIRE(
+          BuildingFactory::createBuilding(world, type, world.makeMapPoint(hqPos + offset), curPlayer, Nation::Romans));
+    }
+    const GamePlayer& player = world.getPlayer(curPlayer);
+    const auto isAnyOrdered = [&]() {
+        return helpers::containsIf(helpers::enumRange<Tool>(),
+                                   [&](const Tool tool) { return player.getToolsOrdered(tool) > 0; });
+    };
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    for(unsigned gf = 0; gf < 3000 && !isAnyOrdered(); gf++)
+    {
+        em.executeNextGF();
+        ai.runGF(em.getCurrentGF(), true);
+        for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+            gc->execute(world, curPlayer);
+    }
+    BOOST_TEST(player.getToolsOrdered(Tool::Shovel) > 0u);
+}
+
 // The metalworks picks orders at random, so the crucible for the next smelter may come very late while ore piles up
 BOOST_FIXTURE_TEST_CASE(AdvancedAIPrefersCrucibleIfOreIsLeft, BiggerWorldWithGCExecution)
 {
@@ -855,7 +890,6 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIStopsMetalworksWithoutToolDemand, BiggerWorldW
 // Without miners there is neither iron nor gold, so the first iron is used for pickaxes
 BOOST_FIXTURE_TEST_CASE(AdvancedAIPausesArmoryForFirstMiners, BiggerWorldWithGCExecution)
 {
-    ggs.startWares = StartWares::VLow; // Otherwise the armory also waits for other tools
     auto* hq = world.getSpecObj<nobBaseWarehouse>(hqPos);
     BOOST_TEST_REQUIRE(hq);
     const MapPoint armoryPos = world.makeMapPoint(hqPos + Position(4, 0));
@@ -872,11 +906,12 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIPausesArmoryForFirstMiners, BiggerWorldWithGCE
     hq->addToInventory(goods, true);
 
     advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    constexpr unsigned elapsedGFs = 72000; // Before that the armory also waits for other tools
     const auto runUntilDisabledIs = [&](const bool disabled) {
         for(unsigned gf = 0; gf < 3000 && armory->isProductionDisabled() != disabled; gf++)
         {
             em.executeNextGF();
-            ai.runGF(em.getCurrentGF(), true);
+            ai.runGF(em.getCurrentGF() + elapsedGFs, true);
             for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
                 gc->execute(world, curPlayer);
         }
@@ -900,7 +935,7 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIPausesArmoryForFirstMiners, BiggerWorldWithGCE
     BOOST_TEST(runUntilDisabledIs(false));
 }
 
-// More workplaces first yield more weapons later, unless soldiers are needed for the first land
+// More workplaces first yield more weapons later, but in the end the weapons are needed anyway
 BOOST_FIXTURE_TEST_CASE(AdvancedAIGrowsEconomyBeforeWeapons, BiggerWorldWithGCExecution)
 {
     GoodsAndPeopleCounts goods;
@@ -915,11 +950,12 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIGrowsEconomyBeforeWeapons, BiggerWorldWithGCEx
 
     const BuildingRegister& blds = world.getPlayer(curPlayer).getBuildingRegister();
     advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    unsigned elapsedGFs = 0;
     const auto buildsArmory = [&]() {
         for(unsigned gf = 0; gf < 3000; gf++)
         {
             em.executeNextGF();
-            ai.runGF(em.getCurrentGF(), true);
+            ai.runGF(em.getCurrentGF() + elapsedGFs, true);
             for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
                 gc->execute(world, curPlayer);
             if(containsBldType(blds.getBuildingSites(), BuildingType::Armory))
@@ -927,10 +963,13 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIGrowsEconomyBeforeWeapons, BiggerWorldWithGCEx
         }
         return false;
     };
-    ggs.startWares = StartWares::Low;
-    BOOST_TEST(!buildsArmory());
-    BOOST_TEST(!blds.getBuildingSites().empty());
-    ggs.startWares = StartWares::VLow;
+    for(const StartWares wares : {StartWares::Low, StartWares::VLow})
+    {
+        ggs.startWares = wares;
+        BOOST_TEST(!buildsArmory());
+        BOOST_TEST(!blds.getBuildingSites().empty());
+    }
+    elapsedGFs = 72000;
     BOOST_TEST(buildsArmory());
 }
 
