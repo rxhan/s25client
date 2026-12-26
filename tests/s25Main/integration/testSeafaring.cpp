@@ -2256,22 +2256,19 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIMakesHammerForShipwrightDespiteScarceSoldiers,
 BOOST_FIXTURE_TEST_CASE(AdvancedAIMakesRoomForFirstShipyard, HomeHarborFixture)
 {
     const auto addBuilding = [&](const BuildingType type, const MapPoint center, const unsigned minDistance) {
-        for(const MapPoint pt : world.getPointsInRadius(center, 7))
-        {
-            if(world.calcDistance(pt, center) < minDistance
-               || !canUseBq(world.getBQ(pt, curPlayer), BuildingQuality::House))
-                continue;
-            BuildingFactory::createBuilding(world, type, pt, curPlayer, Nation::Romans);
-            world.recalcBQAroundPointBig(pt);
-            return pt;
-        }
-        return MapPoint::invalid();
+        const auto points = world.getPointsInRadius(center, 7);
+        const auto it = helpers::findIf(points, [&](const MapPoint pt) {
+            return world.calcDistance(pt, center) >= minDistance
+                   && canUseBq(world.getBQ(pt, curPlayer), BuildingQuality::House);
+        });
+        BOOST_TEST_REQUIRE((it != points.end()));
+        BuildingFactory::createBuilding(world, type, *it, curPlayer, Nation::Romans);
+        world.recalcBQAroundPointBig(*it);
+        return *it;
     };
     const MapPoint sawmillPos = addBuilding(BuildingType::Sawmill, harborPos, 4);
     const MapPoint metalworksPos = addBuilding(BuildingType::Metalworks, harborPos, 3);
-    BOOST_TEST_REQUIRE(sawmillPos.isValid());
-    BOOST_TEST_REQUIRE(metalworksPos.isValid());
-    BOOST_TEST_REQUIRE(addBuilding(BuildingType::Sawmill, hqPos, 4).isValid());
+    addBuilding(BuildingType::Sawmill, hqPos, 4);
     const auto flagOf = [&](const MapPoint pt) { return world.getNeighbour(pt, Direction::SouthEast); };
     for(const MapPoint pt : {hqPos, sawmillPos})
     {
