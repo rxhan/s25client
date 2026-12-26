@@ -277,6 +277,12 @@ private:
     int minableOre(BuildingType bt, MapPoint pt) const;
     /// Freie eigene Bergbauplätze, unter denen dieses Erz liegt
     int mineableSpots(AIResource res) const;
+    /// Weitere Schmieden für Eisen und Kohle, die ungenutzt im Lager liegen
+    int armoriesForUnusedIron() const;
+    /// Für diese Schmieden fehlt noch ein Waffenschmied
+    bool armoryNeedsHammer() const;
+    /// Setzt eine solche Schmiede vor allen anderen Gebäuden oder legt die Steine dafür zurück
+    void reserveStonesForArmory();
     unsigned estimateWarehouseRoadDistance(MapPoint bldPos) const;
     int countNearbyBuildings(MapPoint pt, unsigned radius) const;
     int countNearbyOwnTerritory(MapPoint pt, unsigned radius) const;
@@ -500,6 +506,17 @@ private:
     void managePromotionHub();
     /// Am besten geeignetes Gebäude für die Kaserne oder nullptr, wenn sich keine lohnt.
     const nobMilitary* findPromotionHub() const;
+    /// Bleibt die Kaserne auch mit wenigen Gefreiten bestehen? S. AIParams::steadyHub
+    bool keepsPromotionHub() const;
+    /// Woher die Kaserne Soldaten bekommt, solange Münzen auf sie warten
+    struct HubSupply
+    {
+        int storedCoins = 0, storedPrivates = 0, storedGenerals = 0;           ///< in den Lagern
+        std::array<bool, NUM_SOLDIER_RANKS> isNeeded{};                        ///< Dienstgrade, die ihr fehlen
+        std::array<std::vector<const nobMilitary*>, NUM_SOLDIER_RANKS> donors; ///< geben je einen davon ab
+        std::vector<const nobMilitary*> replacedByGeneral; ///< tauschen den letzten Soldaten gegen einen General
+    };
+    HubSupply planHubSupply(const nobMilitary& hub) const;
 
     // ---- Leder- und Weinwirtschaft (Addons, AdvancedAIPlayerAddons.cpp) ----
     bool usesLeather() const;
@@ -855,6 +872,7 @@ private:
     int sawmillsToKeep_ = 0;                               ///< mit weniger Sägewerken geht ein neues vor (0 bis 2)
     bool openingPlaced_ = false; ///< alle Gebäude des Eröffnungsplans gesetzt (oder nicht setzbar)
     int mineBoardReserve_ = 0;   // Bretter für das erste Eisen- und das erste Kohlebergwerk
+    int armoryStoneReserve_ = 0; // Steine für die nächste Schmiede, wenn Eisen ungenutzt liegt
     int openingBoardReserve_ = 0, openingStoneReserve_ = 0; ///< Material für noch nicht gesetzte Plangebäude
     // ---- Holz-Ressourcen-Survey (vor dem ersten Bau + jeden Ökonomie-Takt neu) ----
     bool smallMap_ = false;   ///< sehr kleine Karte -> genügsame Holzkette (Wege-Engpass)
@@ -865,6 +883,7 @@ private:
     MapPoint upgradeBldPos_ = MapPoint::invalid();
     /// Kaserne, s. managePromotionHub
     MapPoint promotionHubPos_ = MapPoint::invalid();
+    unsigned lastHubCoinsGF_ = 0; ///< zuletzt gab es Münzen
     /// Orte erschöpfter Fischgründe (Fische regenerieren sich nicht!). Hier bzw. in
     /// Arbeitsradius-Nähe wird KEINE neue Fischerhütte mehr gebaut.
     std::vector<MapPoint> depletedFishSpots_;
