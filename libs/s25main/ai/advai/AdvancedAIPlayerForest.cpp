@@ -15,6 +15,7 @@
 #include "ai/AIInterface.h"
 #include "buildings/noBuildingSite.h"
 #include "buildings/nobHQ.h"
+#include "buildings/nobHarborBuilding.h"
 #include "buildings/nobMilitary.h"
 #include "buildings/nobUsual.h"
 #include "figures/nofForester.h"
@@ -56,8 +57,15 @@ bool AdvancedAIPlayer::isBuildableWithoutObstacles(MapPoint pt) const
 std::vector<MapPoint> AdvancedAIPlayer::positionsOf(BuildingType bt) const
 {
     std::vector<MapPoint> result;
-    for(const nobUsual* bld : aii.getBuildings(bt))
-        result.push_back(bld->getPos());
+    if(bt == BuildingType::HarborBuilding)
+    {
+        for(const nobHarborBuilding* harbor : aii.getHarbors())
+            result.push_back(harbor->getPos());
+    } else
+    {
+        for(const nobUsual* bld : aii.getBuildings(bt))
+            result.push_back(bld->getPos());
+    }
     for(const noBuildingSite* site : aii.getBuildingSites())
         if(site->getBuildingType() == bt)
             result.push_back(site->getPos());

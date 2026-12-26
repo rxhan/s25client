@@ -90,6 +90,7 @@ struct AIParams
     int scoutsForShips = 1;     // Sobald ein Hafen steht, gehen die Erkunder für ein Schiff vor Jägern
     int clearBridgehead = 1;    // Eroberte Militärgebäude abreißen, die am Brückenkopf den Hafenplatz verbauen
     int recallShips = 2; // Schiffe zurückholen, die vor einer fremden Küste liegen und dort die Erkundung verhindern
+    int shipsPerSea = 2; // so viele Schiffe auf jedem Meer zum Gegner, Angriffe nur mit Schiff dort, 0 = aus
     int concentrateOverseas = 1; // Hinterland auch dann räumen, wenn die Front jenseits des Meeres liegt
     int reserveStock = 8;        // so viele Bretter und Steine auch in einem zweiten Lager halten, 0 = aus
     int replaceLastSawmill = 1;  // Bretter zuerst in ein neues Sägewerk, wenn fast alle verloren sind
@@ -149,11 +150,15 @@ struct AIParams
     // 1 = an (Default), 0 = nur ab hubMinPrivates (für A/B-Messung). "steadyHub0", "steadyHub1", ... legen es
     // für einen einzelnen Spieler fest.
     int steadyHub = 1;
+    int roadsAroundSites = 1; // nur Bauplätze, deren Straße auch neben dem fertigen Gebäude noch Platz hat, 0 = aus
     std::array<int, MAX_PLAYERS> playerSteadyHub = make_filled(1);
-    int coinSurplusLimit = 15;    // so viele Münzen oder Gold im Lager, mindestens eins je Gefreiten, 0 = surplusLimit
-    int denseFrom = 10;           // ab so vielen Militärgebäuden braucht jedes weitere mehrere Soldaten, 0 = aus
-    int denseSoldiers = 3;        // so viele sind es dann je weiterem Gebäude
-    int idleArmyGF = 6000;        // erreicht eine starke Armee so lange keinen Gegner, rückt sie trotzdem vor, 0 = aus
+    int coinSurplusLimit = 15; // so viele Münzen oder Gold im Lager, mindestens eins je Gefreiten, 0 = surplusLimit
+    int denseFrom = 10;        // ab so vielen Militärgebäuden braucht jedes weitere mehrere Soldaten, 0 = aus
+    int denseSoldiers = 3;     // so viele sind es dann je weiterem Gebäude
+    int idleArmyGF = 6000;     // erreicht eine starke Armee so lange keinen Gegner, rückt sie trotzdem vor, 0 = aus
+    int stalledArmyGF =
+      12000;                // wächst die Armee so lange nicht, nimmt sie ohne Gegner in Reichweite mehr Land, 0 = aus
+    int siegeCatapults = 3; // Katapulte, wenn trotz Übermacht kein Weg zum nahen Gegner führt, 0 = aus
     int idleGeneralsPct = 100;    // stark heißt: so viele Generäle je 100 Militärgebäude
     int idleSoldiers = 10;        // ab so vielen untätigen Soldaten in den Lagern rückt die Armee vor, 0 = aus
     int advanceStrengthPct = 130; // und nur, wenn sie im Vergleich zum stärksten Gegner so stark ist
@@ -311,6 +316,7 @@ struct AIParams
     int seaAttack = 1;           // 1 = Seeangriffe an (Default), 0 = aus (für A/B-Messung)
     int seaMinMilitary = 6;      // Hafen ab so vielen Militärgebäuden, wenn der Gegner nur per Schiff erreichbar ist
     int seaMinMilitaryLand = 15; // ... und sonst: an Land wird die Partie früher entschieden
+    int fullLandGF = 12000;      // ... oder ohne Platz so lange nach dem letzten Militärgebäude, 0 = aus
     int harborSpotClearing = 6; // ab so vielen Militärgebäuden Steine und Bäume vom ersten Hafenplatz räumen, 0 = aus
     int quarryAtHarborSpot = 1; // 1 = früh einen Steinbruch dorthin, wo er den ersten Hafenplatz freiräumt, 0 = aus
     int shipwrightFirst = 1;    // 1 = Hammer für den ersten Schiffsbauer vor anderem Werkzeug, 0 = der Reihe nach
@@ -459,6 +465,7 @@ private:
         getI("scoutsForShips", p.scoutsForShips);
         getI("clearBridgehead", p.clearBridgehead);
         getI("recallShips", p.recallShips);
+        getI("shipsPerSea", p.shipsPerSea);
         getI("concentrateOverseas", p.concentrateOverseas);
         getI("reserveStock", p.reserveStock);
         getI("woodScarce", p.woodScarce);
@@ -521,9 +528,12 @@ private:
         p.playerSteadyHub.fill(p.steadyHub);
         for(unsigned i = 0; i < p.playerSteadyHub.size(); ++i)
             getI(("steadyHub" + std::to_string(i)).c_str(), p.playerSteadyHub[i]);
+        getI("roadsAroundSites", p.roadsAroundSites);
         getI("denseFrom", p.denseFrom);
         getI("denseSoldiers", p.denseSoldiers);
         getI("idleArmyGF", p.idleArmyGF);
+        getI("stalledArmyGF", p.stalledArmyGF);
+        getI("siegeCatapults", p.siegeCatapults);
         getI("idleGeneralsPct", p.idleGeneralsPct);
         getI("idleSoldiers", p.idleSoldiers);
         getI("advanceStrengthPct", p.advanceStrengthPct);
@@ -666,6 +676,7 @@ private:
         getI("seaAttack", p.seaAttack);
         getI("seaMinMilitary", p.seaMinMilitary);
         getI("seaMinMilitaryLand", p.seaMinMilitaryLand);
+        getI("fullLandGF", p.fullLandGF);
         getI("harborSpotClearing", p.harborSpotClearing);
         getI("quarryAtHarborSpot", p.quarryAtHarborSpot);
         getI("shipwrightFirst", p.shipwrightFirst);

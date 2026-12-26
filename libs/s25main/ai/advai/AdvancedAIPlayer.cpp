@@ -231,6 +231,10 @@ void AdvancedAIPlayer::runGF(unsigned gf, bool gfisnwf)
     bool ranEconomy = false;
     if((gf + off) % P.econInterval == 0)
     {
+        const int armySize = soldiersAvailable();
+        if(armySize > lastArmySize_)
+            lastArmyGrowthGF_ = currentGF_;
+        lastArmySize_ = armySize;
         runEconomy();
         ranEconomy = true;
     }
@@ -2002,8 +2006,10 @@ bool AdvancedAIPlayer::placeNear(BuildingType bt, const std::vector<MapPoint>& c
         return false;
 
     const ChainInfo& ci = chainOf(bt);
-    const bool canSupplyOverseas = BuildingProperties::isMilitary(bt) || !hasEnoughSitesOverseas();
-    if(!BuildingProperties::isMilitary(bt) && !ci.isMine)
+    // Auch Katapulte dienen dem Angriff
+    const bool isMilitary = BuildingProperties::isMilitary(bt) || bt == BuildingType::Catapult;
+    const bool canSupplyOverseas = isMilitary || !hasEnoughSitesOverseas();
+    if(!isMilitary && !ci.isMine)
         reserveMilitarySpots();
     const bool mayUseMilitarySpot =
       (bt == BuildingType::Mint && isFirstMintUrgent()) || (bt == BuildingType::Brewery && isFirstBreweryUrgent());
@@ -2048,7 +2054,7 @@ bool AdvancedAIPlayer::placeNear(BuildingType bt, const std::vector<MapPoint>& c
         if(!canSupplyOverseas && !onSameLand(pt, startPositions_[playerId]))
             continue;
         if(isNearPendingSite(pt) || isReservedForHarbor(bt, pt) || !placementAllowed(bt, pt)
-           || (!BuildingProperties::isMilitary(bt)
+           || (!isMilitary
                && (isVacatedForMilitary(pt) || (!ci.isMine && !mayUseMilitarySpot && isReservedForMilitary(pt))))
            || (bt == BuildingType::Forester && (isNearClearing(pt) || isNearBlockingTree(pt) || isNearWayClearer(pt))))
             continue; // typ-spezifischer Freiraum/Abstand (z.B. Bauernhof)
@@ -2451,12 +2457,17 @@ bool AdvancedAIPlayer::placementAllowed(BuildingType bt, MapPoint pt) const
 
 bool AdvancedAIPlayer::placeAt(BuildingType bt, MapPoint pt, bool immediate, unsigned roadRadius)
 {
+    // Ein verbauter Hafenplatz ist nicht zu ersetzen
+    if(isReservedForHarbor(bt, pt))
+        return false;
+
     const MapPoint bldFlag = gwb.getNeighbour(pt, Direction::SouthEast);
 
     // 1) MACHBARKEIT prÃ¼fen: existiert Ã¼berhaupt eine sinnvolle Anbindung ans
     //    Netz? (Auswahl guter, anbindbarer PlÃ¤tze.)
     std::vector<Direction> probe;
-    const bool roadOk = planConnection(bldFlag, probe, nullptr, nullptr, roadRadius);
+    const bool roadOk = planConnection(bldFlag, probe, nullptr, nullptr, roadRadius,
+                                       AIParams::get().roadsAroundSites != 0 ? &bt : nullptr);
     if(!roadOk)
         return false; // nicht anbindbar -> Aufrufer probiert nÃ¤chsten Kandidaten
 
@@ -3008,7 +3019,7 @@ bool AdvancedAIPlayer::joinRoadNetworks(const std::set<const noRoadNode*>& netwo
 }
 
 bool AdvancedAIPlayer::planConnection(MapPoint bldFlag, std::vector<Direction>& outRoute, MapPoint* outTarget,
-                                      bool* outJunction, unsigned radius) const
+                                      bool* outJunction, unsigned radius, const BuildingType* newBuilding) const
 {
     const MapPoint whFlagPos = nearestWarehouseFlag(bldFlag);
     if(!whFlagPos.isValid())
@@ -3057,6 +3068,26 @@ bool AdvancedAIPlayer::planConnection(MapPoint bldFlag, std::vector<Direction>& 
         return false;
     };
 
+    std::vector<MapPoint> newBuildingPts;
+    if(newBuilding)
+    {
+        const MapPoint bldPos = gwb.getNeighbour(bldFlag, Direction::NorthWest);
+        newBuildingPts.push_back(bldPos);
+        if(BUILDING_SIZE[*newBuilding] == BuildingQuality::Castle
+           || BUILDING_SIZE[*newBuilding] == BuildingQuality::Harbor)
+        {
+            for(const Direction dir : {Direction::West, Direction::NorthWest, Direction::NorthEast})
+                newBuildingPts.push_back(gwb.getNeighbour(bldPos, dir));
+        }
+    }
+    const auto crossesNewBuilding = [&](const std::vector<Direction>& r) {
+        MapPoint cur = bldFlag;
+        return !newBuildingPts.empty() && helpers::containsIf(r, [&](const Direction dir) {
+            cur = gwb.getNeighbour(cur, dir);
+            return helpers::contains(newBuildingPts, cur);
+        });
+    };
+
     for(MapPoint pt : collectPoints(bldFlag, radius))
     {
         if(pt == bldFlag)
@@ -3101,9 +3132,13 @@ bool AdvancedAIPlayer::planConnection(MapPoint bldFlag, std::vector<Direction>& 
         unsigned length = 0;
         if(!aii.findFreePathForNewRoad(bldFlag, pt, &route, &length))
             continue;
+        if(crossesNewBuilding(route) && !findRoadAround(bldFlag, pt, newBuildingPts, route, length))
+            continue;
         if(blocksHarborSpot(bldFlag, route) && !findRoadAroundHarborSpots(bldFlag, pt, route, length))
             continue;
         avoidFarmland(bldFlag, pt, route, length);
+        if(crossesNewBuilding(route))
+            continue;
         const unsigned maxNon = routeFlaggable(route);
         if(maxNon > 2)
             continue;
@@ -3187,6 +3222,7 @@ void AdvancedAIPlayer::runExpansion()
     giveUpNeedlessLookoutTower();
     buildLookoutTower();
     manageCatapults();
+    buildSiegeCatapults();
 
     // Bis zu N MilitÃ¤rgebÃ¤ude pro Tick (Territorium schneller ausdehnen) â€“ tunebar.
     const int per = AIParams::get().expandPerTick + profile_.expandPerTickBonus;
@@ -3611,7 +3647,7 @@ void AdvancedAIPlayer::buildLookoutTower()
             for(const MapPoint pt : collectPoints(mb->getPos(), 8))
                 if(isInSight(pt, target) && aii.isOwnTerritory(pt)
                    && canUseBq(aii.getBuildingQuality(pt), BuildingQuality::Hut) && !isKnownUnreachable(pt)
-                   && !isNearPendingSite(pt))
+                   && !isNearPendingSite(pt) && !isReservedForHarbor(BuildingType::LookoutTower, pt))
                     spots.emplace_back(gwb.calcDistance(pt, target), pt);
         }
     }
@@ -3623,6 +3659,33 @@ void AdvancedAIPlayer::buildLookoutTower()
             break;
         unreachableSites_[gwb.getIdx(spots[i].second)] = currentGF_;
     }
+}
+
+void AdvancedAIPlayer::buildSiegeCatapults()
+{
+    // Verbaut der Gegner den einzigen Zugang mit einem Gebäude, kann ihn niemand mehr zu Fuß angreifen. Steht es nicht
+    // mehr, ist der Weg wieder frei
+    constexpr unsigned kNoContactGF = 12000;
+    const int maxCatapults = AIParams::get().siegeCatapults;
+    if(maxCatapults <= 0 || currentGF_ < std::max(lastContactGF_, lastAttackGF_) + kNoContactGF || !isSuperior()
+       || !aii.canBuildBuildingtype(BuildingType::Catapult) || !aii.canBuildCatapult()
+       || !canAfford(BuildingType::Catapult)
+       || countSites(BuildingType::Catapult) + countPendingSites(BuildingType::Catapult) > 0)
+        return;
+    std::vector<MapPoint> targets;
+    for(const nobBaseMilitary* target : findLandTargets())
+    {
+        if(BuildingProperties::isMilitary(target->getBuildingType()))
+            targets.push_back(target->getPos());
+    }
+    const auto& catapults = aii.getBuildings(BuildingType::Catapult);
+    const auto numInRange = std::count_if(catapults.begin(), catapults.end(), [&](const nobUsual* catapult) {
+        return helpers::containsIf(targets, [&](const MapPoint target) {
+            return gwb.calcDistance(catapult->getPos(), target) <= CATAPULT_MAX_TARGET_RANGE;
+        });
+    });
+    if(!targets.empty() && numInRange < maxCatapults)
+        placeNear(BuildingType::Catapult, targets, CATAPULT_MAX_TARGET_RANGE);
 }
 
 bool AdvancedAIPlayer::replaceUnmannedBuilding()
@@ -3809,6 +3872,10 @@ bool AdvancedAIPlayer::spreadsSoldiersTooThin() const
         return false;
     // Reicht kein Gebäude an den Gegner heran, braucht auch die stärkste Armee erst neue Gebäude
     const bool isIdle = P.idleArmyGF > 0 && currentGF_ - lastContactGF_ > static_cast<unsigned>(P.idleArmyGF);
+    // Ohne neue Waffen käme die Freigabe durch mehr Soldaten nie. Nur mehr Land bringt dann noch Erz und Kohle
+    if(isIdle && P.stalledArmyGF > 0 && currentGF_ - lastArmyGrowthGF_ > static_cast<unsigned>(P.stalledArmyGF)
+       && 2 * soldiersAvailable() >= 3 * numBuildings)
+        return false;
     return !isIdle || stock(Job::General) * 100 < P.idleGeneralsPct * numBuildings;
 }
 
@@ -4237,6 +4304,7 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
             if(placeAt(bt, c.second, false, isNearGap(c.second) ? kLongConnectRadius : kConnectRadius))
             {
                 placed = true;
+                lastMilitarySiteGF_ = currentGF_;
                 break;
             }
             unreachableSites_[gwb.getIdx(c.second)] = currentGF_;

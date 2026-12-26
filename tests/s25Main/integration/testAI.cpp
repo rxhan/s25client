@@ -39,6 +39,7 @@
 #include "world/MapLoader.h"
 #include "nodeObjs/noFlag.h"
 #include "nodeObjs/noGranite.h"
+#include "nodeObjs/noStaticObject.h"
 #include "nodeObjs/noTree.h"
 #include "gameTypes/GameTypesOutput.h"
 #include "gameTypes/GoodsAndPeopleArray.h"
@@ -4068,6 +4069,48 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIExpandsBeyondOutpostWithFewSoldiers, DistantMi
     world.initAfterLoad();
     BOOST_TEST_REQUIRE(world.getBQ(sitePos, curPlayer) >= BuildingQuality::Hut);
     BOOST_TEST(runUntilExpanded(20000));
+}
+
+// The only road from there would lead across the building itself
+BOOST_FIXTURE_TEST_CASE(AdvancedAIAvoidsSiteBlockingItsOwnRoad, SingleMilitarySiteFixture)
+{
+    const MapPoint flagPos = world.getNeighbour(sitePos, Direction::SouthEast);
+    for(const Direction dir :
+        {Direction::West, Direction::NorthEast, Direction::East, Direction::SouthEast, Direction::SouthWest})
+    {
+        const MapPoint pt = world.getNeighbour(flagPos, dir);
+        world.setNO(pt, new noStaticObject(pt, 500));
+    }
+    world.initAfterLoad();
+    BOOST_TEST_REQUIRE(world.getBQ(sitePos, curPlayer) >= BuildingQuality::Hut);
+    BOOST_TEST(!runUntil(20000, [&] { return world.getSpecObj<noBuildingSite>(sitePos) != nullptr; }));
+}
+
+// Without ore there are never more soldiers, only new land may bring some
+BOOST_FIXTURE_TEST_CASE(AdvancedAIExpandsWithStalledArmy, FrontFixture)
+{
+    // Too few soldiers for that many buildings, and each one is at the border
+    for(const int y : {-14, 14})
+    {
+        for(int x = -21; x <= 21; x += 6)
+            addMilitary(BuildingType::Barracks, world.makeMapPoint(hqPos + Position(x, y)), curPlayer, 1, 0);
+    }
+    RTTR_FOREACH_PT(MapPoint, world.getSize())
+        world.getNodeWriteable(pt).resources = Resource();
+    GoodsAndPeopleCounts goods;
+    goods.people[Job::Private] = 7;
+    world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
+    // Too strong to advance towards
+    goods.people[Job::General] = 30;
+    world.getSpecObj<nobBaseWarehouse>(world.getPlayer(curPlayer + 1).getHQPos())->addToInventory(goods, true);
+    world.initAfterLoad();
+    const auto& sites = world.getPlayer(curPlayer).getBuildingRegister().getBuildingSites();
+    const auto hasMilitarySite = [&] {
+        return helpers::containsIf(
+          sites, [](const noBuildingSite* site) { return BuildingProperties::isMilitary(site->getBuildingType()); });
+    };
+    BOOST_TEST(!runUntil(10000, hasMilitarySite));
+    BOOST_TEST(runUntil(5000, hasMilitarySite));
 }
 
 // Gold is worthless without a mint, even a long way is better than none at all
