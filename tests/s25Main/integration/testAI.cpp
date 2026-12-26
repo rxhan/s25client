@@ -49,6 +49,7 @@
 #include "gameTypes/VisualSettings.h"
 #include "gameData/BuildingConsts.h"
 #include "gameData/BuildingProperties.h"
+#include "gameData/JobConsts.h"
 #include "gameData/MilitaryConsts.h"
 #include "gameData/SettingTypeConv.h"
 #include "gameData/TerrainDesc.h"
@@ -3496,11 +3497,11 @@ struct FrontFixture : LargeWorldWithGCExecution2P
     const MapPoint hqPos;
     std::unique_ptr<AIPlayer> ai;
 
-    FrontFixture() : hqPos(world.getPlayer(curPlayer).getHQPos())
+    explicit FrontFixture(unsigned numStones = 200) : hqPos(world.getPlayer(curPlayer).getHQPos())
     {
         GoodsAndPeopleCounts goods;
         goods.goods[GoodType::Boards] = 200;
-        goods.goods[GoodType::Stones] = 200;
+        goods.goods[GoodType::Stones] = numStones;
         goods.people[Job::Helper] = 50;
         goods.people[Job::Builder] = 10;
         // Stays there as the reserve
@@ -3590,6 +3591,82 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIMovesScoutToHiddenTarget, FrontFixture)
             return tower->hasWorker() && world.calcDistance(tower->getPos(), enemyPos) < VISUALRANGE_LOOKOUTTOWER;
         });
     }));
+}
+
+namespace {
+struct CatapultFixture : FrontFixture
+{
+    const BuildingRegister& blds;
+    MapPoint enemyPos;
+
+    explicit CatapultFixture(unsigned numStones = 400)
+        : FrontFixture(numStones), blds(world.getPlayer(curPlayer).getBuildingRegister())
+    {
+        const MapPoint frontPos = world.makeMapPoint(hqPos + Position(12, 0));
+        enemyPos = world.makeMapPoint(frontPos + Position(12, 0));
+        // Too strong for the few own soldiers
+        addMilitary(BuildingType::Fortress, enemyPos, curPlayer + 1, 9, 4);
+        addMilitary(BuildingType::Barracks, frontPos, curPlayer, 1, 0);
+        world.setVisibility(enemyPos, curPlayer, Visibility::Visible);
+    }
+    MapPoint findSite() const
+    {
+        for(const noBuildingSite* site : blds.getBuildingSites())
+            if(site->getBuildingType() == BuildingType::Catapult)
+                return site->getPos();
+        return MapPoint::invalid();
+    }
+    bool buildsCatapult(unsigned maxGFs)
+    {
+        return runUntil(maxGFs, [&] { return findSite().isValid(); });
+    }
+};
+} // namespace
+
+BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsCatapultInRangeOfEnemy, CatapultFixture)
+{
+    BOOST_TEST_REQUIRE(buildsCatapult(20000));
+    BOOST_TEST(world.calcDistance(findSite(), enemyPos) <= CATAPULT_MAX_TARGET_RANGE);
+}
+
+BOOST_FIXTURE_TEST_CASE(AdvancedAIRespectsCatapultLimit, CatapultFixture)
+{
+    constexpr unsigned noCatapults = 2;
+    ggs.setSelection(AddonId::LIMIT_CATAPULTS, noCatapults);
+    BOOST_TEST_REQUIRE(!world.getPlayer(curPlayer).canBuildCatapult());
+    BOOST_TEST(!buildsCatapult(20000));
+}
+
+// Enough for a catapult but not for anything else
+BOOST_AUTO_TEST_CASE(AdvancedAIBuildsNoCatapultWithoutSpareStones)
+{
+    CatapultFixture fixture(30);
+    BOOST_TEST(!fixture.buildsCatapult(20000));
+}
+
+BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsNoCatapultWithoutTarget, CatapultFixture)
+{
+    // The last soldier leaves nothing to shoot at
+    world.destroyNO(enemyPos);
+    BOOST_TEST(!buildsCatapult(20000));
+}
+
+BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpCatapultWithoutTarget, CatapultFixture)
+{
+    const MapPoint uselessPos = world.makeMapPoint(hqPos - Position(6, 0));
+    const MapPoint usefulPos = world.makeMapPoint(enemyPos - Position(9, 0));
+    for(const MapPoint pos : {uselessPos, usefulPos})
+        BOOST_TEST_REQUIRE(
+          BuildingFactory::createBuilding(world, BuildingType::Catapult, pos, curPlayer, Nation::Romans));
+    world.initAfterLoad();
+    world.setVisibility(enemyPos, curPlayer, Visibility::Visible);
+    const auto exists = [&](const MapPoint pos) {
+        return helpers::containsIf(blds.getBuildings(BuildingType::Catapult),
+                                   [&](const nobUsual* catapult) { return catapult->getPos() == pos; });
+    };
+    BOOST_TEST(!runUntil(10000, [&] { return !exists(uselessPos); }));
+    BOOST_TEST(runUntil(5000, [&] { return !exists(uselessPos); }));
+    BOOST_TEST(exists(usefulPos));
 }
 
 // On crowded roads tools must not wait behind bulk goods

@@ -50,6 +50,14 @@ struct AIParams
     int placeResourceWeight = 15; // optimiert
     int placeDistanceBase = 253;  // optimiert
 
+    // Katapulte aus überschüssigen Steinen, 0 = aus. "catapults0", "catapults1", ... legen es für einen einzelnen
+    // Spieler fest.
+    int catapults = 1;
+    std::array<int, MAX_PLAYERS> playerCatapults = make_filled(1);
+    int catapultMinStones = 40;  // so viele Steine müssen übrig sein ...
+    int catapultStonesEach = 10; // ... und so viele mehr je vorhandenem Katapult
+    int catapultsPerTarget = 2;  // höchstens so viele schießen auf dasselbe Gebäude
+
     // Grundtaktik (s. Tactics.h): 0 = nach Lage wählen (Default), 1 = Dauerdruck,
     // 2 = Fläche und Elite, 3 = Sicherer Aufbau, -1 = keine (Grundverhalten, für A/B-Messung).
     // "tactic0", "tactic1", ... legen sie für einen einzelnen Spieler fest.
@@ -525,6 +533,13 @@ private:
         getI("connectFront", p.connectFront);
         getI("advanceToEnemy", p.advanceToEnemy);
         getI("lookoutTowers", p.lookoutTowers);
+        getI("catapults", p.catapults);
+        p.playerCatapults.fill(p.catapults);
+        for(unsigned i = 0; i < p.playerCatapults.size(); ++i)
+            getI(("catapults" + std::to_string(i)).c_str(), p.playerCatapults[i]);
+        getI("catapultMinStones", p.catapultMinStones);
+        getI("catapultStonesEach", p.catapultStonesEach);
+        getI("catapultsPerTarget", p.catapultsPerTarget);
         getI("keepNetworkWhole", p.keepNetworkWhole);
         getI("spareTroopsForOre", p.spareTroopsForOre);
         getI("ignorePoorOre", p.ignorePoorOre);
