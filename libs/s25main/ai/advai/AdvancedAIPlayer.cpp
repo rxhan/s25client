@@ -4739,7 +4739,7 @@ void AdvancedAIPlayer::limitToolDemand(helpers::EnumArray<int, Tool>& demand) co
         std::rotate(urgency.begin(), it, it + 1);
     }
     // Ohne Schiffsbauer steht die Werft still, und der Hafen nützt nichts
-    if(needsShipwrightHammer() || armoryNeedsHammer())
+    if(numHammersForShipwright() > 0 || armoryNeedsHammer())
     {
         // NOLINTNEXTLINE(readability-qualified-auto)
         const auto it = std::find(urgency.begin(), urgency.end(), Tool::Hammer);
@@ -4805,9 +4805,8 @@ void AdvancedAIPlayer::adjustToolProduction()
     if(crucibleFirst)
         demand[Tool::Crucible] = std::max(demand[Tool::Crucible], 1);
     // Vorhandene Bauarbeiter verdecken diesen Bedarf
-    const bool shipwrightFirst = needsShipwrightHammer();
-    if(shipwrightFirst)
-        demand[Tool::Hammer] = std::max(demand[Tool::Hammer], 1);
+    const int shipwrightHammers = numHammersForShipwright();
+    const bool shipwrightFirst = shipwrightHammers > 0;
     if(numShipsHidingCoast() > 0)
     {
         const int missingScouts =
@@ -4823,6 +4822,8 @@ void AdvancedAIPlayer::adjustToolProduction()
     if(P.toolPlan != 0)
         limitToolDemand(demand);
     demand[Tool::Bow] = std::max(demand[Tool::Bow], missingScoutsForShip() - stock(GoodType::Bow));
+    // Auch wenn das Eisen sonst den Soldaten gehört: Ohne Schiffsbauer nützt der Hafen nichts
+    demand[Tool::Hammer] = std::max(demand[Tool::Hammer], shipwrightHammers);
     int toolPressure = 0;
     int basicToolPressure = 0;
     for(const Tool t : helpers::enumRange<Tool>())
@@ -5303,7 +5304,7 @@ void AdvancedAIPlayer::managePromotionHub()
         if(mb == hub)
         {
             // Wer dort keine Münze zu erwarten hat, wird an der Front gebraucht
-            const unsigned waiting = static_cast<unsigned>(kHubPrivates + supply.storedCoins);
+            const auto waiting = static_cast<unsigned>(kHubPrivates + supply.storedCoins);
             const unsigned maxPrivates =
               isSteady ? std::min(capacity, std::max(waiting, mb->getTotalSoldiersByRank()[0])) : capacity;
             setLimits(*mb, [&](unsigned rank) { return rank == 0 ? maxPrivates : (rank < maxRank ? 1u : 0u); });

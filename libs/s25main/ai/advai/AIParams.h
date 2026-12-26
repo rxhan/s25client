@@ -303,8 +303,10 @@ struct AIParams
     int harborSpotClearing = 6; // ab so vielen Militärgebäuden Steine und Bäume vom ersten Hafenplatz räumen, 0 = aus
     int quarryAtHarborSpot = 1; // 1 = früh einen Steinbruch dorthin, wo er den ersten Hafenplatz freiräumt, 0 = aus
     int shipwrightFirst = 1;    // 1 = Hammer für den ersten Schiffsbauer vor anderem Werkzeug, 0 = der Reihe nach
-    int harborSpotWeight = 80;  // Zuschlag für Militärgebäude, die den ersten Hafenplatz einnehmen
-    int colonyWeight = 60;      // Zuschlag für Militärgebäude in Kolonien, sonst bleiben sie beim Hafen stehen
+    int shipyardClearing =
+      1; // 1 = ist am Hafen alles verbaut, weicht ein mehrfach vorhandener Betrieb der Werft, 0 = aus
+    int harborSpotWeight = 80; // Zuschlag für Militärgebäude, die den ersten Hafenplatz einnehmen
+    int colonyWeight = 60;     // Zuschlag für Militärgebäude in Kolonien, sonst bleiben sie beim Hafen stehen
     int maxShips = 6;
     int maxShipsBySea = 12;  // ... wenn der Gegner nur per Schiff erreichbar ist
     int harborGarrison = 24; // so viele Soldaten sollen am Hafen für Seeangriffe Platz haben
@@ -644,6 +646,7 @@ private:
         getI("harborSpotClearing", p.harborSpotClearing);
         getI("quarryAtHarborSpot", p.quarryAtHarborSpot);
         getI("shipwrightFirst", p.shipwrightFirst);
+        getI("shipyardClearing", p.shipyardClearing);
         getI("harborSpotWeight", p.harborSpotWeight);
         getI("colonyWeight", p.colonyWeight);
         getI("maxShips", p.maxShips);

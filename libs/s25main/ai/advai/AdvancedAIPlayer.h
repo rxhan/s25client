@@ -652,8 +652,8 @@ private:
     void clearObstaclesAtHarborSpot();
     /// Räumt ein Steinbruch hier bald Granit weg, der den ersten Hafen verhindert?
     bool quarryClearsHarborSpot(MapPoint pt) const;
-    /// Ein Hafen ist da oder im Bau, aber ohne Hammer wird niemand Schiffsbauer
-    bool needsShipwrightHammer() const;
+    /// So viele Hämmer fehlen noch, bis nach allen Baustellen auch ein Schiffsbauer einen bekommt
+    int numHammersForShipwright() const;
     /// Würde dieses Gebäude den Bauplatz für einen eigenen Hafen verbauen?
     bool isReservedForHarbor(BuildingType bt, MapPoint pt) const;
     /// Ob jenseits des Meeres schon so viele Betriebe im Bau sind, wie die Schiffe versorgen können
@@ -680,6 +680,8 @@ private:
     bool isFreeHarborSpot(HarborId harborId) const;
     bool buildOnHarborSpot();
     bool buildShipyardNearHarbor();
+    /// Reißt für die erste Werft einen Betrieb am Hafen ab, von dem es noch andere gibt
+    void makeRoomForFirstShipyard();
     bool hasHarborOrSite() const;
     /// Ohne Granit im eigenen Land müssen die Steine vom Anfang für Hafen, Werft und die erste Kolonie reichen
     int stonesForFirstColony() const;
@@ -697,6 +699,9 @@ private:
     /// Hält auf kleinen Inseln den Platz für die erste Werft frei, sonst steht dort bald ein anderer Betrieb
     void reserveShipyardSpot();
     MapPoint shipyardSpot_ = MapPoint::invalid();
+    /// Hier wurde ein Betrieb für die Werft abgerissen, bis zu diesem GF bleibt der Platz für sie frei
+    MapPoint clearedShipyardSpot_ = MapPoint::invalid();
+    unsigned clearedShipyardSpotUntil_ = 0;
     /// Werften auf Schiffe stellen und anhalten, sobald genug Schiffe fahren
     void manageShipyards();
     /// Große Militärgebäude am Hafen: Nur aus ihrem Umkreis fahren Soldaten mit
