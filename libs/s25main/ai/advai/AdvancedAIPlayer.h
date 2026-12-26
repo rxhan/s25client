@@ -500,6 +500,17 @@ private:
     void managePromotionHub();
     /// Am besten geeignetes Gebäude für die Kaserne oder nullptr, wenn sich keine lohnt.
     const nobMilitary* findPromotionHub() const;
+    /// Bleibt die Kaserne auch mit wenigen Gefreiten bestehen? S. AIParams::steadyHub
+    bool keepsPromotionHub() const;
+    /// Woher die Kaserne Soldaten bekommt, solange Münzen auf sie warten
+    struct HubSupply
+    {
+        int storedCoins = 0, storedPrivates = 0, storedGenerals = 0;           ///< in den Lagern
+        std::array<bool, NUM_SOLDIER_RANKS> isNeeded{};                        ///< Dienstgrade, die ihr fehlen
+        std::array<std::vector<const nobMilitary*>, NUM_SOLDIER_RANKS> donors; ///< geben je einen davon ab
+        std::vector<const nobMilitary*> replacedByGeneral; ///< tauschen den letzten Soldaten gegen einen General
+    };
+    HubSupply planHubSupply(const nobMilitary& hub) const;
 
     // ---- Leder- und Weinwirtschaft (Addons, AdvancedAIPlayerAddons.cpp) ----
     bool usesLeather() const;
@@ -860,6 +871,7 @@ private:
     MapPoint upgradeBldPos_ = MapPoint::invalid();
     /// Kaserne, s. managePromotionHub
     MapPoint promotionHubPos_ = MapPoint::invalid();
+    unsigned lastHubCoinsGF_ = 0; ///< zuletzt gab es Münzen
     /// Orte erschöpfter Fischgründe (Fische regenerieren sich nicht!). Hier bzw. in
     /// Arbeitsradius-Nähe wird KEINE neue Fischerhütte mehr gebaut.
     std::vector<MapPoint> depletedFishSpots_;

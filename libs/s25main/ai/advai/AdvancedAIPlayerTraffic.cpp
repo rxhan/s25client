@@ -113,24 +113,35 @@ int AdvancedAIPlayer::unusedStock(BuildingType bt) const
         case BuildingType::Hunter: return stored({GoodType::Bread, GoodType::Fish, GoodType::Meat});
         case BuildingType::IronMine: return stored({GoodType::IronOre});
         case BuildingType::GoldMine: return stored({GoodType::Gold});
+        case BuildingType::Mint: return stored({GoodType::Coins});
         default: return 0;
     }
 }
 
 void AdvancedAIPlayer::limitSurplus()
 {
-    const int limit = AIParams::get().surplusLimit;
-    if(limit <= 0)
+    const int generalLimit = AIParams::get().surplusLimit;
+    if(generalLimit <= 0)
         return;
+    // In der Kaserne macht eine Münze aus einem Gefreiten einen General. Mehr Münzen als Gefreite kosten nur
+    // Kohle, die den Waffen und damit den nächsten Soldaten fehlt.
+    const int spareCoins = keepsPromotionHub() ? AIParams::get().coinSurplusLimit : 0;
+    const auto limitFor = [&](BuildingType bt) {
+        if(spareCoins > 0 && (bt == BuildingType::Mint || bt == BuildingType::GoldMine))
+            return std::min(generalLimit, std::max(spareCoins, stock(Job::Private)));
+        return generalLimit;
+    };
     // Im Wirtschaftsmodus zählt jede gesammelte Ware, auch wenn sie nur im Lager liegt
     const EconomyModeHandler* economyMode = gwb.getEconHandler();
     GoodImportance importance{};
     if(ggs.objective == GameObjective::EconomyMode && economyMode)
         importance = rateGoods(economyMode->getGoodTypesToCollect());
-    for(const BuildingType bt : {BuildingType::Quarry, BuildingType::GraniteMine, BuildingType::Well,
-                                 BuildingType::Farm, BuildingType::Mill, BuildingType::Bakery, BuildingType::Fishery,
-                                 BuildingType::Hunter, BuildingType::IronMine, BuildingType::GoldMine})
+    for(const BuildingType bt :
+        {BuildingType::Quarry, BuildingType::GraniteMine, BuildingType::Well, BuildingType::Farm, BuildingType::Mill,
+         BuildingType::Bakery, BuildingType::Fishery, BuildingType::Hunter, BuildingType::IronMine,
+         BuildingType::GoldMine, BuildingType::Mint})
     {
+        const int limit = limitFor(bt);
         if(economyGoals_.paused[bt])
         {
             hasSurplus_[bt] = false; // Darum kümmert sich pauseForEconomyGoals
