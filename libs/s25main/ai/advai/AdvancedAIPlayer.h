@@ -655,6 +655,8 @@ private:
     bool hasEnemyOnlyBySea() const;
     /// Die Armee soll von den Häfen aus angreifen, weil es an Land keinen Gegner oder noch keine Front gibt
     bool fightsFromHarbors() const;
+    /// Steht der Gegner so nah an einem eigenen Militärgebäude, dass es zur Front gehört?
+    bool hasNearFront() const;
     /// Sucht Gegner, die ihren Startplatz verloren haben, zum Beispiel mit einem letzten Hafen auf einer Insel
     void updateEnemyPositions();
     /// Merkt sich Militärgebäude, die weitab vom eigenen Wegenetz liegen und deshalb keinen Nachschub bekommen
@@ -720,6 +722,8 @@ private:
     /// Der Schiffsbauer braucht Küste an einem Meer mit Häfen in Laufweite
     bool isShipyardAtHarbor(MapPoint pt) const;
     bool isShipyardAtHarbor(MapPoint pt, HarborId harborId) const;
+    /// Findet der Schiffsbauer von dort aus genug freie Plätze am Ufer?
+    bool isShoreInReachOfShipyard(MapPoint pt) const;
     /// Hält auf kleinen Inseln den Platz für die erste Werft frei, sonst steht dort bald ein anderer Betrieb
     void reserveShipyardSpot();
     MapPoint shipyardSpot_ = MapPoint::invalid();
@@ -755,6 +759,8 @@ private:
     ColonyTarget bestColony(HarborId start, MapPoint startPos) const;
     /// Untätige Schiffe vor fremden Häfen, die dort die Erkundung verhindern
     unsigned numShipsHidingCoast() const;
+    /// Sollen Schiffe als Ziel einer Expedition im Hafen warten, bis keines mehr vor der fremden Küste liegt?
+    bool recallsShipsByExpedition() const;
     /// So viele Erkunder fehlen noch, damit ein Schiff den Gegner suchen kann
     int missingScoutsForShip() const;
     /// Erkundungsschiff losschicken: Angreifbar ist nur, was man sieht
@@ -877,6 +883,7 @@ private:
     std::vector<HarborId> usefulHarbors_;       ///< Hafenplätze, von denen Schiffe einen anderen erreichen
     unsigned numLandTargets_ = 0; ///< Angreifbare Gebäude in Reichweite beim letzten Angriffsversuch zu Fuß
     unsigned lastLandTargetGF_ = 0;
+    unsigned lastLandContactGF_ = 0;     ///< Seitdem ist an der Front kein Ziel zu Fuß erreichbar
     mutable std::vector<char> roadLand_; ///< je Feld, 1 = eine Straße kann von hier zu einem Lager führen
     mutable unsigned roadLandGF_ = 0;    ///< Stand von roadLand_
     unsigned nextSeaAttackGF_ = 0;

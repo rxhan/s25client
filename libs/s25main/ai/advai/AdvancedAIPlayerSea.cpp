@@ -215,9 +215,18 @@ bool AdvancedAIPlayer::fightsFromHarbors() const
     const int numIdle = idleSoldiers();
     if(P.harborArmyBesidesFront > 0 && numIdle >= P.harborArmyBesidesFront)
         return true;
-    return numIdle >= P.harborArmy && !helpers::containsIf(aii.getMilitaryBuildings(), [](const nobMilitary* building) {
-               return building->getFrontierDistance() == FrontierDistance::Near;
-           });
+    if(!hasNearFront())
+        return numIdle >= P.harborArmy;
+    // Steht der Gegner nur jenseits einer Meerenge nahe, ist an dieser Front nie jemand anzugreifen
+    return P.quietFrontGF > 0 && currentGF_ >= lastLandContactGF_ + static_cast<unsigned>(P.quietFrontGF)
+           && isSuperior();
+}
+
+bool AdvancedAIPlayer::hasNearFront() const
+{
+    return helpers::containsIf(aii.getMilitaryBuildings(), [](const nobMilitary* building) {
+        return building->getFrontierDistance() == FrontierDistance::Near;
+    });
 }
 
 bool AdvancedAIPlayer::enemyCanLand() const
@@ -659,6 +668,28 @@ bool AdvancedAIPlayer::isShipyardAtHarbor(MapPoint pt, HarborId harborId) const
       false);
 }
 
+bool AdvancedAIPlayer::isShoreInReachOfShipyard(MapPoint pt) const
+{
+    // Auch direkt am Hafen liegt das Ufer manchmal zu weit weg oder ist verbaut. Dann entsteht dort nie ein Schiff.
+    // Mehrere Plätze, weil noch Straßen und Bäume dazukommen
+    unsigned numMissing = static_cast<unsigned>(std::max(0, AIParams::get().shipSpotsAtYard));
+    if(numMissing == 0)
+        return true;
+    constexpr unsigned kWorkRadius = 8;
+    constexpr unsigned kMaxWalkingDistance = 15;
+    const MapPoint flagPos = gwb.getNeighbour(pt, Direction::SouthEast);
+    return gwb.checkPointsInRadius(
+      flagPos, kWorkRadius,
+      [&](const MapPoint shipPos, unsigned) {
+          const NodalObjectType type = gwb.getNO(shipPos)->getType();
+          return aii.isOwnTerritory(shipPos)
+                 && (type == NodalObjectType::Nothing || type == NodalObjectType::Environment)
+                 && gwb.isCoastalPointToSeaWithHarbor(shipPos) && !gwb.isOnRoad(shipPos)
+                 && gwb.findHumanPath(flagPos, shipPos, kMaxWalkingDistance) && --numMissing == 0;
+      },
+      false);
+}
+
 void AdvancedAIPlayer::reserveShipyardSpot()
 {
     shipyardSpot_ = MapPoint::invalid();
@@ -689,7 +720,7 @@ void AdvancedAIPlayer::reserveShipyardSpot()
                || gwb.calcDistance(pt, harborPos) <= 2 || isKnownUnreachable(pt) || isNearPendingSite(pt)
                || gwb.calcDistance(gwb.getNeighbour(pt, Direction::SouthEast), harborPos) <= 1
                || gwb.calcDistance(gwb.getNeighbour(pt, Direction::SouthEast), harborFlagPos) <= 1
-               || !isShipyardAtHarbor(pt, harborId))
+               || !isShipyardAtHarbor(pt, harborId) || !isShoreInReachOfShipyard(pt))
                 continue;
             // Direkt neben dem Hafen nimmt dessen Bau oft den Platz weg
             constexpr unsigned kSafeDistance = 4;
@@ -780,7 +811,7 @@ void AdvancedAIPlayer::makeRoomForFirstShipyard()
             continue;
         for(const nobUsual* building : aii.getBuildings(bt))
         {
-            if(!isShipyardAtHarbor(building->getPos()))
+            if(!isShipyardAtHarbor(building->getPos()) || !isShoreInReachOfShipyard(building->getPos()))
                 continue;
             best = building;
             mostOfType = countBuildings(bt);
@@ -1034,13 +1065,15 @@ void AdvancedAIPlayer::manageExpeditions()
     bool underWay = std::any_of(aii.getShips().begin(), aii.getShips().end(),
                                 [](const noShip* ship) { return ship->isOnExpedition(); });
     const std::vector<HarborId> separateHarbors = harborsToEnemyAtSeparateSea();
+    const bool recallsShips = recallsShipsByExpedition();
     for(const nobHarborBuilding* harbor : aii.getHarbors())
     {
         const bool leadsToBridgehead =
           separateHarbors.empty() || helpers::contains(separateHarbors, harbor->getHarborPosID());
-        const bool worthwhile = !underWay
-                                && (bestColony(harbor->getHarborPosID(), harbor->getPos()).value > 0
-                                    || (leadsToBridgehead && needsBridgeheadHarbor()));
+        const bool worthwhile = recallsShips
+                                || (!underWay
+                                    && (bestColony(harbor->getHarborPosID(), harbor->getPos()).value > 0
+                                        || (leadsToBridgehead && needsBridgeheadHarbor())));
         if(harbor->isExpeditionActive())
         {
             if(worthwhile)
@@ -1055,8 +1088,17 @@ void AdvancedAIPlayer::manageExpeditions()
     }
 }
 
+bool AdvancedAIPlayer::recallsShipsByExpedition() const
+{
+    // Den Auftrag für die Erkunder bekommt immer das Schiff daheim, und das findet nichts zu erkunden, solange
+    // andere vor der fremden Küste liegen. Wartet es auf eine Expedition, kommen auch diese zurück
+    return AIParams::get().recallShips >= 2 && isDecidedAtSea() && numShipsHidingCoast() > 0;
+}
+
 void AdvancedAIPlayer::directWaitingShips()
 {
+    if(recallsShipsByExpedition())
+        return;
     const std::vector<HarborId> separateHarbors = harborsToEnemyAtSeparateSea();
     for(const noShip* ship : aii.getShips())
     {

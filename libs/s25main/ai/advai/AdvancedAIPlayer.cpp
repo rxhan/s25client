@@ -2439,7 +2439,9 @@ bool AdvancedAIPlayer::placementAllowed(BuildingType bt, MapPoint pt) const
         case BuildingType::Hunter:
             // Ohne Wald kommt kein Wild nach
             return hasForestForGame(pt);
-        case BuildingType::Shipyard: return !isKnownUnreachable(pt) && (collectsBoats() || isShipyardAtHarbor(pt));
+        case BuildingType::Shipyard:
+            return !isKnownUnreachable(pt)
+                   && (collectsBoats() || (isShipyardAtHarbor(pt) && isShoreInReachOfShipyard(pt)));
         default: return true;
     }
 }
@@ -3015,9 +3017,12 @@ bool AdvancedAIPlayer::planConnection(MapPoint bldFlag, std::vector<Direction>& 
         return false;
 
     // Ein Hafen an der Küste ist oft nur über die Fahne eines Militärgebäudes erreichbar, ebenso auf schmalen
-    // Landbrücken alles jenseits des letzten Außenpostens. Dann muss es weitergehen, wenn eine Armee wartet
+    // Landbrücken alles jenseits des letzten Außenpostens. Dann muss es weitergehen, wenn eine Armee wartet oder
+    // die KI schon nach wenigen Militärgebäuden nirgends mehr Platz für eines findet
+    constexpr int kFewMilitary = 8;
     const bool mayUseMilitaryFlag = !!gwb.getNode(gwb.getNeighbour(bldFlag, Direction::NorthWest)).harborId
-                                    || (AIParams::get().roadsViaOutposts != 0 && hasIdleArmy());
+                                    || (AIParams::get().roadsViaOutposts != 0
+                                        && (hasIdleArmy() || (!hasRoomForMilitary_ && totalMilitary() < kFewMilitary)));
 
     unsigned bestCost = UINT_MAX;
     bool bestIsMilitary = false;
@@ -4469,6 +4474,7 @@ bool AdvancedAIPlayer::attackBestTarget()
         if(attack.attackers == 0)
             continue;
         lastContactGF_ = currentGF_;
+        lastLandContactGF_ = currentGF_;
         const unsigned score = hasFocus && target->getPlayer() == *focusEnemy_ ?
                                  attack.ratio * static_cast<unsigned>(std::max(0, P.teamFocusPct)) / 100 :
                                  attack.ratio;
@@ -4575,6 +4581,8 @@ void AdvancedAIPlayer::adjustSettings()
 
 void AdvancedAIPlayer::adjustMilitarySettings()
 {
+    if(!hasNearFront())
+        lastLandContactGF_ = currentGF_;
     adjustMidGarrisons();
     // --- MilitÃ¤reinstellungen (8 Schieberegler, vgl. SettingsTypes.h) ---
     // Tendenz: Grenze voll besetzen, Inland leeren, moderat rekrutieren.

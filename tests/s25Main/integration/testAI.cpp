@@ -3929,6 +3929,21 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIClearsWayToMilitarySite, DistantMilitarySiteFi
     BOOST_TEST(runUntilExpanded(20000));
 }
 
+// The flag of the outpost is the only one from which a road leads to the last free spot
+BOOST_FIXTURE_TEST_CASE(AdvancedAIExpandsBeyondOutpostWithFewSoldiers, DistantMilitarySiteFixture)
+{
+    const MapPoint fortressPos = world.makeMapPoint(hqPos + Position(16, 0));
+    const auto water = getWaterTerrain(world.getDescription());
+    RTTR_FOREACH_PT(MapPoint, world.getSize())
+    {
+        if(pt.y != hqPos.y && pt.x >= fortressPos.x - 9 && pt.x <= fortressPos.x + 3)
+            world.getNodeWriteable(pt).t1 = world.getNodeWriteable(pt).t2 = water;
+    }
+    world.initAfterLoad();
+    BOOST_TEST_REQUIRE(world.getBQ(sitePos, curPlayer) >= BuildingQuality::Hut);
+    BOOST_TEST(runUntilExpanded(20000));
+}
+
 // Gold is worthless without a mint, even a long way is better than none at all
 BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsFirstMintFarFromGoldMine, FrontFixture)
 {
