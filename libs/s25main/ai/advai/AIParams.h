@@ -247,7 +247,7 @@ struct AIParams
     int hunterMilDiv = 3;          // ein Jäger je so viele Militärgebäude
     int bowsFirst = 1;             // Bögen gleich nach den Spitzhacken, Jäger brauchen keine weiteren Betriebe
     int foodPlan = 1;              // Nahrung an die Bergwerke verteilen, deren Erz gerade fehlt
-    int minMineProductivity = 60;  // darunter fehlt Nahrung: erst Werkzeug für Nahrung, dann Spitzhacken, 0 = aus
+    int minMineProductivity = 90;  // darunter fehlt Nahrung: erst Werkzeug für Nahrung, dann Spitzhacken, 0 = aus
     int toolIronShare = 10;        // Anteil der Schlossereien am Eisen (Schmieden: 8), 0 = Voreinstellung des Spiels
     int maxMetalworks = 2;         // so viele Schlossereien, solange mehrere Werkzeuge fehlen
     int quarriesBeforeMines = 4;   // ab so vielen Steinbrüchen gehen Spitzhacken zuerst an Bergleute, 0 = aus
