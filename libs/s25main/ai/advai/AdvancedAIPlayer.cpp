@@ -3786,8 +3786,7 @@ void AdvancedAIPlayer::relocateSoldiers()
 
 bool AdvancedAIPlayer::growsEconomyFirst(int numWorkplaces) const
 {
-    // Mit sehr wenigen Startwaren fehlen Soldaten, um überhaupt Land für weitere Betriebe zu nehmen
-    if(!profile_.economyFirst || numEconomy() >= numWorkplaces || ggs.startWares == StartWares::VLow
+    if(!profile_.economyFirst || numEconomy() >= numWorkplaces
        || currentGF_ >= static_cast<unsigned>(AIParams::get().economyFirstUntilGF))
         return false;
     const std::optional<unsigned> strength = strengthPercent();
@@ -4860,6 +4859,17 @@ void AdvancedAIPlayer::limitToolDemand(helpers::EnumArray<int, Tool>& demand) co
         // NOLINTNEXTLINE(readability-qualified-auto)
         const auto it = std::find(urgency.begin(), urgency.end(), Tool::Hammer);
         std::rotate(urgency.begin(), it, it + 1);
+    }
+    // Ohne Förster geht der Holzkette bald der Wald aus. Mit mehr Startwaren liegen genug Schaufeln bereit
+    if(AIParams::get().shovelForForester != 0 && ggs.startWares < StartWares::Normal
+       && staffableCount(BuildingType::Forester) < wantedCount(BuildingType::Forester))
+    {
+        // NOLINTNEXTLINE(readability-qualified-auto)
+        const auto itShovel = std::find(urgency.begin(), urgency.end(), Tool::Shovel);
+        // NOLINTNEXTLINE(readability-qualified-auto)
+        const auto itAxe = std::find(urgency.begin(), urgency.end(), Tool::Axe);
+        if(itAxe < itShovel)
+            std::rotate(itAxe + 1, itShovel, itShovel + 1);
     }
     int free = AIParams::get().ordersPerMetalworks * std::max(1, countBuildings(BuildingType::Metalworks));
     // Erst von jedem Werkzeug eines, damit kein Bedarf auf Dauer leer ausgeht

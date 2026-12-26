@@ -257,6 +257,7 @@ struct AIParams
     int foodPlan = 1;              // Nahrung an die Bergwerke verteilen, deren Erz gerade fehlt
     int minMineProductivity = 90;  // darunter fehlt Nahrung: erst Werkzeug für Nahrung, dann Spitzhacken, 0 = aus
     int toolIronShare = 10;        // Anteil der Schlossereien am Eisen (Schmieden: 8), 0 = Voreinstellung des Spiels
+    int shovelForForester = 1;     // mit wenigen Startwaren kommt die Schaufel für Förster gleich nach Säge und Axt
     int maxMetalworks = 2;         // so viele Schlossereien, solange mehrere Werkzeuge fehlen
     int quarriesBeforeMines = 4;   // ab so vielen Steinbrüchen gehen Spitzhacken zuerst an Bergleute, 0 = aus
     int armoryIronPlan = 1;        // Schmieden nach dem Eisen, das sie wirklich brauchen (halbe Kosten per Addon)
@@ -616,6 +617,7 @@ private:
         getI("toolTransport", p.toolTransport);
         getI("minMineProductivity", p.minMineProductivity);
         getI("toolIronShare", p.toolIronShare);
+        getI("shovelForForester", p.shovelForForester);
         getI("maxMetalworks", p.maxMetalworks);
         getI("armoryIronPlan", p.armoryIronPlan);
         getI("ironPerExtraArmory", p.ironPerExtraArmory);
