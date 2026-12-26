@@ -39,6 +39,7 @@
 #include "world/MapLoader.h"
 #include "nodeObjs/noFlag.h"
 #include "nodeObjs/noGranite.h"
+#include "nodeObjs/noStaticObject.h"
 #include "nodeObjs/noTree.h"
 #include "gameTypes/GameTypesOutput.h"
 #include "gameTypes/GoodsAndPeopleArray.h"
@@ -1186,7 +1187,7 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsRoadAroundTrafficJam, BiggerWorldWithGCE
     BOOST_TEST(countRoads() > 2u);
 }
 
-// Iron ore is useless without coal, so the food goes to the coal mines if ore is piling up
+// Iron ore is useless without coal, so the food goes to the coal mines if ore is piling up and vice versa
 BOOST_FIXTURE_TEST_CASE(AdvancedAIFeedsCoalMinesIfOreIsLeft, BiggerWorldWithGCExecution)
 {
     auto* hq = world.getSpecObj<nobBaseWarehouse>(hqPos);
@@ -1221,6 +1222,13 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIFeedsCoalMinesIfOreIsLeft, BiggerWorldWithGCEx
     hq->addToInventory(goods, true);
     BOOST_TEST(getFoodShare(BuildingType::IronMine) == 1u);
     BOOST_TEST(getFoodShare(BuildingType::CoalMine) == 10u);
+
+    // The other way round for far more coal than needed for smelting the ore
+    goods.goods[GoodType::IronOre] = 0;
+    goods.goods[GoodType::Coal] = 200;
+    hq->addToInventory(goods, true);
+    BOOST_TEST(getFoodShare(BuildingType::IronMine) == 10u);
+    BOOST_TEST(getFoodShare(BuildingType::CoalMine) == 1u);
 }
 
 // The first coins decide early fights, so a single gold mine must not get less food than each of several coal mines
@@ -4050,6 +4058,39 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIClearsTreesForMilitary, DistantMilitarySiteFix
     BOOST_TEST(runUntilExpanded(32000));
 }
 
+// There is no axe left for another woodcutter
+BOOST_FIXTURE_TEST_CASE(AdvancedAIMovesWoodcutterForMilitary, DistantMilitarySiteFixture)
+{
+    const std::vector<Position> hutOffsets{Position(-4, 0), Position(-2, -3), Position(1, -4),
+                                           Position(-2, 3), Position(1, 4),   Position(3, -2)};
+    auto* hq = world.getSpecObj<nobBaseWarehouse>(hqPos);
+    // The carriers of the road have to be gone before the HQ gets cleared
+    for(unsigned gf = 0; gf < 1000; gf++)
+        em.executeNextGF();
+    hq->clear();
+    GoodsAndPeopleCounts goods;
+    goods.goods[GoodType::Boards] = 250;
+    goods.goods[GoodType::Stones] = 100;
+    goods.people[Job::Helper] = 50;
+    goods.people[Job::Builder] = 10;
+    goods.people[Job::Private] = 20;
+    goods.people[Job::Woodcutter] = static_cast<unsigned>(hutOffsets.size());
+    hq->addToInventory(goods, true);
+    for(const Position& offset : hutOffsets)
+        BOOST_TEST_REQUIRE(BuildingFactory::createBuilding(
+          world, BuildingType::Woodcutter, world.makeMapPoint(hqPos + offset), curPlayer, Nation::Romans));
+    // They stay as long as there are trees
+    for(const MapPoint pt : world.getPointsInRadius(hqPos, 7))
+        if(pt.x < hqPos.x && world.calcDistance(pt, hqPos) >= 5 && !world.getNode(pt).obj)
+            world.setNO(pt, new noTree(pt, 0, 3));
+    for(const MapPoint pt : world.getPointsInRadiusWithCenter(sitePos, 3))
+        if(!world.getNode(pt).obj)
+            world.setNO(pt, new noTree(pt, 0, 3));
+    world.initAfterLoad();
+    // Later on one of the huts is given up anyway because it runs out of trees
+    BOOST_TEST(runUntilExpanded(17000));
+}
+
 // The spot itself is free but no road leads there
 BOOST_FIXTURE_TEST_CASE(AdvancedAIClearsWayToMilitarySite, DistantMilitarySiteFixture)
 {
@@ -4089,6 +4130,48 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIExpandsBeyondOutpostWithFewSoldiers, DistantMi
     world.initAfterLoad();
     BOOST_TEST_REQUIRE(world.getBQ(sitePos, curPlayer) >= BuildingQuality::Hut);
     BOOST_TEST(runUntilExpanded(20000));
+}
+
+// The only road from there would lead across the building itself
+BOOST_FIXTURE_TEST_CASE(AdvancedAIAvoidsSiteBlockingItsOwnRoad, SingleMilitarySiteFixture)
+{
+    const MapPoint flagPos = world.getNeighbour(sitePos, Direction::SouthEast);
+    for(const Direction dir :
+        {Direction::West, Direction::NorthEast, Direction::East, Direction::SouthEast, Direction::SouthWest})
+    {
+        const MapPoint pt = world.getNeighbour(flagPos, dir);
+        world.setNO(pt, new noStaticObject(pt, 500));
+    }
+    world.initAfterLoad();
+    BOOST_TEST_REQUIRE(world.getBQ(sitePos, curPlayer) >= BuildingQuality::Hut);
+    BOOST_TEST(!runUntil(20000, [&] { return world.getSpecObj<noBuildingSite>(sitePos) != nullptr; }));
+}
+
+// Without ore there are never more soldiers, only new land may bring some
+BOOST_FIXTURE_TEST_CASE(AdvancedAIExpandsWithStalledArmy, FrontFixture)
+{
+    // Too few soldiers for that many buildings, and each one is at the border
+    for(const int y : {-14, 14})
+    {
+        for(int x = -21; x <= 21; x += 6)
+            addMilitary(BuildingType::Barracks, world.makeMapPoint(hqPos + Position(x, y)), curPlayer, 1, 0);
+    }
+    RTTR_FOREACH_PT(MapPoint, world.getSize())
+        world.getNodeWriteable(pt).resources = Resource();
+    GoodsAndPeopleCounts goods;
+    goods.people[Job::Private] = 7;
+    world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
+    // Too strong to advance towards
+    goods.people[Job::General] = 30;
+    world.getSpecObj<nobBaseWarehouse>(world.getPlayer(curPlayer + 1).getHQPos())->addToInventory(goods, true);
+    world.initAfterLoad();
+    const auto& sites = world.getPlayer(curPlayer).getBuildingRegister().getBuildingSites();
+    const auto hasMilitarySite = [&] {
+        return helpers::containsIf(
+          sites, [](const noBuildingSite* site) { return BuildingProperties::isMilitary(site->getBuildingType()); });
+    };
+    BOOST_TEST(!runUntil(10000, hasMilitarySite));
+    BOOST_TEST(runUntil(5000, hasMilitarySite));
 }
 
 // Gold is worthless without a mint, even a long way is better than none at all

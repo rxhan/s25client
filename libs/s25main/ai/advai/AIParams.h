@@ -90,6 +90,7 @@ struct AIParams
     int scoutsForShips = 1;     // Sobald ein Hafen steht, gehen die Erkunder für ein Schiff vor Jägern
     int clearBridgehead = 1;    // Eroberte Militärgebäude abreißen, die am Brückenkopf den Hafenplatz verbauen
     int recallShips = 2; // Schiffe zurückholen, die vor einer fremden Küste liegen und dort die Erkundung verhindern
+    int shipsPerSea = 2; // so viele Schiffe auf jedem Meer zum Gegner, Angriffe nur mit Schiff dort, 0 = aus
     int concentrateOverseas = 1; // Hinterland auch dann räumen, wenn die Front jenseits des Meeres liegt
     int reserveStock = 8;        // so viele Bretter und Steine auch in einem zweiten Lager halten, 0 = aus
     int replaceLastSawmill = 1;  // Bretter zuerst in ein neues Sägewerk, wenn fast alle verloren sind
@@ -149,11 +150,15 @@ struct AIParams
     // 1 = an (Default), 0 = nur ab hubMinPrivates (für A/B-Messung). "steadyHub0", "steadyHub1", ... legen es
     // für einen einzelnen Spieler fest.
     int steadyHub = 1;
+    int roadsAroundSites = 1; // nur Bauplätze, deren Straße auch neben dem fertigen Gebäude noch Platz hat, 0 = aus
     std::array<int, MAX_PLAYERS> playerSteadyHub = make_filled(1);
-    int coinSurplusLimit = 15;    // so viele Münzen oder Gold im Lager, mindestens eins je Gefreiten, 0 = surplusLimit
-    int denseFrom = 10;           // ab so vielen Militärgebäuden braucht jedes weitere mehrere Soldaten, 0 = aus
-    int denseSoldiers = 3;        // so viele sind es dann je weiterem Gebäude
-    int idleArmyGF = 6000;        // erreicht eine starke Armee so lange keinen Gegner, rückt sie trotzdem vor, 0 = aus
+    int coinSurplusLimit = 15; // so viele Münzen oder Gold im Lager, mindestens eins je Gefreiten, 0 = surplusLimit
+    int denseFrom = 10;        // ab so vielen Militärgebäuden braucht jedes weitere mehrere Soldaten, 0 = aus
+    int denseSoldiers = 3;     // so viele sind es dann je weiterem Gebäude
+    int idleArmyGF = 6000;     // erreicht eine starke Armee so lange keinen Gegner, rückt sie trotzdem vor, 0 = aus
+    int stalledArmyGF =
+      12000;                // wächst die Armee so lange nicht, nimmt sie ohne Gegner in Reichweite mehr Land, 0 = aus
+    int siegeCatapults = 3; // Katapulte, wenn trotz Übermacht kein Weg zum nahen Gegner führt, 0 = aus
     int idleGeneralsPct = 100;    // stark heißt: so viele Generäle je 100 Militärgebäude
     int idleSoldiers = 10;        // ab so vielen untätigen Soldaten in den Lagern rückt die Armee vor, 0 = aus
     int advanceStrengthPct = 130; // und nur, wenn sie im Vergleich zum stärksten Gegner so stark ist
@@ -217,30 +222,31 @@ struct AIParams
     int clearingWoodcutters = 4;   // so viele Holzfäller gleichzeitig roden Wald auf dem Weg nach vorn, 0 = aus
     int noForestersAtClearing = 1; // ... und dort keine Förster, die den Wald wieder aufforsten
     int siteClearers = 3;          // so viele Hütten je Art machen Plätze für Militärgebäude frei, 0 = aus
-    int giveUpForMilitary = 1;     // ... und Betriebe weichen, wenn sonst nirgends Platz ist
-    int pauseHemmedForester = 1;   // ... und Förster pflanzen dort nichts, solange genug Bretter da sind
-    int hubMinPrivates = 10;       // so viele Gefreite braucht es, damit sich eine Kaserne lohnt
-    int privatesPerGoldMine = 40;  // je so viele unbeförderte Soldaten ein Goldbergwerk mehr, 0 = aus
-    int goldLandWeight = 3;        // Zuschlag je Goldfeld beim Expandieren, solange ein Goldbergwerk fehlt
-    int inlandReserve = 0;         // Besatzung im Hinterland ohne Kaserne (0 = je ein Soldat), -1 = Regler mil4
-    int duelStrength = 1;          // Kampfstärke nach Zweikampf-Chancen statt nach Trefferpunkten
-    int wellPlan = 1;              // ein Brunnen je Bäckerei, Brauerei und Eselzucht statt einer für zwei
-    int wellsAtConsumers = 1;      // Brunnen bei den Abnehmern, der erste schon vorher beim Hof, sonst wie wellPlan
-    int wellMaxWater = 30;         // ... und weitere nur, solange nicht so viel Wasser ungenutzt im Lager liegt
-    int workplaceClearers = 2;     // so viele Hütten je Art machen Plätze für mittlere Häuser frei, 0 = aus
-    int pauseForesters = 1;        // ... und Förster daneben pflanzen solange nicht nach
-    int mineBalance = 1;           // Bergleute zwischen Kohle und Eisen umverteilen, wenn eines davon liegen bleibt
-    int relocateSoldiers = 1;      // ohne Waffen Soldaten aus dem Hinterland an die Grenze umziehen lassen
-    int replaceUnmanned = 1;       // dann auch unbesetzte Militärgebäude durch welche an besseren Stellen ersetzen
-    int relocateForOre = 20;       // fehlt Kohle oder Eisen ganz, darf ein Umzug Betriebe kosten: je Betrieb so viele
-                                   // Felder, 0 = aus
-    int oreLandWeight = 8;         // Zuschlag je Feld mit Kohle oder Eisen, solange dafür Bergwerke fehlen
-    int toolPlan = 1;              // Werkzeug nach Dringlichkeit, Schlosserei ohne Bedarf aus, Schmieden laufen weiter
-    int ordersPerMetalworks = 3;   // so viele offene Werkzeugbestellungen je Schlosserei (nur mit Addon)
-    int scarceIronOre = 60;        // liegt weniger Eisenerz im eigenen Land, geht das Eisen zuerst in Waffen, 0 = aus
-    int onlyStoredCoal = 1;        // als Vorrat zählt nur Kohle im Lager, nicht die auf den Straßen
-    int longRoadsForLand = 1;      // ohne Kohle oder Eisen im Land Militärgebäude auch mit langer Straße bauen
-    int minersBeforeWeapons = 5;   // bis zu so vielen Bergleuten geht das Eisen zuerst in Spitzhacken, 0 = aus
+    int movingHutBoards = 100;    // ab so vielen übrigen Brettern zieht dafür notfalls eine andere Hütte um, 0 = aus
+    int giveUpForMilitary = 1;    // ... und Betriebe weichen, wenn sonst nirgends Platz ist
+    int pauseHemmedForester = 1;  // ... und Förster pflanzen dort nichts, solange genug Bretter da sind
+    int hubMinPrivates = 10;      // so viele Gefreite braucht es, damit sich eine Kaserne lohnt
+    int privatesPerGoldMine = 40; // je so viele unbeförderte Soldaten ein Goldbergwerk mehr, 0 = aus
+    int goldLandWeight = 3;       // Zuschlag je Goldfeld beim Expandieren, solange ein Goldbergwerk fehlt
+    int inlandReserve = 0;        // Besatzung im Hinterland ohne Kaserne (0 = je ein Soldat), -1 = Regler mil4
+    int duelStrength = 1;         // Kampfstärke nach Zweikampf-Chancen statt nach Trefferpunkten
+    int wellPlan = 1;             // ein Brunnen je Bäckerei, Brauerei und Eselzucht statt einer für zwei
+    int wellsAtConsumers = 1;     // Brunnen bei den Abnehmern, der erste schon vorher beim Hof, sonst wie wellPlan
+    int wellMaxWater = 30;        // ... und weitere nur, solange nicht so viel Wasser ungenutzt im Lager liegt
+    int workplaceClearers = 2;    // so viele Hütten je Art machen Plätze für mittlere Häuser frei, 0 = aus
+    int pauseForesters = 1;       // ... und Förster daneben pflanzen solange nicht nach
+    int mineBalance = 1;          // Bergleute zwischen Kohle und Eisen umverteilen, wenn eines davon liegen bleibt
+    int relocateSoldiers = 1;     // ohne Waffen Soldaten aus dem Hinterland an die Grenze umziehen lassen
+    int replaceUnmanned = 1;      // dann auch unbesetzte Militärgebäude durch welche an besseren Stellen ersetzen
+    int relocateForOre = 20;      // fehlt Kohle oder Eisen ganz, darf ein Umzug Betriebe kosten: je Betrieb so viele
+                                  // Felder, 0 = aus
+    int oreLandWeight = 8;        // Zuschlag je Feld mit Kohle oder Eisen, solange dafür Bergwerke fehlen
+    int toolPlan = 1;             // Werkzeug nach Dringlichkeit, Schlosserei ohne Bedarf aus, Schmieden laufen weiter
+    int ordersPerMetalworks = 3;  // so viele offene Werkzeugbestellungen je Schlosserei (nur mit Addon)
+    int scarceIronOre = 60;       // liegt weniger Eisenerz im eigenen Land, geht das Eisen zuerst in Waffen, 0 = aus
+    int onlyStoredCoal = 1;       // als Vorrat zählt nur Kohle im Lager, nicht die auf den Straßen
+    int longRoadsForLand = 1;     // ohne Kohle oder Eisen im Land Militärgebäude auch mit langer Straße bauen
+    int minersBeforeWeapons = 5;  // bis zu so vielen Bergleuten geht das Eisen zuerst in Spitzhacken, 0 = aus
     int economyBeforeWeapons = 60; // bis zu so vielen Betrieben geht Eisen zuerst in fehlendes Werkzeug, 0 = aus
     int weaponsFromEconomy = 40;   // ab so vielen Betrieben Schmiede, Brauerei und Eselzucht bauen, 0 = sofort
     int breweryMinSmelters = 2;    // die erste Brauerei vor allen anderen Betrieben erst ab so vielen Eisenschmelzen
@@ -252,6 +258,7 @@ struct AIParams
     int farmPctPerBrewery = 250;   // höchstens eine Brauerei je so viel Prozent Auslastung aller Höfe zusammen
     int beerForSwords = 1;         // für Schwerter ohne Bier auch mehr Brauereien als das, 0 = aus
     int swordsPerBrewery = 6;      // eine Brauerei mehr je so viele Schwerter, für die kein Bier da ist, 0 = aus
+    int coalGlut = 30;             // ab so viel mehr Kohle als Erz geht das Essen in die anderen Bergwerke, 0 = aus
     int mintBeforeWeapons = 1;     // Tiegel für eine unbesetzte Münzprägerei vor den Waffen
     int toolTransport = 1;         // Werkzeuge vor den Massenwaren tragen, sonst bleiben sie auf vollen Straßen liegen
     int extraHunters = 2;          // so viele Jäger mehr als einer je hunterMilDiv Militärgebäude
@@ -312,11 +319,13 @@ struct AIParams
     int seaAttack = 1;           // 1 = Seeangriffe an (Default), 0 = aus (für A/B-Messung)
     int seaMinMilitary = 6;      // Hafen ab so vielen Militärgebäuden, wenn der Gegner nur per Schiff erreichbar ist
     int seaMinMilitaryLand = 15; // ... und sonst: an Land wird die Partie früher entschieden
+    int fullLandGF = 12000;      // ... oder ohne Platz so lange nach dem letzten Militärgebäude, 0 = aus
     int harborSpotClearing = 6; // ab so vielen Militärgebäuden Steine und Bäume vom ersten Hafenplatz räumen, 0 = aus
     int quarryAtHarborSpot = 1; // 1 = früh einen Steinbruch dorthin, wo er den ersten Hafenplatz freiräumt, 0 = aus
     int shipwrightFirst = 1;    // 1 = Hammer für den ersten Schiffsbauer vor anderem Werkzeug, 0 = der Reihe nach
     int shipyardClearing =
       1; // 1 = ist am Hafen alles verbaut, weicht ein mehrfach vorhandener Betrieb der Werft, 0 = aus
+    int shortHarborRoads = 4;  // so lang darf die Straße zu Hafen und Werft ohne Platz für eine weitere Fahne sein
     int shipSpotsAtYard = 3;   // so viele freie Uferplätze braucht eine Werft am Hafen in Reichweite, 0 = beliebig
     int harborSpotWeight = 80; // Zuschlag für Militärgebäude, die den ersten Hafenplatz einnehmen
     int colonyWeight = 60;     // Zuschlag für Militärgebäude in Kolonien, sonst bleiben sie beim Hafen stehen
@@ -460,6 +469,7 @@ private:
         getI("scoutsForShips", p.scoutsForShips);
         getI("clearBridgehead", p.clearBridgehead);
         getI("recallShips", p.recallShips);
+        getI("shipsPerSea", p.shipsPerSea);
         getI("concentrateOverseas", p.concentrateOverseas);
         getI("reserveStock", p.reserveStock);
         getI("woodScarce", p.woodScarce);
@@ -522,9 +532,12 @@ private:
         p.playerSteadyHub.fill(p.steadyHub);
         for(unsigned i = 0; i < p.playerSteadyHub.size(); ++i)
             getI(("steadyHub" + std::to_string(i)).c_str(), p.playerSteadyHub[i]);
+        getI("roadsAroundSites", p.roadsAroundSites);
         getI("denseFrom", p.denseFrom);
         getI("denseSoldiers", p.denseSoldiers);
         getI("idleArmyGF", p.idleArmyGF);
+        getI("stalledArmyGF", p.stalledArmyGF);
+        getI("siegeCatapults", p.siegeCatapults);
         getI("idleGeneralsPct", p.idleGeneralsPct);
         getI("idleSoldiers", p.idleSoldiers);
         getI("advanceStrengthPct", p.advanceStrengthPct);
@@ -559,6 +572,7 @@ private:
         getI("clearingWoodcutters", p.clearingWoodcutters);
         getI("noForestersAtClearing", p.noForestersAtClearing);
         getI("siteClearers", p.siteClearers);
+        getI("movingHutBoards", p.movingHutBoards);
         getI("giveUpForMilitary", p.giveUpForMilitary);
         getI("pauseHemmedForester", p.pauseHemmedForester);
         getI("boardsForSoldiers", p.boardsForSoldiers);
@@ -615,6 +629,7 @@ private:
         getI("farmPctPerBrewery", p.farmPctPerBrewery);
         getI("beerForSwords", p.beerForSwords);
         getI("swordsPerBrewery", p.swordsPerBrewery);
+        getI("coalGlut", p.coalGlut);
         getI("mintBeforeWeapons", p.mintBeforeWeapons);
         getI("extraHunters", p.extraHunters);
         getI("hunterMilDiv", p.hunterMilDiv);
@@ -668,10 +683,12 @@ private:
         getI("seaAttack", p.seaAttack);
         getI("seaMinMilitary", p.seaMinMilitary);
         getI("seaMinMilitaryLand", p.seaMinMilitaryLand);
+        getI("fullLandGF", p.fullLandGF);
         getI("harborSpotClearing", p.harborSpotClearing);
         getI("quarryAtHarborSpot", p.quarryAtHarborSpot);
         getI("shipwrightFirst", p.shipwrightFirst);
         getI("shipyardClearing", p.shipyardClearing);
+        getI("shortHarborRoads", p.shortHarborRoads);
         getI("shipSpotsAtYard", p.shipSpotsAtYard);
         getI("harborSpotWeight", p.harborSpotWeight);
         getI("colonyWeight", p.colonyWeight);
