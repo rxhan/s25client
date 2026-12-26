@@ -8,6 +8,7 @@
 #if RTTR_ENABLE_ASSERTS
 #    include "nodeObjs/noMovable.h"
 #endif
+#include "CatapultStone.h"
 #include "FOWObjects.h"
 #include "RoadSegment.h"
 #include "enum_cast.hpp"
@@ -67,6 +68,9 @@ void World::unload()
     for(auto& node : nodes)
         node.figures.clear();
 
+    // Noch fliegende Katapultsteine vernichten
+    for(CatapultStone* stone : catapult_stones)
+        delete stone;
     catapult_stones.clear();
     harborData.clear();
     description_ = WorldDescription();
