@@ -2539,17 +2539,18 @@ bool NoWorkplaceFixture::givesUpSawmillFor(const BuildingType bt, const Building
 
     const BuildingRegister& blds = world.getPlayer(curPlayer).getBuildingRegister();
     advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
-    for(unsigned gf = 0; gf < 12000; gf++)
+    const auto isStarted = [&] {
+        return helpers::containsIf(blds.getBuildingSites(),
+                                   [bt](const noBuildingSite* site) { return site->getBuildingType() == bt; });
+    };
+    for(unsigned gf = 0; gf < 12000 && !isStarted(); gf++)
     {
         em.executeNextGF();
         ai.runGF(em.getCurrentGF(), true);
         for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
             gc->execute(world, curPlayer);
-        if(helpers::containsIf(blds.getBuildingSites(),
-                               [bt](const noBuildingSite* site) { return site->getBuildingType() == bt; }))
-            return blds.getBuildings(BuildingType::Sawmill).size() == 1u;
     }
-    return false;
+    return isStarted() && blds.getBuildings(BuildingType::Sawmill).size() == 1u;
 }
 } // namespace
 
