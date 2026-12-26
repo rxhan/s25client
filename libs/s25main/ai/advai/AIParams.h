@@ -315,7 +315,7 @@ struct AIParams
                              // allein per Schiff zu erreichen ist
     int harborArmyBesidesFront = 60; // ab so vielen auch neben einer Front an Land, 0 = nur ohne Front
     int quietFrontGF = 5000; // ist dort so lange kein Ziel zu Fuß erreichbar, zählt sie bei Übermacht nicht, 0 = aus
-    int maxHarborGarrison = 80;      // ... und bis zu so viele, wenn im Lager Soldaten ohne Platz warten
+    int maxHarborGarrison = 80; // ... und bis zu so viele, wenn im Lager Soldaten ohne Platz warten
     int maxSitesOverseas = 8; // Betriebe, die jenseits des Meeres gleichzeitig im Bau sein dürfen (0 = beliebig viele)
     int seaMinAttackers = 5;  // kleinere Landungen lohnen die Überfahrt nicht
     int coalLandWeight = 3;   // Zuschlag je freiem Kohlefeld, wenn der Gegner nur per Schiff kommt, 0 = aus
