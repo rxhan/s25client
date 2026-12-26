@@ -1671,7 +1671,7 @@ int AdvancedAIPlayer::basicCount(BuildingType bt) const
         {
             // Breweries compete directly with bread for grain. Beer demand comes
             // from soldier production, so cap breweries by actually productive
-            // armories: one brewery per 400% armory productivity. The first
+            // armories (armoryPctPerBrewery). The first
             // armory gets one brewery as soon as farm + well exist, avoiding a
             // beer deadlock before the armory can recruit soldiers.
             // Der Brunnen kommt danach, direkt neben die Brauerei
@@ -1679,7 +1679,10 @@ int AdvancedAIPlayer::basicCount(BuildingType bt) const
                || (total(BuildingType::Well) == 0 && AIParams::get().wellsAtConsumers == 0))
                 return 0;
             const int farmProductivity = productivePct(BuildingType::Farm);
-            const int grainLimited = farmProductivity / 400; // about one brewery per four productive farms
+            int grainLimited = farmProductivity / std::max(1, AIParams::get().farmPctPerBrewery);
+            // Ein Soldat mehr ist mehr wert als das Brot aus demselben Getreide
+            if(AIParams::get().beerForSwords != 0)
+                grainLimited = std::max(grainLimited, 1 + breweriesForSwords());
             return std::max(1, std::min(grainLimited, breweriesForArmories()));
         }
         case BuildingType::Well:

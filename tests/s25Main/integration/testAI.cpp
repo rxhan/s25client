@@ -4172,6 +4172,30 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIPlansBreweriesForUnusedSwords, FrontFixture)
     }));
 }
 
+// Grain is better used for soldiers than for bread, even if the farms do not yield much yet
+BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsMoreBreweriesForUnusedSwords, FrontFixture)
+{
+    elapsedGFs = economyFirstGFs;
+    GoodsAndPeopleCounts goods;
+    goods.goods[GoodType::Sword] = 30;
+    goods.people[Job::Brewer] = 5;
+    world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
+    addMilitary(BuildingType::Fortress, world.makeMapPoint(hqPos + Position(-14, 0)), curPlayer, 1, 0);
+    const std::pair<BuildingType, Position> buildings[] = {{BuildingType::Armory, {-3, 4}},
+                                                           {BuildingType::Brewery, {3, 4}},
+                                                           {BuildingType::Ironsmelter, {6, 4}},
+                                                           {BuildingType::Farm, {0, -5}},
+                                                           {BuildingType::Well, {4, -3}}};
+    for(const auto& bld : buildings)
+    {
+        const MapPoint pos = world.makeMapPoint(hqPos + bld.second);
+        BOOST_TEST_REQUIRE(BuildingFactory::createBuilding(world, bld.first, pos, curPlayer, Nation::Romans));
+        world.recalcBQAroundPointBig(pos);
+    }
+    const BuildingRegister& blds = world.getPlayer(curPlayer).getBuildingRegister();
+    BOOST_TEST(runUntil(8000, [&] { return containsBldType(blds.getBuildingSites(), BuildingType::Brewery); }));
+}
+
 // Nothing but flags fits next to granite, so workplaces need somebody to clear it even if there are enough stones
 BOOST_FIXTURE_TEST_CASE(AdvancedAIClearsGraniteForWorkplaces, FrontFixture)
 {

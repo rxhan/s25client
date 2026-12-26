@@ -246,8 +246,10 @@ struct AIParams
     int grainForBeer = 1; // Getreide zuerst in die Brauerei, solange so viele Schwerter auf Bier warten, 0 = aus
     int economyFirstUntilGF = 72000; // spätestens dann enden beide Regeln, auf kleinen Karten ist der Platz begrenzt
     int economyFirstStrength = 70; // ... und sobald die eigene Stärke unter so viel Prozent des stärksten Gegners liegt
-    int armoryPctPerBrewery = 400; // eine Brauerei je so viel Prozent Auslastung aller Schmieden zusammen
+    int armoryPctPerBrewery = 330; // eine Brauerei je so viel Prozent Auslastung aller Schmieden zusammen
     int swordsForBrewerySpot = 6;  // ab so vielen Schwertern ohne Bier weicht ein Betrieb der ersten Brauerei, 0 = aus
+    int farmPctPerBrewery = 250;   // höchstens eine Brauerei je so viel Prozent Auslastung aller Höfe zusammen
+    int beerForSwords = 1;         // für Schwerter ohne Bier auch mehr Brauereien als das, 0 = aus
     int swordsPerBrewery = 6;      // eine Brauerei mehr je so viele Schwerter, für die kein Bier da ist, 0 = aus
     int mintBeforeWeapons = 1;     // Tiegel für eine unbesetzte Münzprägerei vor den Waffen
     int toolTransport = 1;         // Werkzeuge vor den Massenwaren tragen, sonst bleiben sie auf vollen Straßen liegen
@@ -608,6 +610,8 @@ private:
         getI("economyFirstStrength", p.economyFirstStrength);
         getI("armoryPctPerBrewery", p.armoryPctPerBrewery);
         getI("swordsForBrewerySpot", p.swordsForBrewerySpot);
+        getI("farmPctPerBrewery", p.farmPctPerBrewery);
+        getI("beerForSwords", p.beerForSwords);
         getI("swordsPerBrewery", p.swordsPerBrewery);
         getI("mintBeforeWeapons", p.mintBeforeWeapons);
         getI("extraHunters", p.extraHunters);
