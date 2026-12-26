@@ -15,6 +15,7 @@
 #include "ai/AIInterface.h"
 #include "buildings/noBuildingSite.h"
 #include "buildings/nobHQ.h"
+#include "buildings/nobHarborBuilding.h"
 #include "buildings/nobMilitary.h"
 #include "buildings/nobUsual.h"
 #include "figures/nofForester.h"
@@ -56,8 +57,15 @@ bool AdvancedAIPlayer::isBuildableWithoutObstacles(MapPoint pt) const
 std::vector<MapPoint> AdvancedAIPlayer::positionsOf(BuildingType bt) const
 {
     std::vector<MapPoint> result;
-    for(const nobUsual* bld : aii.getBuildings(bt))
-        result.push_back(bld->getPos());
+    if(bt == BuildingType::HarborBuilding)
+    {
+        for(const nobHarborBuilding* harbor : aii.getHarbors())
+            result.push_back(harbor->getPos());
+    } else
+    {
+        for(const nobUsual* bld : aii.getBuildings(bt))
+            result.push_back(bld->getPos());
+    }
     for(const noBuildingSite* site : aii.getBuildingSites())
         if(site->getBuildingType() == bt)
             result.push_back(site->getPos());
@@ -441,7 +449,14 @@ void AdvancedAIPlayer::giveUpSurplusOf(const std::vector<BuildingType>& types)
 std::optional<MapPoint> AdvancedAIPlayer::clearObstacles(BuildingType bt, std::vector<MapPoint> obstacles,
                                                          const std::vector<int>& numBlockedSites, int maxHuts)
 {
-    if(obstacles.empty() || !aii.canBuildBuildingtype(bt) || !canAfford(bt) || total(bt) >= staffableCount(bt))
+    if(obstacles.empty() || !aii.canBuildBuildingtype(bt) || !canAfford(bt))
+        return std::nullopt;
+    const bool hasWorker = total(bt) < staffableCount(bt);
+    // Fehlt nur der Platz und nicht das Material, bringt eine Hütte dort mehr als irgendwo sonst
+    const int minBoards = AIParams::get().movingHutBoards;
+    if(!hasWorker
+       && (minBoards <= 0 || uncommittedMaterial().boards < minBoards || currentGF_ < nextGiveUpGF_
+           || countBuildings(bt) < 2))
         return std::nullopt;
     constexpr unsigned kWorkRadius = 6;
     // Ohne neues Land geht gar nichts weiter, dann darf es auch der Platz neben einer anderen Hütte sein
@@ -471,10 +486,11 @@ std::optional<MapPoint> AdvancedAIPlayer::clearObstacles(BuildingType bt, std::v
         const unsigned distance = gwb.calcDistance(hut, obstacle);
         return distance <= kWorkRadius && nearerThan.at(gwb.getIdx(hut))[distance] <= kMaxNearer;
     };
-    const auto numClearing = std::count_if(huts.begin(), huts.end(), [&](MapPoint hut) {
+    std::vector<MapPoint> clearingHuts;
+    std::copy_if(huts.begin(), huts.end(), std::back_inserter(clearingHuts), [&](MapPoint hut) {
         return std::any_of(obstacles.begin(), obstacles.end(), [&](MapPoint pt) { return covers(hut, pt); });
     });
-    if(numClearing >= maxHuts)
+    if(static_cast<int>(clearingHuts.size()) >= maxHuts)
         return std::nullopt;
     helpers::eraseIf(obstacles, [&](MapPoint pt) {
         return std::any_of(huts.begin(), huts.end(), [&](MapPoint hut) { return covers(hut, pt); });
@@ -509,6 +525,12 @@ std::optional<MapPoint> AdvancedAIPlayer::clearObstacles(BuildingType bt, std::v
             spots.emplace_back(score, pt);
         }
     }
+    if(!hasWorker)
+    {
+        if(!spots.empty())
+            giveUpHutExcept(bt, clearingHuts);
+        return std::nullopt;
+    }
     std::stable_sort(spots.begin(), spots.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
     int tries = 0;
     for(const auto& spot : spots)
@@ -520,6 +542,22 @@ std::optional<MapPoint> AdvancedAIPlayer::clearObstacles(BuildingType bt, std::v
             break;
     }
     return std::nullopt;
+}
+
+void AdvancedAIPlayer::giveUpHutExcept(BuildingType bt, const std::vector<MapPoint>& neededHuts)
+{
+    constexpr unsigned kInterval = 6000; // bis der Arbeiter die neue Hütte erreicht hat
+    const nobUsual* worst = nullptr;
+    for(const nobUsual* hut : aii.getBuildings(bt))
+    {
+        if(!helpers::contains(neededHuts, hut->getPos())
+           && (!worst || hut->getProductivity() < worst->getProductivity()))
+            worst = hut;
+    }
+    if(!worst)
+        return;
+    nextGiveUpGF_ = currentGF_ + kInterval;
+    aii.DestroyBuilding(worst);
 }
 
 bool AdvancedAIPlayer::isNearBlockingTree(MapPoint pt) const
