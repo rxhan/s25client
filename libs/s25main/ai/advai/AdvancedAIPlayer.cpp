@@ -5303,7 +5303,7 @@ void AdvancedAIPlayer::managePromotionHub()
         if(mb == hub)
         {
             // Wer dort keine Münze zu erwarten hat, wird an der Front gebraucht
-            const unsigned waiting = static_cast<unsigned>(kHubPrivates + supply.storedCoins);
+            const auto waiting = static_cast<unsigned>(kHubPrivates + supply.storedCoins);
             const unsigned maxPrivates =
               isSteady ? std::min(capacity, std::max(waiting, mb->getTotalSoldiersByRank()[0])) : capacity;
             setLimits(*mb, [&](unsigned rank) { return rank == 0 ? maxPrivates : (rank < maxRank ? 1u : 0u); });
