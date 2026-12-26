@@ -267,12 +267,16 @@ void AdvancedAIPlayer::clearWorkplaceSites()
         return; // Darum kümmert sich pauseForEconomyGoals
     const bool mayPause = isLacking && P.pauseForesters != 0 && !isWoodShort() && !isWoodScarce();
     const bool lacksFirstSawmill = lacksSpotForFirstSawmill();
+    // Ohne Platz für ein Militärgebäude gibt es kein neues Land, dann nützen auch die Bretter nichts
+    const bool isLackingLand = P.pauseHemmedForester != 0 && isHemmedIn() && !isWoodShort() && !isWoodScarce()
+                               && uncommittedMaterial().boards >= P.surplusBoards;
     for(const nobUsual* forester : aii.getBuildings(BuildingType::Forester))
     {
         const MapPoint pos = forester->getPos();
-        const bool pause = lacksFirstSawmill || (mayPause && helpers::containsIf(workplaceClearings_, [&](MapPoint pt) {
-                                                     return gwb.calcDistance(pt, pos) <= kForesterDistance;
-                                                 }));
+        const bool pause = lacksFirstSawmill || (isLackingLand && isNearBlockingTree(pos))
+                           || (mayPause && helpers::containsIf(workplaceClearings_, [&](MapPoint pt) {
+                                   return gwb.calcDistance(pt, pos) <= kForesterDistance;
+                               }));
         if(pause != forester->isProductionDisabled())
             aii.SetProductionEnabled(pos, !pause);
     }
