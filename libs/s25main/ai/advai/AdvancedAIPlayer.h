@@ -141,6 +141,8 @@ private:
     std::optional<MapPoint> clearObstacles(BuildingType bt, std::vector<MapPoint> obstacles,
                                            const std::vector<int>& numBlockedSites,
                                            int maxHuts = std::numeric_limits<int>::max());
+    /// Reißt die schlechteste andere Hütte ab, damit ihr Arbeiter für eine neue frei wird
+    void giveUpHutExcept(BuildingType bt, const std::vector<MapPoint>& neededHuts);
     bool isNearBlockingTree(MapPoint pt) const;
     /// Steht neues Land nur hinter diesen Bäumen bereit, pflanzt dort kein Förster nach
     void keepWayClear(const std::vector<MapPoint>& treesOnWay);
@@ -281,8 +283,10 @@ private:
     /// Route, wenn eine gültige Anbindung existiert.
     /// outTarget/outJunction (optional): Zielpunkt der Straße und ob dort eine
     /// neue Kreuzungsfahne (auf einer bestehenden Straße) gesetzt werden muss.
+    /// newBuilding (optional): Das Gebäude steht noch nicht, die Straße muss aber um es herum passen.
     bool planConnection(MapPoint bldFlag, std::vector<Direction>& outRoute, MapPoint* outTarget = nullptr,
-                        bool* outJunction = nullptr, unsigned radius = kConnectRadius) const;
+                        bool* outJunction = nullptr, unsigned radius = kConnectRadius,
+                        const BuildingType* newBuilding = nullptr) const;
     /// Baut die Straße, sofern sie lang genug ist
     bool buildRoad(MapPoint startFlag, const std::vector<Direction>& route);
     /// Setzt Zwischenfahnen entlang einer frisch gebauten Straße (Abstand ~2).
@@ -435,6 +439,8 @@ private:
     void adjustMidGarrisons();
     /// Enemy buildings can only be attacked when seen
     void buildLookoutTower();
+    /// Katapulte gegen Gebäude in der Nähe, zu denen kein Weg führt
+    void buildSiegeCatapults();
     /// Fehlt einem Spähturm der Späher, gibt einer, der keinen Gegner mehr sieht, seinen ab
     void giveUpNeedlessLookoutTower();
 
@@ -700,6 +706,9 @@ private:
     /// Weg, der freie Hafenplätze umgeht (auch den, den die zugehörige Baustelle gleich belegt)
     bool findRoadAroundHarborSpots(MapPoint start, MapPoint target, std::vector<Direction>& route,
                                    unsigned& length) const;
+    /// Weg, der die angegebenen Punkte meidet
+    bool findRoadAround(MapPoint start, MapPoint target, const std::vector<MapPoint>& blocked,
+                        std::vector<Direction>& route, unsigned& length) const;
     /// Je Feld, ob ein eigener Bauernhof (auch ein geplanter) dort Getreide anbauen kann
     const std::vector<char>& farmland() const;
     /// So viele Punkte des Wegs liegen auf Feldern von Bauernhöfen
@@ -714,8 +723,12 @@ private:
     bool isFreeHarborSpot(HarborId harborId) const;
     bool buildOnHarborSpot();
     bool buildShipyardNearHarbor();
-    /// Reißt für die erste Werft einen Betrieb am Hafen ab, von dem es noch andere gibt
-    void makeRoomForFirstShipyard();
+    /// Reißt für eine Werft einen Betrieb an einem dieser Häfen ab, von dem es noch andere gibt
+    void makeRoomForShipyard(const std::vector<HarborId>& harborIds);
+    /// Führt der Hafenplatz zum Gegner, aber über ein Meer, auf dem noch kein eigenes Schiff fährt?
+    bool needsOwnShipyard(HarborId harborId) const;
+    /// Steht oder entsteht schon der Hafen, für den der Platz der Werft freigehalten wird?
+    bool hasHarborForShipyardSpot() const;
     bool hasHarborOrSite() const;
     /// Ohne Granit im eigenen Land müssen die Steine vom Anfang für Hafen, Werft und die erste Kolonie reichen
     int stonesForFirstColony() const;
@@ -731,6 +744,12 @@ private:
     bool hasHarborToEnemy() const;
     /// Unsere Häfen, die zum Gegner führen. Leer, wenn das für alle oder keinen gilt
     std::vector<HarborId> harborsToEnemyAtSeparateSea() const;
+    /// Eigene Schiffe auf den Meeren an diesem Hafenplatz
+    unsigned countShipsAtHarbor(HarborId harborId) const;
+    /// false, wenn alle eigenen Schiffe auf anderen Meeren fahren und an diesem Hafen nie eins ankommt
+    bool canShipsReach(HarborId harborId) const;
+    /// Fährt ein eigenes Schiff auf einem Meer, über das es von diesem Hafen in die Nähe des Ziels geht?
+    bool hasShipToTarget(HarborId harborId, MapPoint target) const;
     /// Ist der Gegner nur mit Schiffen zu erreichen oder zu Fuß kein einziges Militärgebäude möglich?
     bool needsShipsToExpand() const;
     /// Der Schiffsbauer braucht Küste an einem Meer mit Häfen in Laufweite
@@ -800,6 +819,7 @@ private:
     bool prioritizesFirstShip_ = false;
     /// Fand sich zuletzt noch ein Platz für ein Militärgebäude?
     bool hasRoomForMilitary_ = true;
+    unsigned lastMilitarySiteGF_ = 0; // zuletzt ein Militärgebäude in Auftrag gegeben
     /// Soldaten, die in Lagern statt in Militärgebäuden sitzen
     unsigned numStoredSoldiers() const;
     bool trySeaAttack();
@@ -884,7 +904,9 @@ private:
     unsigned nextRelocationGF_ = 0;
     bool needsSoldiersForOre_ = false; // ein leeres Gebäude am fehlenden Erz wartet auf einen Soldaten
     unsigned lastAttackGF_ = 0;
-    unsigned lastContactGF_ = 0; // zuletzt ein Angriffsziel in Reichweite eigener Soldaten, auch per Schiff
+    int lastArmySize_ = 0;
+    unsigned lastArmyGrowthGF_ = 0; // zuletzt ein Soldat dazugekommen
+    unsigned lastContactGF_ = 0;    // zuletzt ein Angriffsziel in Reichweite eigener Soldaten, auch per Schiff
     TacticSelector tacticSelector_;
     TacticProfile profile_;
     EconomyGoals economyGoals_;
