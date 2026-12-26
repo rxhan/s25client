@@ -1058,6 +1058,40 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIPausesProducersOfSurplus, BiggerWorldWithGCExe
     BOOST_TEST(world.getSpecObj<nobUsual>(millPos) == mill);
 }
 
+// One coin turns one private into a general. More coins only cost coal which is needed for weapons
+BOOST_FIXTURE_TEST_CASE(AdvancedAIPausesMintWithMoreCoinsThanPrivates, BiggerWorldWithGCExecution)
+{
+    auto* hq = world.getSpecObj<nobBaseWarehouse>(hqPos);
+    BOOST_TEST_REQUIRE(hq);
+    const MapPoint mintPos = world.makeMapPoint(hqPos + Position(4, 0));
+    const auto* mint = dynamic_cast<nobUsual*>(
+      BuildingFactory::createBuilding(world, BuildingType::Mint, mintPos, curPlayer, Nation::Romans));
+    BOOST_TEST_REQUIRE(mint);
+
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    const auto runUntilDisabledIs = [&](const bool disabled) {
+        for(unsigned gf = 0; gf < 3000 && mint->isProductionDisabled() != disabled; gf++)
+        {
+            em.executeNextGF();
+            ai.runGF(em.getCurrentGF(), true);
+            for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+                gc->execute(world, curPlayer);
+        }
+        return mint->isProductionDisabled() == disabled;
+    };
+    GoodsAndPeopleCounts goods;
+    goods.goods[GoodType::Coins] = 30;
+    goods.people[Job::Private] = 40;
+    hq->addToInventory(goods, true);
+    this->SetProductionEnabled(mintPos, false);
+    BOOST_TEST(runUntilDisabledIs(false));
+
+    GoodsAndPeopleCounts coins;
+    coins.goods[GoodType::Coins] = 100;
+    hq->addToInventory(coins, true);
+    BOOST_TEST(runUntilDisabledIs(true));
+}
+
 // A second road pays off if the wares have to wait at the flags of the first one, although it is not shorter
 BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsRoadAroundTrafficJam, BiggerWorldWithGCExecution)
 {
@@ -1734,7 +1768,7 @@ namespace {
 struct IronForSoldiersFixture : LargeWorldWithGCExecution
 {
     /// Are tools made although there are too few soldiers?
-    bool makesTools(const unsigned numBoards)
+    bool makesTools(const unsigned numBoards, const unsigned numUnusedIron = 0)
     {
         const auto addBuilding = [&](BuildingType type, Position offset) {
             const MapPoint pos = world.makeMapPoint(hqPos + offset);
@@ -1756,6 +1790,7 @@ struct IronForSoldiersFixture : LargeWorldWithGCExecution
         goods.people[Job::IronFounder] = goods.people[Job::Minter] = 5;
         goods.people[Job::Stonemason] = 5;
         goods.goods[GoodType::Tongs] = 5;
+        goods.goods[GoodType::Iron] = goods.goods[GoodType::Coal] = numUnusedIron;
         world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
         advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
         for(unsigned gf = 0; gf < 1000; gf++)
@@ -1779,6 +1814,12 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIKeepsIronForSoldiers, IronForSoldiersFixture)
 BOOST_FIXTURE_TEST_CASE(AdvancedAIMakesToolsIfBoardsAreScarce, IronForSoldiersFixture)
 {
     BOOST_TEST(makesTools(5));
+}
+
+// The iron is not needed for weapons right now, but new armories need a hammer
+BOOST_FIXTURE_TEST_CASE(AdvancedAIMakesToolsIfIronIsUnused, IronForSoldiersFixture)
+{
+    BOOST_TEST(makesTools(500, 60));
 }
 
 // Unused coal is worth less than the first coins: Without them soldiers never get promoted
@@ -2828,7 +2869,7 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIPromotesSoldiersInOneBuilding, LargeWorldWithG
         return condition();
     };
     const auto isHub = [](const nobMilitary& bld) {
-        return !bld.isGoldDisabled() && bld.getTroopLimit(0) == bld.getMaxTroopsCt() && bld.getTroopLimit(1) == 1u
+        return !bld.isGoldDisabled() && bld.getTroopLimit(0) > 1u && bld.getTroopLimit(1) == 1u
                && bld.getTroopLimit(MAX_MILITARY_RANK) == 0u;
     };
     // One building gets all coins and passes on its generals, the other one only keeps a single soldier
@@ -2841,13 +2882,126 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIPromotesSoldiersInOneBuilding, LargeWorldWithG
     // Each coin promotes up to 4 soldiers: The first general needs 4 coins, afterwards each coin yields another one
     BOOST_TEST_REQUIRE(runUntil(15000, [&]() { return player.getInventory()[Job::General] >= 5u; }));
 
-    // Without privates to promote all restrictions are lifted
-    player.decreaseInventoryJob(Job::Private, player.getInventory()[Job::Private]);
+    // It stays with only a few privates, otherwise the half trained soldiers would leave it
+    constexpr unsigned kFewPrivates = 3;
+    BOOST_TEST_REQUIRE(player.getInventory()[Job::Private] > kFewPrivates);
+    player.decreaseInventoryJob(Job::Private, player.getInventory()[Job::Private] - kFewPrivates);
+    BOOST_TEST_REQUIRE(!runUntil(1000, [&]() { return !hasOneHub(); }));
+
+    // Without anybody to promote all restrictions are lifted
+    for(unsigned rank = 0; rank < MAX_MILITARY_RANK; ++rank)
+        player.decreaseInventoryJob(SOLDIER_JOBS[rank], player.getInventory()[SOLDIER_JOBS[rank]]);
     BOOST_TEST_REQUIRE(runUntil(1000, [&]() {
         return !helpers::containsIf(towers, [](const nobMilitary* bld) {
-            return bld->isGoldDisabled() || bld->getTroopLimit(MAX_MILITARY_RANK) != bld->getMaxTroopsCt();
+            return bld->getTroopLimit(MAX_MILITARY_RANK) != bld->getMaxTroopsCt();
         });
     }));
+}
+
+// Each coin yields one general as long as privates arrive. Without them it must not be wasted on the half trained ones
+BOOST_FIXTURE_TEST_CASE(AdvancedAIStopsCoinsWithoutPrivates, LargeWorldWithGCExecution)
+{
+    GamePlayer& player = world.getPlayer(curPlayer);
+    const MapPoint hqPos = player.getHQPos();
+    const MapPoint hqFlagPos = world.getNeighbour(hqPos, Direction::SouthEast);
+    auto* hq = world.getSpecObj<nobBaseWarehouse>(hqPos);
+    BOOST_TEST_REQUIRE(hq);
+    // Remove the reserve and all soldiers the HQ starts with
+    for(unsigned rank = 0; rank < NUM_SOLDIER_RANKS; ++rank)
+        hq->setRealReserve(rank, 0);
+    GoodsAndPeopleCounts goods;
+    goods.goods[GoodType::Coins] = 9; // Too few to use them for higher ranks
+    goods.people[Job::Helper] = 40;
+    goods.people[Job::Private] = 8;
+    hq->addToInventory(goods, true);
+
+    const MapPoint pos = world.makeMapPoint(hqPos + Position(-6, 0));
+    const auto* tower = static_cast<nobMilitary*>(
+      BuildingFactory::createBuilding(world, BuildingType::Watchtower, pos, curPlayer, Nation::Romans));
+    BOOST_TEST_REQUIRE(tower);
+    this->BuildRoad(hqFlagPos, false, std::vector<Direction>(6, Direction::West));
+
+    auto ai = AIFactory::create(AI::Info(AI::Type::Advanced, AI::Level::Hard), curPlayer, world);
+    const unsigned numPrivates = player.getInventory()[Job::Private];
+    BOOST_TEST_REQUIRE(numPrivates == 8u);
+    const auto runUntil = [&](unsigned maxGF, auto&& condition) {
+        for(unsigned i = 0; i < maxGF && !condition(); ++i)
+        {
+            em.executeNextGF();
+            ai->runGF(em.getCurrentGF(), true);
+            for(gc::GameCommandPtr& gc : ai->fetchGameCommands())
+            {
+                // Only the tower matters here, no soldier shall leave for new buildings
+                if(!dynamic_cast<gc::SetBuildingSite*>(gc.get()))
+                    gc->execute(world, curPlayer);
+            }
+        }
+        return condition();
+    };
+    BOOST_TEST_REQUIRE(runUntil(40000, [&]() { return player.getInventory()[Job::Private] == 0u; }));
+    runUntil(5000, []() { return false; });
+    // One of each other rank waits for the next private
+    BOOST_TEST(tower->isGoldDisabled());
+    BOOST_TEST(player.getInventory()[Job::PrivateFirstClass] == 1u);
+    BOOST_TEST(player.getInventory()[Job::Sergeant] == 1u);
+    BOOST_TEST(player.getInventory()[Job::Officer] == 1u);
+    BOOST_TEST(player.getInventory()[Job::General] == numPrivates - 3u);
+    BOOST_TEST(tower->getNumCoins() + player.getInventory()[GoodType::Coins] > 0u);
+
+    GoodsAndPeopleCounts newPrivates;
+    newPrivates.people[Job::Private] = 2;
+    hq->addToInventory(newPrivates, true);
+    BOOST_TEST_REQUIRE(runUntil(10000, [&]() { return !tower->isGoldDisabled(); }));
+}
+
+// A general who waits in the HQ can hold a building in the hinterland, so its private can be promoted
+BOOST_FIXTURE_TEST_CASE(AdvancedAIReplacesPrivatesInHinterlandByIdleGenerals, LargeWorldWithGCExecution)
+{
+    GamePlayer& player = world.getPlayer(curPlayer);
+    const MapPoint hqPos = player.getHQPos();
+    const MapPoint hqFlagPos = world.getNeighbour(hqPos, Direction::SouthEast);
+    auto* hq = world.getSpecObj<nobBaseWarehouse>(hqPos);
+    BOOST_TEST_REQUIRE(hq);
+    for(unsigned rank = 0; rank < NUM_SOLDIER_RANKS; ++rank)
+        hq->setRealReserve(rank, 0);
+    GoodsAndPeopleCounts goods;
+    goods.people[Job::Helper] = 40;
+    goods.people[Job::Private] = 1;
+    hq->addToInventory(goods, true);
+
+    const auto addMilitary = [&](BuildingType type, int offset, Direction dir) {
+        const MapPoint pos = world.makeMapPoint(hqPos + Position(offset, 0));
+        const auto* bld =
+          static_cast<nobMilitary*>(BuildingFactory::createBuilding(world, type, pos, curPlayer, Nation::Romans));
+        BOOST_TEST_REQUIRE(bld);
+        this->BuildRoad(hqFlagPos, false, std::vector<Direction>(std::abs(offset), dir));
+        return bld;
+    };
+    const nobMilitary* barracks = addMilitary(BuildingType::Barracks, 6, Direction::East);
+    RTTR_EXEC_TILL(2000, !barracks->isNewBuilt());
+    BOOST_TEST_REQUIRE(barracks->getTotalSoldiersByRank()[0] == 1u);
+    addMilitary(BuildingType::Watchtower, -6, Direction::West);
+    GoodsAndPeopleCounts supplies;
+    supplies.goods[GoodType::Coins] = 9;
+    supplies.people[Job::Private] = 5;
+    hq->addToInventory(supplies, true);
+
+    auto ai = AIFactory::create(AI::Info(AI::Type::Advanced, AI::Level::Hard), curPlayer, world);
+    bool isReplaced = false;
+    for(unsigned gf = 0; gf < 40000 && !isReplaced; ++gf)
+    {
+        em.executeNextGF();
+        ai->runGF(em.getCurrentGF(), true);
+        for(gc::GameCommandPtr& gc : ai->fetchGameCommands())
+        {
+            // No soldier shall leave for new buildings
+            if(!dynamic_cast<gc::SetBuildingSite*>(gc.get()))
+                gc->execute(world, curPlayer);
+        }
+        const auto soldiers = barracks->getTotalSoldiersByRank();
+        isReplaced = soldiers[0] == 0u && soldiers[MAX_MILITARY_RANK] == 1u && barracks->getNumTroops() == 1u;
+    }
+    BOOST_TEST(isReplaced);
 }
 
 // Armor is put on where soldiers are promoted instead of being hoarded in the hinterland
@@ -2957,6 +3111,24 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsLeatherWorksOnlyWithAddon, AddonBuilding
     ggs.setSelection(AddonId::LEATHER, 1);
     BOOST_TEST(builds(BuildingType::Skinner, 8000));
     BOOST_TEST(builds(BuildingType::LeatherWorks, 8000));
+}
+
+// A single armory needs too long for that much iron, although a single smelter would not need a second one
+BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsArmoryIfIronIsUnused, AddonBuildingsFixture)
+{
+    // Otherwise more workplaces come first
+    ggs.startWares = StartWares::VLow;
+    addWares();
+    addBuildings(BuildingType::Armory, 1);
+    // New armories are built close to a smelter
+    const MapPoint smelterPos = world.makeMapPoint(hqPos + Position(4, 0));
+    BOOST_TEST_REQUIRE(
+      BuildingFactory::createBuilding(world, BuildingType::Ironsmelter, smelterPos, curPlayer, Nation::Romans));
+    world.recalcBQAroundPointBig(smelterPos);
+    GoodsAndPeopleCounts goods;
+    goods.goods[GoodType::Iron] = goods.goods[GoodType::Coal] = 60;
+    world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
+    BOOST_TEST(builds(BuildingType::Armory, 8000));
 }
 
 // Without game only pigs yield skins
@@ -3202,6 +3374,7 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAISendsPrivatesFromTheFrontToPromotion, LargeWor
     BOOST_TEST_REQUIRE(enemy);
     world.addFigure(enemyPos, std::make_unique<nofPassiveSoldier>(enemyPos, curPlayer + 1, enemy, enemy, 0))
       .walkToGoal();
+    world.getPlayer(curPlayer + 1).increaseInventoryJob(Job::Private, 1);
     front->lookForEnemyBuildings();
     BOOST_TEST_REQUIRE((front->getFrontierDistance() != FrontierDistance::Far));
     BOOST_TEST_REQUIRE((inland->getFrontierDistance() == FrontierDistance::Far));
@@ -3213,10 +3386,16 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAISendsPrivatesFromTheFrontToPromotion, LargeWor
         em.executeNextGF();
         ai->runGF(em.getCurrentGF(), true);
         for(gc::GameCommandPtr& gc : ai->fetchGameCommands())
-            gc->execute(world, curPlayer);
+        {
+            // The enemy has to stay, otherwise there is no front
+            if(!dynamic_cast<gc::Attack*>(gc.get()))
+                gc->execute(world, curPlayer);
+        }
         sendsPrivates = front->getTroopLimit(0) < front->getMaxTroopsCt();
     }
     BOOST_TEST(sendsPrivates);
+    // The front only gives as many as needed
+    BOOST_TEST(front->getTroopLimit(0) == front->getMaxTroopsCt() - 1u);
     // Soldiers of higher ranks are still welcome
     BOOST_TEST(front->getTroopLimit(MAX_MILITARY_RANK) == front->getMaxTroopsCt());
     // Only privates are missing in the other building
