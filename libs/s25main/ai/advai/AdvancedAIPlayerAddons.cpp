@@ -245,7 +245,7 @@ void AdvancedAIPlayer::manageArmor()
         bool wantArmor;
         if(economyGoals_.keepArmor)
             wantArmor = false;
-        else if(mb->getPos() == promotionHubPos_ || mb->getFrontierDistance() != FrontierDistance::Far)
+        else if(isPromotionHub(mb->getPos()) || mb->getFrontierDistance() != FrontierDistance::Far)
             // In der Kaserne bekommt jeder eine, bevor er als General an die Front geht. Dort liegen
             // welche als Ersatz bereit, denn jeder Kampf kostet eine
             wantArmor = true;

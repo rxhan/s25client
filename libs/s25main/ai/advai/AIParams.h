@@ -150,12 +150,14 @@ struct AIParams
     // für einen einzelnen Spieler fest.
     int steadyHub = 1;
     std::array<int, MAX_PLAYERS> playerSteadyHub = make_filled(1);
-    int coinSurplusLimit = 15;    // so viele Münzen oder Gold im Lager, mindestens eins je Gefreiten, 0 = surplusLimit
-    int denseFrom = 10;           // ab so vielen Militärgebäuden braucht jedes weitere mehrere Soldaten, 0 = aus
-    int denseSoldiers = 3;        // so viele sind es dann je weiterem Gebäude
-    int idleArmyGF = 6000;        // erreicht eine starke Armee so lange keinen Gegner, rückt sie trotzdem vor, 0 = aus
-    int idleGeneralsPct = 100;    // stark heißt: so viele Generäle je 100 Militärgebäude
-    int idleSoldiers = 10;        // ab so vielen untätigen Soldaten in den Lagern rückt die Armee vor, 0 = aus
+    int extraHubs = 3;         // so viele weitere Kasernen, wenn die eine mit dem Befördern nicht nachkommt, 0 = aus
+    int extraHubFrom = 20;     // ... je so vielen Münzen und Gefreiten, die warten
+    int coinSurplusLimit = 15; // so viele Münzen oder Gold im Lager, mindestens eins je Gefreiten, 0 = surplusLimit
+    int denseFrom = 10;        // ab so vielen Militärgebäuden braucht jedes weitere mehrere Soldaten, 0 = aus
+    int denseSoldiers = 3;     // so viele sind es dann je weiterem Gebäude
+    int idleArmyGF = 6000;     // erreicht eine starke Armee so lange keinen Gegner, rückt sie trotzdem vor, 0 = aus
+    int idleGeneralsPct = 100; // stark heißt: so viele Generäle je 100 Militärgebäude
+    int idleSoldiers = 10;     // ab so vielen untätigen Soldaten in den Lagern rückt die Armee vor, 0 = aus
     int advanceStrengthPct = 130; // und nur, wenn sie im Vergleich zum stärksten Gegner so stark ist
     int concentrateSoldiers = 1;  // bei Übermacht entbehrliche Gebäude an der Front aufgeben
     int freeHinterland = 40; // ... und bei Übermacht im Hinterland, wenn höchstens so viel Land verloren geht, 0 = aus
@@ -261,6 +263,9 @@ struct AIParams
     int minMineProductivity = 90;  // darunter fehlt Nahrung: erst Werkzeug für Nahrung, dann Spitzhacken, 0 = aus
     int toolIronShare = 10;        // Anteil der Schlossereien am Eisen (Schmieden: 8), 0 = Voreinstellung des Spiels
     int shovelForForester = 1;     // mit wenigen Startwaren kommt die Schaufel für Förster gleich nach Säge und Axt
+    int oreForCoalShare = 20;      // ab so viel liegendem Eisenerz bekommt die Schmelze zuerst Kohle, 0 = aus
+    int coinsForCoalShare = 5;     // ... wenn auch so viele Münzen unbenutzt liegen
+    int mintCoalShare = 3;         // ... und die Münzprägerei nur diesen Anteil
     int maxMetalworks = 2;         // so viele Schlossereien, solange mehrere Werkzeuge fehlen
     int quarriesBeforeMines = 4;   // ab so vielen Steinbrüchen gehen Spitzhacken zuerst an Bergleute, 0 = aus
     int armoryIronPlan = 1;        // Schmieden nach dem Eisen, das sie wirklich brauchen (halbe Kosten per Addon)
@@ -518,6 +523,8 @@ private:
         getI("promotionHub", p.promotionHub);
         getI("hubSupply", p.hubSupply);
         getI("steadyHub", p.steadyHub);
+        getI("extraHubs", p.extraHubs);
+        getI("extraHubFrom", p.extraHubFrom);
         getI("coinSurplusLimit", p.coinSurplusLimit);
         p.playerSteadyHub.fill(p.steadyHub);
         for(unsigned i = 0; i < p.playerSteadyHub.size(); ++i)
@@ -624,6 +631,9 @@ private:
         getI("minMineProductivity", p.minMineProductivity);
         getI("toolIronShare", p.toolIronShare);
         getI("shovelForForester", p.shovelForForester);
+        getI("oreForCoalShare", p.oreForCoalShare);
+        getI("coinsForCoalShare", p.coinsForCoalShare);
+        getI("mintCoalShare", p.mintCoalShare);
         getI("maxMetalworks", p.maxMetalworks);
         getI("armoryIronPlan", p.armoryIronPlan);
         getI("ironPerExtraArmory", p.ironPerExtraArmory);

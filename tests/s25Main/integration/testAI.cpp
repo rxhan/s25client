@@ -1294,6 +1294,44 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIPrefersBreweryIfSwordsAreLeft, BiggerWorldWith
     BOOST_TEST(getGrainShare(BuildingType::Brewery) > getGrainShare(BuildingType::Mill));
 }
 
+// Unused ore needs coal to become weapons, and coins only promote soldiers who already have weapons
+BOOST_FIXTURE_TEST_CASE(AdvancedAIPrefersSmelterIfOreIsLeft, BiggerWorldWithGCExecution)
+{
+    auto* hq = world.getSpecObj<nobBaseWarehouse>(hqPos);
+    BOOST_TEST_REQUIRE(hq);
+    const GamePlayer& player = world.getPlayer(curPlayer);
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    const auto getCoalShare = [&](const BuildingType consumer) {
+        for(unsigned gf = 0; gf < 2000; gf++)
+        {
+            em.executeNextGF();
+            ai.runGF(em.getCurrentGF(), true);
+            for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+                gc->execute(world, curPlayer);
+        }
+        VisualSettings settings;
+        player.fillVisualSettings(settings);
+        for(unsigned i = 0; i < distributionMap.size(); i++)
+        {
+            if(std::get<0>(distributionMap[i]) == GoodType::Coal && std::get<1>(distributionMap[i]) == consumer)
+                return static_cast<unsigned>(settings.distribution[i]);
+        }
+        return 0u; // LCOV_EXCL_LINE
+    };
+    BOOST_TEST(getCoalShare(BuildingType::Ironsmelter) < getCoalShare(BuildingType::Mint));
+
+    GoodsAndPeopleCounts goods;
+    goods.goods[GoodType::IronOre] = 40;
+    hq->addToInventory(goods, true);
+    BOOST_TEST(getCoalShare(BuildingType::Ironsmelter) > getCoalShare(BuildingType::Mint));
+
+    // With even more gold the coins are as important as the weapons
+    goods = GoodsAndPeopleCounts();
+    goods.goods[GoodType::Gold] = 80;
+    hq->addToInventory(goods, true);
+    BOOST_TEST(getCoalShare(BuildingType::Ironsmelter) < getCoalShare(BuildingType::Mint));
+}
+
 // Military buildings without soldiers don't gain any land
 BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsOnlyMilitaryItCanOccupy, LargeWorldWithGCExecution)
 {
@@ -2938,6 +2976,56 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIPromotesSoldiersInOneBuilding, LargeWorldWithG
             return bld->getTroopLimit(MAX_MILITARY_RANK) != bld->getMaxTroopsCt();
         });
     }));
+}
+
+// A single building can't keep up with many coins and privates, so further ones help until the queue is short again
+BOOST_FIXTURE_TEST_CASE(AdvancedAIPromotesInMoreBuildingsIfSoldiersQueue, LargeWorldWithGCExecution)
+{
+    GamePlayer& player = world.getPlayer(curPlayer);
+    const MapPoint hqPos = player.getHQPos();
+    const MapPoint hqFlagPos = world.getNeighbour(hqPos, Direction::SouthEast);
+    auto* hq = world.getSpecObj<nobBaseWarehouse>(hqPos);
+    BOOST_TEST_REQUIRE(hq);
+    GoodsAndPeopleCounts goods;
+    goods.goods[GoodType::Coins] = 60;
+    goods.people[Job::Helper] = 40;
+    goods.people[Job::Private] = 60;
+    hq->addToInventory(goods, true);
+
+    std::vector<const nobMilitary*> towers;
+    for(const auto& [offset, dir] : {std::make_pair(-6, Direction::West), std::make_pair(6, Direction::East)})
+    {
+        const MapPoint pos = world.makeMapPoint(hqPos + Position(offset, 0));
+        towers.push_back(static_cast<const nobMilitary*>(
+          BuildingFactory::createBuilding(world, BuildingType::Watchtower, pos, curPlayer, Nation::Romans)));
+        BOOST_TEST_REQUIRE(towers.back());
+        this->BuildRoad(hqFlagPos, false, std::vector<Direction>(6, dir));
+    }
+
+    auto ai = AIFactory::create(AI::Info(AI::Type::Advanced, AI::Level::Hard), curPlayer, world);
+    const auto runUntil = [&](unsigned maxGF, auto&& condition) {
+        for(unsigned i = 0; i < maxGF && !condition(); ++i)
+        {
+            em.executeNextGF();
+            ai->runGF(em.getCurrentGF(), true);
+            for(gc::GameCommandPtr& gc : ai->fetchGameCommands())
+                gc->execute(world, curPlayer);
+        }
+        return condition();
+    };
+    const auto countHubs = [&]() {
+        return helpers::countIf(towers, [](const nobMilitary* bld) {
+            return bld->getTroopLimit(0) > 1u && bld->getTroopLimit(1) == 1u
+                   && bld->getTroopLimit(MAX_MILITARY_RANK) == 0u;
+        });
+    };
+    BOOST_TEST_REQUIRE(runUntil(
+      20000, [&]() { return countHubs() == 2 && towers[0]->getNumTroops() > 1u && towers[1]->getNumTroops() > 1u; }));
+
+    constexpr unsigned kFewPrivates = 5;
+    BOOST_TEST_REQUIRE(player.getInventory()[Job::Private] > kFewPrivates);
+    player.decreaseInventoryJob(Job::Private, player.getInventory()[Job::Private] - kFewPrivates);
+    BOOST_TEST(runUntil(1000, [&]() { return countHubs() == 1; }));
 }
 
 // Each coin yields one general as long as privates arrive. Without them it must not be wasted on the half trained ones
