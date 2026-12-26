@@ -95,6 +95,8 @@ private:
     /// Kann von dieser Fahne aus keine Straße zu einem Lager führen, weil fremdes Land dazwischen liegt?
     bool isCutOff(MapPoint flagPos) const;
     void updateRoadLand() const;
+    /// Je Feld das vorige auf dem Weg vom eigenen Wegenetz, der durch die wenigsten Bäume führt
+    std::vector<MapPoint> waysThroughForest() const;
     /// Schritte zum nächsten eroberten Gebäude ohne Landverbindung, leer wenn es keines gibt
     std::vector<unsigned> walkDistancesToCutOff() const;
     /// Wald auf dem Weg nach vorn lässt weder Straßen noch Militärgebäude zu
@@ -124,6 +126,11 @@ private:
     bool isFirstBreweryUrgent() const;
     /// Baut die erste Brauerei vor allen anderen Betrieben. Fehlt der Platz, weicht ihr ein entbehrlicher Betrieb
     void buildFirstBrewery();
+    /// Fehlt der Schmiede trotz ungenutzten Eisens ein Platz, macht ihr ein mehrfach vorhandener Betrieb seinen frei
+    void buildFirstArmory();
+    void buildFirstMint();
+    /// Reißt den schwächsten Betrieb der ersten Art ab, von der es mehr als einen gibt
+    void giveUpSurplusOf(const std::vector<BuildingType>& types);
     /// Gibt es einen Bauplatz für ein mittleres Haus, der nicht fürs Militär freigehalten wird?
     bool hasFreeHouseSpot() const;
     std::vector<MapPoint> militarySpots_;
@@ -135,6 +142,10 @@ private:
                                            const std::vector<int>& numBlockedSites,
                                            int maxHuts = std::numeric_limits<int>::max());
     bool isNearBlockingTree(MapPoint pt) const;
+    /// Steht neues Land nur hinter diesen Bäumen bereit, pflanzt dort kein Förster nach
+    void keepWayClear(const std::vector<MapPoint>& treesOnWay);
+    bool isNearWayClearer(MapPoint pt) const;
+    void freeWoodcutterForWay();
 
     // ---- Sparsamer Umgang mit Bauplätzen (AdvancedAIPlayerSpace.cpp) ----
     int countWaterConsumers() const;
@@ -146,13 +157,19 @@ private:
     void giveUpNeedlessWell();
     /// Blieb vor Kurzem die Suche nach einem Platz für ein mittleres Haus vergeblich?
     bool lacksHouseSpots() const;
+    /// Holz liegt ungenutzt herum, weil Wald den Platz für ein Sägewerk versperrt
+    bool lacksSpotForFirstSawmill() const;
+    bool lacksFarmSpots() const;
     /// Bäume und Granit, die hier ein mittleres Haus verhindern. Leer, wenn es noch andere Gründe gibt
     std::optional<std::vector<MapPoint>> obstaclesToHouse(MapPoint pt) const;
+    /// Dasselbe für einen Bauernhof mit genügend Feldern
+    std::optional<std::vector<MapPoint>> obstaclesToFarm(MapPoint pt) const;
     /// Bleibt für einen Steinmetz eine Spitzhacke übrig, wenn alle fehlenden Bergleute eine haben?
     bool hasSparePickaxe() const;
     /// Räumt Bäume und Granit weg, wenn der Platz für mittlere Häuser fehlt
     void clearWorkplaceSites();
     std::optional<unsigned> missingHouseSpotGF_;
+    std::optional<unsigned> missingFarmSpotGF_; // dasselbe für einen Bauernhof
     unsigned nextWellCheckGF_ = 0;
     unsigned nextWorkplaceClearingGF_ = 0;
     std::vector<MapPoint> workplaceClearings_; ///< Hütten, die dafür gebaut wurden
@@ -406,6 +423,7 @@ private:
     unsigned nextConcentrationGF_ = 0;
     unsigned cutOffSinceGF_ = 0;          // seit dann sind Gebäude vorn ohne Landverbindung
     std::vector<MapPoint> blockingTrees_; // versperren Plätze für Militärgebäude
+    std::vector<MapPoint> wayClearers_;   // Holzfäller, die den Weg zu solchen Plätzen freischlagen
     unsigned nextSiteClearingGF_ = 0;
     MapPoint vacatedSite_ = MapPoint::invalid();
     unsigned nextGiveUpGF_ = 0;
@@ -685,6 +703,12 @@ private:
     bool hasHarborOrSite() const;
     /// Ohne Granit im eigenen Land müssen die Steine vom Anfang für Hafen, Werft und die erste Kolonie reichen
     int stonesForFirstColony() const;
+    int productiveQuarries() const;
+    bool canGetOreAndCoal() const;
+    bool isForFirstWeapons(BuildingType bt) const;
+    /// Ohne neue Steine bleiben die letzten für die Gebäude, ohne die es keine Waffen und Soldaten gibt
+    int stonesForFirstWeapons() const;
+    void saveStonesForFirstWeapons();
     /// Kommt ein Schiff von diesem Hafen zum Land eines Gegners?
     bool leadsToEnemy(HarborId harborId) const;
     /// false, wenn der Gegner nur über See erreichbar ist und noch kein Hafen zu ihm führt

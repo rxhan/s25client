@@ -79,6 +79,7 @@ namespace {
     constexpr unsigned kGreetingDistance = 200;
     constexpr unsigned kLatestGreeting = 600;  // GF, danach ist es ein geladenes Spiel
     constexpr unsigned kTacticInterval = 1200; // Lage einmal je Spielminute bewerten
+    constexpr std::array kWeaponChain = {BuildingType::Ironsmelter, BuildingType::Armory, BuildingType::Brewery};
 
     /// Sortiert Paare aus Wertung und Platz, der beste zuerst. std::sort ordnet gleich gute Plätze je nach Compiler
     /// anders an, und die KI spielt dann anders. Hier gewinnt bei Gleichstand immer der zuletzt gefundene
@@ -908,6 +909,9 @@ void AdvancedAIPlayer::runEconomy()
     }
 
     buildFirstBrewery();
+    buildFirstMint();
+    buildFirstArmory();
+    saveStonesForFirstWeapons();
     reserveStonesForArmory();
 
     // Bis zu mehreren Bauvorhaben pro Tick (Wirtschaft schneller hochfahren).
@@ -1156,7 +1160,7 @@ bool AdvancedAIPlayer::canAfford(BuildingType bt, bool isOpeningBuilding) const
         boardsAhead = std::min(boardsAhead, stock(GoodType::Wood) + reachableWood());
     }
     boards += boardsAhead;
-    stones += countBuildings(BuildingType::Quarry) * P.stonesAheadPerQuarry;
+    stones += productiveQuarries() * P.stonesAheadPerQuarry;
     if(!isOpeningBuilding)
     {
         boards -= openingBoardReserve_;
@@ -1171,6 +1175,8 @@ bool AdvancedAIPlayer::canAfford(BuildingType bt, bool isOpeningBuilding) const
         if(bt != BuildingType::Armory)
             stones -= armoryStoneReserve_;
     }
+    if(!isOpeningBuilding && !isForFirstWeapons(bt))
+        stones -= stonesForFirstWeapons();
     if(!isNextSawmill && needsNewSawmill())
     {
         boards -= BUILDING_COSTS[BuildingType::Sawmill].boards;
@@ -1178,6 +1184,58 @@ bool AdvancedAIPlayer::canAfford(BuildingType bt, bool isOpeningBuilding) const
     }
     const BuildingCost& cost = BUILDING_COSTS[bt];
     return boards >= cost.boards && (cost.stones == 0 || stones >= cost.stones);
+}
+
+int AdvancedAIPlayer::productiveQuarries() const
+{
+    // Ist der Granit ringsum abgebaut, kommt trotz des Steinbruchs nichts mehr
+    constexpr unsigned kMinProductivity = 20;
+    const auto& quarries = aii.getBuildings(BuildingType::Quarry);
+    return static_cast<int>(std::count_if(quarries.begin(), quarries.end(), [&](const nobUsual* quarry) {
+        return quarry->hasWorker() && quarry->getProductivity() >= kMinProductivity;
+    }));
+}
+
+bool AdvancedAIPlayer::isForFirstWeapons(BuildingType bt) const
+{
+    return total(bt) == 0 && helpers::contains(kWeaponChain, bt);
+}
+
+bool AdvancedAIPlayer::canGetOreAndCoal() const
+{
+    return (total(BuildingType::IronMine) > 0 || mineableSpots(AIResource::Ironore) > 0)
+           && (total(BuildingType::CoalMine) > 0 || mineableSpots(AIResource::Coal) > 0);
+}
+
+int AdvancedAIPlayer::stonesForFirstWeapons() const
+{
+    int stones = 0;
+    for(const BuildingType bt : kWeaponChain)
+        if(total(bt) == 0)
+            stones += BUILDING_COSTS[bt].stones;
+    return stones > 0 && canGetOreAndCoal() ? stones : 0;
+}
+
+void AdvancedAIPlayer::saveStonesForFirstWeapons()
+{
+    if(!helpers::containsIf(kWeaponChain, [this](BuildingType bt) { return countBuildings(bt) == 0; })
+       || productiveQuarries() > 0 || !canGetOreAndCoal())
+        return;
+    int stones = uncommittedMaterial().stones - stonesForFirstWeapons();
+    for(const noBuildingSite* site : aii.getBuildingSites())
+    {
+        if(stones >= 0)
+            return;
+        const BuildingType bt = site->getBuildingType();
+        const int cost = static_cast<int>(BUILDING_COSTS[bt].stones);
+        // Was schon auf der Baustelle liegt, ginge verloren
+        if(cost == 0 || helpers::contains(kWeaponChain, bt) || bt == BuildingType::HarborBuilding
+           || bt == BuildingType::Shipyard || bt == BuildingType::Sawmill
+           || site->getBoards() + site->getUsedBoards() + site->getStones() > 0)
+            continue;
+        aii.DestroyBuilding(site->getPos());
+        stones += cost;
+    }
 }
 
 AdvancedAIPlayer::Material AdvancedAIPlayer::uncommittedMaterial() const
@@ -1579,7 +1637,7 @@ int AdvancedAIPlayer::basicCount(BuildingType bt) const
         // 1 Förster je 2 bis 3 Holzfäller (Nutzer-Vorgabe, s. auch hasEnoughWoodcutters).
         // Durch die verfügbare Pflanzfläche begrenzt.
         case BuildingType::Forester:
-            if(wc <= 0)
+            if(wc <= 0 || lacksSpotForFirstSawmill())
                 return 0;
             if(AIParams::get().woodChainScaling == 0 || smallMap_)
                 return std::max(1, (wc + 2) / 3);
@@ -1713,9 +1771,18 @@ int AdvancedAIPlayer::basicCount(BuildingType bt) const
         // Schmelze braucht Eisenerz UND Kohle -> durch das knappere begrenzt
         // (Mind. 1, solange Eisen da ist: lÃ¤uft notfalls auf HQ-Kohlevorrat).
         case BuildingType::Ironsmelter:
-            return total(BuildingType::IronMine) > 0 ?
-                     std::max(1, std::min(total(BuildingType::IronMine), total(BuildingType::CoalMine))) :
-                     (countBuildings(BuildingType::Temple) > 0 ? 1 : 0);
+        {
+            constexpr int kStoredOre = 10;
+            // Bleiben Erz und Kohle liegen, schmelzen zu wenige daran
+            const bool hasUnusedOre = std::min(stock(GoodType::IronOre), usableCoal()) >= kUnusedOreStock;
+            const int forUnusedOre = hasUnusedOre && countSites(bt) == 0 ? countBuildings(bt) + 1 : 0;
+            if(total(BuildingType::IronMine) > 0)
+                return std::max({1, std::min(total(BuildingType::IronMine), total(BuildingType::CoalMine)),
+                                 std::min(forUnusedOre, total(BuildingType::IronMine) + 1)});
+            // Das Erz aus dem Hauptquartier reicht für die ersten Waffen
+            return countBuildings(BuildingType::Temple) > 0
+                   || (stock(GoodType::IronOre) >= kStoredOre && total(BuildingType::CoalMine) > 0);
+        }
         // Eisenbarren-Verbraucher an die SCHMELZEN koppeln (nicht an mil!), aber
         // beide Linien (Werkzeug + Waffen) mit je mind. 1 vertreten, sobald Eisen
         // flieÃŸt. So bleibt es im VerhÃ¤ltnis (~1 Verbraucher je Schmelze) statt
@@ -1876,8 +1943,18 @@ bool AdvancedAIPlayer::buildBuilding(BuildingType bt)
         placed = placeNear(bt, centers, kSearchRadius);
     }
     rankByWood_ = false;
+    // Ohne das erste seiner Art steht alles still, dann sind lange Wege besser als gar keines
+    if(!placed && !givesTrees && total(bt) == 0 && !supplierTypes(bt).empty())
+    {
+        centers = warehousePositions();
+        for(const nobMilitary* mb : aii.getMilitaryBuildings())
+            centers.push_back(mb->getPos());
+        placed = placeNear(bt, centers, kSearchRadius);
+    }
     if(!placed && chainOf(bt).size == BuildingQuality::House)
         missingHouseSpotGF_ = currentGF_;
+    if(!placed && bt == BuildingType::Farm)
+        missingFarmSpotGF_ = currentGF_;
     return placed;
 }
 
@@ -1970,7 +2047,7 @@ bool AdvancedAIPlayer::placeNear(BuildingType bt, const std::vector<MapPoint>& c
         if(isNearPendingSite(pt) || isReservedForHarbor(bt, pt) || !placementAllowed(bt, pt)
            || (!BuildingProperties::isMilitary(bt)
                && (isVacatedForMilitary(pt) || (!ci.isMine && !mayUseMilitarySpot && isReservedForMilitary(pt))))
-           || (bt == BuildingType::Forester && (isNearClearing(pt) || isNearBlockingTree(pt))))
+           || (bt == BuildingType::Forester && (isNearClearing(pt) || isNearBlockingTree(pt) || isNearWayClearer(pt))))
             continue; // typ-spezifischer Freiraum/Abstand (z.B. Bauernhof)
         if(minDistToWarehouse > 0)
         {
@@ -3852,14 +3929,12 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
     const std::vector<MapPoint> wantedHarborSpots = harborSpotsToClaim();
     // Liegt der Hafenplatz weiter weg, führen erst mehrere Gebäude nacheinander dorthin. Das lohnt sich nur, wenn
     // der Gegner bloß per Schiff erreichbar ist: Sonst fehlen diese Gebäude im Krieg an Land
-    const auto distanceToHarborSpot = [&](MapPoint pt) {
-        unsigned distance = UINT_MAX;
-        for(const MapPoint spot : wantedHarborSpots)
-            distance = std::min(distance, gwb.calcDistance(pt, spot));
-        return distance;
-    };
-    unsigned closestToHarborSpot = UINT_MAX;
     const bool approachHarborSpots = !wantedHarborSpots.empty() && hasEnemyOnlyBySea();
+    // Um Buchten und Berge herum zählt der Weg, die Luftlinie endet in einer Sackgasse
+    const std::vector<unsigned> harborSpotDistances =
+      approachHarborSpots ? walkDistancesFrom(wantedHarborSpots) : std::vector<unsigned>();
+    const auto distanceToHarborSpot = [&](MapPoint pt) { return harborSpotDistances[gwb.getIdx(pt)]; };
+    unsigned closestToHarborSpot = UINT_MAX;
     if(approachHarborSpots)
     {
         for(const MapPoint pt : milPos)
@@ -4069,9 +4144,12 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
                   std::any_of(wantedHarborSpots.begin(), wantedHarborSpots.end(),
                               [&](MapPoint spot) { return gwb.calcDistance(pt, spot) + 1 < claimR; });
                 constexpr unsigned kMinHarborApproach = 7;
+                constexpr unsigned kMaxHarborApproach = 16;
                 const unsigned harborSpotDistance = approachHarborSpots ? distanceToHarborSpot(pt) : UINT_MAX;
                 const unsigned harborApproach =
-                  harborSpotDistance < closestToHarborSpot ? closestToHarborSpot - harborSpotDistance : 0;
+                  harborSpotDistance < closestToHarborSpot ?
+                    std::min(closestToHarborSpot - harborSpotDistance, kMaxHarborApproach) :
+                    0;
                 const bool approachesHarborSpot = harborApproach >= kMinHarborApproach;
                 const bool inColony = !colonies.empty() && walkDistances_[gwb.getIdx(pt)] == UINT_MAX;
                 const int coalFields = inColony ? 0 : numCoalFields(pt, claimR);
@@ -4199,13 +4277,39 @@ bool AdvancedAIPlayer::placeMilitaryInSecondRow(const std::vector<BuildingType>&
     const int minGain = AIParams::get().secondRowMinGain;
     if(minGain <= 0)
         return false;
+    // Wartet eine Armee, zählt der Weg zum Gegner mehr als viel Land
+    constexpr int kEnemyDistanceWeight = 2;
+    const std::vector<unsigned> enemyDistances =
+      AIParams::get().advanceToEnemy != 0 && hasIdleArmy() ? walkDistancesToEnemy() : std::vector<unsigned>();
+    const auto distancePenalty = [&](MapPoint pt) {
+        const unsigned distance = enemyDistances.empty() ? 0 : enemyDistances[gwb.getIdx(pt)];
+        return distance == UINT_MAX ? 1000 : kEnemyDistanceWeight * static_cast<int>(distance);
+    };
+    using Spot = std::tuple<int, MapPoint, BuildingType>;
+    std::vector<Spot> cands;
+    std::vector<Spot> unreachable;
+    const auto placeBest = [&]() {
+        std::stable_sort(cands.begin(), cands.end(),
+                         [](const Spot& a, const Spot& b) { return std::get<0>(a) > std::get<0>(b); });
+        constexpr std::size_t kMaxTries = 15;
+        if(cands.size() > kMaxTries)
+            cands.resize(kMaxTries);
+        for(const Spot& spot : cands)
+        {
+            if(placeAt(std::get<2>(spot), std::get<1>(spot), false, kConnectRadius))
+                return true;
+            unreachableSites_[gwb.getIdx(std::get<1>(spot))] = currentGF_;
+            unreachable.push_back(spot);
+        }
+        cands.clear();
+        return false;
+    };
     for(const BuildingType bt : buildTypes)
     {
         if(!aii.canBuildBuildingtype(bt) || !canAfford(bt))
             continue;
         const BuildingQuality size = chainOf(bt).size;
         const unsigned radius = milClaimRadius(bt);
-        std::vector<std::pair<int, MapPoint>> cands;
         RTTR_FOREACH_PT(MapPoint, gwb.getSize())
         {
             if(!aii.isOwnTerritory(pt) || !canUseBq(aii.getBuildingQuality(pt), size) || isKnownUnreachable(pt)
@@ -4214,20 +4318,23 @@ bool AdvancedAIPlayer::placeMilitaryInSecondRow(const std::vector<BuildingType>&
                 continue;
             const int gain = neutralLandValue(pt, radius);
             if(gain >= minGain)
-                cands.emplace_back(gain, pt);
+                cands.emplace_back(gain - distancePenalty(pt), pt, bt);
         }
-        sortCandidates(cands, std::greater<>());
-        constexpr std::size_t kMaxTries = 15;
-        if(cands.size() > kMaxTries)
-            cands.resize(kMaxTries);
-        for(const auto& cand : cands)
-        {
-            if(placeAt(bt, cand.second, false, kConnectRadius))
-                return true;
-            unreachableSites_[gwb.getIdx(cand.second)] = currentGF_;
-        }
+        // Mit wartender Armee entscheidet der Platz, nicht die Gebäudeart
+        if(enemyDistances.empty() && placeBest())
+            return true;
     }
-    return false;
+    if(placeBest())
+        return true;
+    // Sonst bleibt die Ausbreitung trotz vieler übriger Bretter stehen
+    constexpr std::size_t kMaxLongRoadTries = 5;
+    std::stable_sort(unreachable.begin(), unreachable.end(),
+                     [](const Spot& a, const Spot& b) { return std::get<0>(a) > std::get<0>(b); });
+    if(unreachable.size() > kMaxLongRoadTries)
+        unreachable.resize(kMaxLongRoadTries);
+    return std::any_of(unreachable.begin(), unreachable.end(), [&](const auto& spot) {
+        return placeAt(std::get<2>(spot), std::get<1>(spot), false, kLongConnectRadius);
+    });
 }
 
 // ===========================================================================

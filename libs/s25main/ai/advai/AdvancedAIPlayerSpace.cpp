@@ -107,6 +107,12 @@ void AdvancedAIPlayer::giveUpNeedlessWell()
     aii.DestroyBuilding(farthest->getPos());
 }
 
+bool AdvancedAIPlayer::lacksSpotForFirstSawmill() const
+{
+    constexpr int kUnusedWood = 30;
+    return total(BuildingType::Sawmill) == 0 && stock(GoodType::Wood) >= kUnusedWood;
+}
+
 bool AdvancedAIPlayer::lacksHouseSpots() const
 {
     constexpr unsigned kRecentGF = 1500;
@@ -151,6 +157,32 @@ std::optional<std::vector<MapPoint>> AdvancedAIPlayer::obstaclesToHouse(MapPoint
     return obstacles;
 }
 
+bool AdvancedAIPlayer::lacksFarmSpots() const
+{
+    constexpr unsigned kRecentGF = 1500;
+    return AIParams::get().workplaceClearers > 0 && missingFarmSpotGF_ && currentGF_ - *missingFarmSpotGF_ < kRecentGF;
+}
+
+std::optional<std::vector<MapPoint>> AdvancedAIPlayer::obstaclesToFarm(MapPoint pt) const
+{
+    auto obstacles = obstaclesToHouse(pt);
+    if(!obstacles || isReservedForHarbor(BuildingType::Farm, pt) || !placementAllowed(BuildingType::Farm, pt))
+        return std::nullopt;
+    // Wie in BQCalculator: Der Anbau großer Häuser braucht Platz
+    for(const Direction dir : {Direction::West, Direction::NorthWest, Direction::NorthEast})
+        if(gwb.isOnRoad(gwb.getNeighbour(pt, dir)))
+            return std::nullopt;
+    for(unsigned i = 0; i < 12; ++i)
+        if(gwb.getNO(gwb.getNeighbour2(pt, i))->getBM() == BlockingManner::Building)
+            return std::nullopt;
+    // Auch unter gefällten Bäumen lassen sich Felder anlegen
+    constexpr int kMinFields = 12;
+    const auto fields = helpers::countIf(collectPoints(pt, 2), [&](MapPoint cur) {
+        return isWoodTree(cur) || aii.getResourceRating(cur, AIResource::Plantspace) > 0;
+    });
+    return fields >= kMinFields ? obstacles : std::nullopt;
+}
+
 bool AdvancedAIPlayer::hasSparePickaxe() const
 {
     int missingMiners = 0;
@@ -168,18 +200,16 @@ void AdvancedAIPlayer::clearWorkplaceSites()
     const AIParams& P = AIParams::get();
     // Die ersten Münzen sind mehr wert als mehr Platz
     const bool isMintMissing = total(BuildingType::Mint) == 0 && wantedCount(BuildingType::GoldMine) > 0;
-    const bool isLacking = openingPlaced_ && !isMintMissing && lacksHouseSpots();
+    const bool isLackingHouse = lacksHouseSpots(), isLackingFarm = lacksFarmSpots();
+    const bool isLacking = openingPlaced_ && !isMintMissing && (isLackingHouse || isLackingFarm);
     if(isLacking)
     {
         const std::size_t numNodes = static_cast<std::size_t>(gwb.getWidth()) * gwb.getHeight();
         std::vector<int> blockedByTree(numNodes, 0), blockedByGranite(numNodes, 0);
         std::vector<MapPoint> trees, granite;
-        RTTR_FOREACH_PT(MapPoint, gwb.getSize())
-        {
-            const auto obstacles = obstaclesToHouse(pt);
-            if(!obstacles || obstacles->empty() || isReservedForMilitary(pt)
-               || !placementAllowed(BuildingType::Bakery, pt) || isCutOff(gwb.getNeighbour(pt, Direction::SouthEast)))
-                continue;
+        const auto addObstacles = [&](const std::optional<std::vector<MapPoint>>& obstacles) {
+            if(!obstacles || obstacles->empty())
+                return;
             // Je weniger im Weg steht, desto eher ist der Platz frei
             constexpr int kValue = 36;
             for(const MapPoint cur : *obstacles)
@@ -190,6 +220,16 @@ void AdvancedAIPlayer::clearWorkplaceSites()
                     (isGranite ? granite : trees).push_back(cur);
                 value += kValue / static_cast<int>(obstacles->size() * obstacles->size());
             }
+        };
+        RTTR_FOREACH_PT(MapPoint, gwb.getSize())
+        {
+            if(!aii.isOwnTerritory(pt) || isReservedForMilitary(pt)
+               || isCutOff(gwb.getNeighbour(pt, Direction::SouthEast)))
+                continue;
+            if(isLackingHouse && placementAllowed(BuildingType::Bakery, pt))
+                addObstacles(obstaclesToHouse(pt));
+            if(isLackingFarm)
+                addObstacles(obstaclesToFarm(pt));
         }
         // Wer nichts mehr wegzuräumen hat, macht dem nächsten Platz
         constexpr unsigned kNear = 3;
@@ -226,12 +266,13 @@ void AdvancedAIPlayer::clearWorkplaceSites()
     if(economyGoals_.paused[BuildingType::Forester])
         return; // Darum kümmert sich pauseForEconomyGoals
     const bool mayPause = isLacking && P.pauseForesters != 0 && !isWoodShort() && !isWoodScarce();
+    const bool lacksFirstSawmill = lacksSpotForFirstSawmill();
     for(const nobUsual* forester : aii.getBuildings(BuildingType::Forester))
     {
         const MapPoint pos = forester->getPos();
-        const bool pause = mayPause && helpers::containsIf(workplaceClearings_, [&](MapPoint pt) {
-                               return gwb.calcDistance(pt, pos) <= kForesterDistance;
-                           });
+        const bool pause = lacksFirstSawmill || (mayPause && helpers::containsIf(workplaceClearings_, [&](MapPoint pt) {
+                                                     return gwb.calcDistance(pt, pos) <= kForesterDistance;
+                                                 }));
         if(pause != forester->isProductionDisabled())
             aii.SetProductionEnabled(pos, !pause);
     }
