@@ -136,10 +136,10 @@ void AdvancedAIPlayer::limitSurplus()
     GoodImportance importance{};
     if(ggs.objective == GameObjective::EconomyMode && economyMode)
         importance = rateGoods(economyMode->getGoodTypesToCollect());
-    for(const BuildingType bt : {BuildingType::Quarry, BuildingType::GraniteMine, BuildingType::Well,
-                                 BuildingType::Farm, BuildingType::Mill, BuildingType::Bakery, BuildingType::Fishery,
-                                 BuildingType::Hunter, BuildingType::IronMine, BuildingType::GoldMine,
-                                 BuildingType::Mint})
+    for(const BuildingType bt :
+        {BuildingType::Quarry, BuildingType::GraniteMine, BuildingType::Well, BuildingType::Farm, BuildingType::Mill,
+         BuildingType::Bakery, BuildingType::Fishery, BuildingType::Hunter, BuildingType::IronMine,
+         BuildingType::GoldMine, BuildingType::Mint})
     {
         const int limit = limitFor(bt);
         if(economyGoals_.paused[bt])

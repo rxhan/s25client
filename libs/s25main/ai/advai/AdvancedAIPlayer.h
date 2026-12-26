@@ -505,8 +505,8 @@ private:
     /// Woher die Kaserne Soldaten bekommt, solange Münzen auf sie warten
     struct HubSupply
     {
-        int storedCoins = 0, storedPrivates = 0, storedGenerals = 0;      ///< in den Lagern
-        std::array<bool, NUM_SOLDIER_RANKS> isNeeded{};                   ///< Dienstgrade, die ihr fehlen
+        int storedCoins = 0, storedPrivates = 0, storedGenerals = 0;           ///< in den Lagern
+        std::array<bool, NUM_SOLDIER_RANKS> isNeeded{};                        ///< Dienstgrade, die ihr fehlen
         std::array<std::vector<const nobMilitary*>, NUM_SOLDIER_RANKS> donors; ///< geben je einen davon ab
         std::vector<const nobMilitary*> replacedByGeneral; ///< tauschen den letzten Soldaten gegen einen General
     };

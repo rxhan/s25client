@@ -5048,10 +5048,10 @@ void AdvancedAIPlayer::manageMilitaryGold()
 }
 
 namespace {
-/// Ab so vielen Münzen bekommen nicht mehr nur die Gefreiten in der Kaserne welche
-constexpr int kSpareCoins = 10;
-/// So viele Gefreite sollen dort auf die nächsten Münzen warten
-constexpr int kHubPrivates = 3;
+    /// Ab so vielen Münzen bekommen nicht mehr nur die Gefreiten in der Kaserne welche
+    constexpr int kSpareCoins = 10;
+    /// So viele Gefreite sollen dort auf die nächsten Münzen warten
+    constexpr int kHubPrivates = 3;
 } // namespace
 
 const nobMilitary* AdvancedAIPlayer::findPromotionHub() const

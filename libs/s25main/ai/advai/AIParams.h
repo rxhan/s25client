@@ -134,20 +134,20 @@ struct AIParams
     int economyGoalsLastMinutes = 45;       // ... und nur in den letzten Minuten vor der Wertung, 0 = von Anfang an
     int economyGoalsMinStrength = 0;        // ... und nur mit so viel Prozent der Stärke des stärksten Gegners
     int economyGoalsTools = 3;              // so viele gesuchte Werkzeuge werden zusätzlich bestellt
-    int goldSpread = 1;        // ohne Kaserne: Münzen an alle Militärgebäude statt nur an ein Beförderungs-Gebäude
-    int promotionHub = 1;      // Kaserne: Münzen dort bündeln, wo jede bis zu vier Soldaten befördert
-    int hubSupply = 1;         // Fehlen der Kaserne Gefreite, schicken die übrigen Gebäude ihre dorthin
+    int goldSpread = 1;   // ohne Kaserne: Münzen an alle Militärgebäude statt nur an ein Beförderungs-Gebäude
+    int promotionHub = 1; // Kaserne: Münzen dort bündeln, wo jede bis zu vier Soldaten befördert
+    int hubSupply = 1;    // Fehlen der Kaserne Gefreite, schicken die übrigen Gebäude ihre dorthin
     // Kaserne behalten, solange es jemanden zu befördern gibt, und nirgends mehr Münzen annehmen als nötig:
     // 1 = an (Default), 0 = nur ab hubMinPrivates (für A/B-Messung). "steadyHub0", "steadyHub1", ... legen es
     // für einen einzelnen Spieler fest.
     int steadyHub = 1;
     std::array<int, MAX_PLAYERS> playerSteadyHub = make_filled(1);
-    int coinSurplusLimit = 15; // so viele Münzen oder Gold im Lager, mindestens eins je Gefreiten, 0 = surplusLimit
-    int denseFrom = 10;        // ab so vielen Militärgebäuden braucht jedes weitere mehrere Soldaten, 0 = aus
-    int denseSoldiers = 3;     // so viele sind es dann je weiterem Gebäude
-    int idleArmyGF = 6000;     // erreicht eine starke Armee so lange keinen Gegner, rückt sie trotzdem vor, 0 = aus
-    int idleGeneralsPct = 100; // stark heißt: so viele Generäle je 100 Militärgebäude
-    int idleSoldiers = 10;     // ab so vielen untätigen Soldaten in den Lagern rückt die Armee vor, 0 = aus
+    int coinSurplusLimit = 15;    // so viele Münzen oder Gold im Lager, mindestens eins je Gefreiten, 0 = surplusLimit
+    int denseFrom = 10;           // ab so vielen Militärgebäuden braucht jedes weitere mehrere Soldaten, 0 = aus
+    int denseSoldiers = 3;        // so viele sind es dann je weiterem Gebäude
+    int idleArmyGF = 6000;        // erreicht eine starke Armee so lange keinen Gegner, rückt sie trotzdem vor, 0 = aus
+    int idleGeneralsPct = 100;    // stark heißt: so viele Generäle je 100 Militärgebäude
+    int idleSoldiers = 10;        // ab so vielen untätigen Soldaten in den Lagern rückt die Armee vor, 0 = aus
     int advanceStrengthPct = 130; // und nur, wenn sie im Vergleich zum stärksten Gegner so stark ist
     int concentrateSoldiers = 1;  // bei Übermacht entbehrliche Gebäude an der Front aufgeben
     int freeHinterland = 40; // ... und bei Übermacht im Hinterland, wenn höchstens so viel Land verloren geht, 0 = aus
