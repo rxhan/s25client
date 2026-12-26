@@ -444,7 +444,8 @@ std::optional<MapPoint> AdvancedAIPlayer::clearObstacles(BuildingType bt, std::v
     if(obstacles.empty() || !aii.canBuildBuildingtype(bt) || !canAfford(bt) || total(bt) >= staffableCount(bt))
         return std::nullopt;
     constexpr unsigned kWorkRadius = 6;
-    constexpr unsigned kMinSpacing = 4;
+    // Ohne neues Land geht gar nichts weiter, dann darf es auch der Platz neben einer anderen Hütte sein
+    const unsigned minSpacing = isHemmedIn() ? 2 : 4;
     constexpr int kMinValue = 3;
     constexpr int kMaxTries = 8;
     const auto type = bt == BuildingType::Quarry ? NodalObjectType::Granite : NodalObjectType::Tree;
@@ -493,7 +494,7 @@ std::optional<MapPoint> AdvancedAIPlayer::clearObstacles(BuildingType bt, std::v
                || isKnownUnreachable(pt) || isNearPendingSite(pt) || isReservedForHarbor(bt, pt)
                || isCutOff(gwb.getNeighbour(pt, Direction::SouthEast)) || !placementAllowed(bt, pt)
                || std::any_of(huts.begin(), huts.end(),
-                              [&](MapPoint hut) { return gwb.calcDistance(pt, hut) < kMinSpacing; }))
+                              [&](MapPoint hut) { return gwb.calcDistance(pt, hut) < minSpacing; }))
                 continue;
             const std::vector<MapPoint> area = collectPoints(pt, kWorkRadius);
             const int value = std::accumulate(
