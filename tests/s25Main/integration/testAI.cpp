@@ -3627,6 +3627,13 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsCatapultInRangeOfEnemy, CatapultFixture)
 {
     BOOST_TEST_REQUIRE(buildsCatapult(20000));
     BOOST_TEST(world.calcDistance(findSite(), enemyPos) <= CATAPULT_MAX_TARGET_RANGE);
+    // It gets a worker and stones and hits the enemy
+    const unsigned numTroops = world.getSpecObj<nobMilitary>(enemyPos)->getNumTroops();
+    BOOST_TEST_REQUIRE(numTroops > 0u);
+    BOOST_TEST(runUntil(30000, [&] {
+        const auto* enemyBld = world.getSpecObj<nobMilitary>(enemyPos);
+        return !enemyBld || enemyBld->getNumTroops() < numTroops;
+    }));
 }
 
 BOOST_FIXTURE_TEST_CASE(AdvancedAIRespectsCatapultLimit, CatapultFixture)
@@ -3640,7 +3647,7 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIRespectsCatapultLimit, CatapultFixture)
 // Enough for a catapult but not for anything else
 BOOST_AUTO_TEST_CASE(AdvancedAIBuildsNoCatapultWithoutSpareStones)
 {
-    CatapultFixture fixture(30);
+    CatapultFixture fixture(10);
     BOOST_TEST(!fixture.buildsCatapult(20000));
 }
 

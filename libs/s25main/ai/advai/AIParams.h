@@ -54,9 +54,9 @@ struct AIParams
     // Spieler fest.
     int catapults = 1;
     std::array<int, MAX_PLAYERS> playerCatapults = make_filled(1);
-    int catapultMinStones = 40;  // so viele Steine müssen übrig sein ...
-    int catapultStonesEach = 10; // ... und so viele mehr je vorhandenem Katapult
-    int catapultsPerTarget = 2;  // höchstens so viele schießen auf dasselbe Gebäude
+    int catapultMinStones = 15; // so viele Steine müssen übrig sein ...
+    int catapultStonesEach = 4; // ... und so viele mehr je vorhandenem Katapult
+    int catapultsPerTarget = 3; // höchstens so viele schießen auf dasselbe Gebäude
 
     // Grundtaktik (s. Tactics.h): 0 = nach Lage wählen (Default), 1 = Dauerdruck,
     // 2 = Fläche und Elite, 3 = Sicherer Aufbau, -1 = keine (Grundverhalten, für A/B-Messung).
