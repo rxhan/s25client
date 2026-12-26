@@ -1187,7 +1187,7 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsRoadAroundTrafficJam, BiggerWorldWithGCE
     BOOST_TEST(countRoads() > 2u);
 }
 
-// Iron ore is useless without coal, so the food goes to the coal mines if ore is piling up
+// Iron ore is useless without coal, so the food goes to the coal mines if ore is piling up and vice versa
 BOOST_FIXTURE_TEST_CASE(AdvancedAIFeedsCoalMinesIfOreIsLeft, BiggerWorldWithGCExecution)
 {
     auto* hq = world.getSpecObj<nobBaseWarehouse>(hqPos);
@@ -1222,6 +1222,13 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIFeedsCoalMinesIfOreIsLeft, BiggerWorldWithGCEx
     hq->addToInventory(goods, true);
     BOOST_TEST(getFoodShare(BuildingType::IronMine) == 1u);
     BOOST_TEST(getFoodShare(BuildingType::CoalMine) == 10u);
+
+    // The other way round for far more coal than needed for smelting the ore
+    goods.goods[GoodType::IronOre] = 0;
+    goods.goods[GoodType::Coal] = 200;
+    hq->addToInventory(goods, true);
+    BOOST_TEST(getFoodShare(BuildingType::IronMine) == 10u);
+    BOOST_TEST(getFoodShare(BuildingType::CoalMine) == 1u);
 }
 
 // The first coins decide early fights, so a single gold mine must not get less food than each of several coal mines
