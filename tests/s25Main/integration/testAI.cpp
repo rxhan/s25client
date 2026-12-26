@@ -70,6 +70,9 @@ using LargeWorldWithGCExecution2P = WorldWithGCExecution<2, 120, 60>;
 using EmptyWorldFixture1P = WorldFixture<CreateEmptyWorld, 1>;
 using EmptyWorldFixture2P = WorldFixture<CreateEmptyWorld, 2>;
 
+/// From then on the AI makes weapons even if its economy could still grow
+constexpr unsigned economyFirstGFs = 72000;
+
 template<class T_Col>
 inline bool containsBldType(const T_Col& collection, BuildingType type)
 {
@@ -906,12 +909,12 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIPausesArmoryForFirstMiners, BiggerWorldWithGCE
     hq->addToInventory(goods, true);
 
     advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
-    constexpr unsigned elapsedGFs = 72000; // Before that the armory also waits for other tools
     const auto runUntilDisabledIs = [&](const bool disabled) {
         for(unsigned gf = 0; gf < 3000 && armory->isProductionDisabled() != disabled; gf++)
         {
             em.executeNextGF();
-            ai.runGF(em.getCurrentGF() + elapsedGFs, true);
+            // Before that the armory also waits for other tools
+            ai.runGF(em.getCurrentGF() + economyFirstGFs, true);
             for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
                 gc->execute(world, curPlayer);
         }
@@ -969,7 +972,7 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIGrowsEconomyBeforeWeapons, BiggerWorldWithGCEx
         BOOST_TEST(!buildsArmory());
         BOOST_TEST(!blds.getBuildingSites().empty());
     }
-    elapsedGFs = 72000;
+    elapsedGFs = economyFirstGFs;
     BOOST_TEST(buildsArmory());
 }
 
@@ -2493,7 +2496,6 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsFirstMintOnSpotForMilitary, LargeWorldWi
 // Swords without beer never become soldiers, so one of the armories has to give way to the first brewery
 BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpArmoryForBrewery, LargeWorldWithGCExecution)
 {
-    ggs.startWares = StartWares::VLow; // Otherwise it grows the economy before making soldiers
     const std::array<MapPoint, 2> armorySpots{world.makeMapPoint(hqPos + Position(4, 0)),
                                               world.makeMapPoint(hqPos - Position(4, 0))};
     for(const MapPoint spot : armorySpots)
@@ -2537,7 +2539,7 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpArmoryForBrewery, LargeWorldWithGCExecu
     for(unsigned gf = 0; gf < 6000 && armories.size() == 2u; gf++)
     {
         em.executeNextGF();
-        ai.runGF(em.getCurrentGF(), true);
+        ai.runGF(em.getCurrentGF() + economyFirstGFs, true);
         for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
             gc->execute(world, curPlayer);
     }
@@ -2558,7 +2560,6 @@ struct NoWorkplaceFixture : LargeWorldWithGCExecution
 bool NoWorkplaceFixture::givesUpSawmillFor(const BuildingType bt, const BuildingType supplier,
                                            const GoodsAndPeopleCounts& goods)
 {
-    ggs.startWares = StartWares::VLow; // Otherwise it grows the economy before making soldiers
     for(const MapPoint spot : sawmillSpots)
         BuildingFactory::createBuilding(world, BuildingType::Sawmill, spot, curPlayer, Nation::Romans);
     BuildingFactory::createBuilding(world, supplier, world.makeMapPoint(hqPos + Position(-3, 5)), curPlayer,
@@ -2585,7 +2586,7 @@ bool NoWorkplaceFixture::givesUpSawmillFor(const BuildingType bt, const Building
     for(unsigned gf = 0; gf < 12000 && !isStarted(); gf++)
     {
         em.executeNextGF();
-        ai.runGF(em.getCurrentGF(), true);
+        ai.runGF(em.getCurrentGF() + economyFirstGFs, true);
         for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
             gc->execute(world, curPlayer);
     }
@@ -2675,7 +2676,6 @@ struct FirstBreweryFixture : LargeWorldWithGCExecution
 
 unsigned FirstBreweryFixture::countWorkplacesBeforeBrewery(const unsigned numSmelters)
 {
-    ggs.startWares = StartWares::VLow; // Otherwise it grows the economy before making soldiers
     const auto addBuilding = [&](const BuildingType type, const Position offset) {
         BuildingFactory::createBuilding(world, type, world.makeMapPoint(hqPos + offset), curPlayer, Nation::Romans);
     };
@@ -2703,7 +2703,7 @@ unsigned FirstBreweryFixture::countWorkplacesBeforeBrewery(const unsigned numSme
     for(unsigned gf = 0; gf < 12000; gf++)
     {
         em.executeNextGF();
-        ai.runGF(em.getCurrentGF(), true);
+        ai.runGF(em.getCurrentGF() + economyFirstGFs, true);
         for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
             gc->execute(world, curPlayer);
         for(const noBuildingSite* site : blds.getBuildingSites())
@@ -3111,6 +3111,8 @@ struct AddonBuildingsFixture : LargeWorldWithGCExecution
         world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
     }
     /// Run the AI until it wants to build this or the time is over
+    unsigned elapsedGFs = 0; ///< Added to the GF seen by the AI
+
     bool builds(BuildingType type, unsigned maxGF)
     {
         const BuildingRegister& blds = world.getPlayer(curPlayer).getBuildingRegister();
@@ -3118,7 +3120,7 @@ struct AddonBuildingsFixture : LargeWorldWithGCExecution
         for(unsigned gf = 0; gf < maxGF; ++gf)
         {
             em.executeNextGF();
-            ai.runGF(em.getCurrentGF(), true);
+            ai.runGF(em.getCurrentGF() + elapsedGFs, true);
             for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
                 gc->execute(world, curPlayer);
             if(containsBldType(blds.getBuildingSites(), type))
@@ -3156,8 +3158,7 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsLeatherWorksOnlyWithAddon, AddonBuilding
 // A single armory needs too long for that much iron, although a single smelter would not need a second one
 BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsArmoryIfIronIsUnused, AddonBuildingsFixture)
 {
-    // Otherwise more workplaces come first
-    ggs.startWares = StartWares::VLow;
+    elapsedGFs = economyFirstGFs;
     addWares();
     addBuildings(BuildingType::Armory, 1);
     // New armories are built close to a smelter
@@ -3534,6 +3535,7 @@ struct FrontFixture : LargeWorldWithGCExecution2P
 {
     const MapPoint hqPos;
     std::unique_ptr<AIPlayer> ai;
+    unsigned elapsedGFs = 0; ///< Added to the GF seen by the AI
 
     FrontFixture() : hqPos(world.getPlayer(curPlayer).getHQPos())
     {
@@ -3577,7 +3579,7 @@ struct FrontFixture : LargeWorldWithGCExecution2P
                 for(unsigned i = 0; i < world.getNumPlayers(); i++)
                     world.getPlayer(i).statisticStep();
             }
-            ai->runGF(em.getCurrentGF(), true);
+            ai->runGF(em.getCurrentGF() + elapsedGFs, true);
             for(gc::GameCommandPtr& gc : ai->fetchGameCommands())
                 gc->execute(world, curPlayer);
             if(condition())
@@ -3971,7 +3973,7 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIClearsWayToMilitarySite, DistantMilitarySiteFi
 // Gold is worthless without a mint, even a long way is better than none at all
 BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsFirstMintFarFromGoldMine, FrontFixture)
 {
-    ggs.startWares = StartWares::VLow; // Otherwise the economy goes first
+    elapsedGFs = economyFirstGFs;
     const MapPoint minePos = world.makeMapPoint(hqPos - Position(18, 0));
     addMilitary(BuildingType::Fortress, world.makeMapPoint(hqPos - Position(13, 3)), curPlayer, 1, 0);
     BOOST_TEST_REQUIRE(
@@ -3998,7 +4000,6 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsFirstMintFarFromGoldMine, FrontFixture)
 // Without new stones the last ones are for the buildings which turn ore into soldiers
 BOOST_FIXTURE_TEST_CASE(AdvancedAISavesStonesForFirstWeapons, LargeWorldWithGCExecution)
 {
-    ggs.startWares = StartWares::VLow; // Otherwise it grows the economy before making soldiers
     GoodsAndPeopleCounts goods;
     goods.goods[GoodType::Boards] = 200;
     goods.goods[GoodType::Stones] = 14;
@@ -4029,7 +4030,7 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAISavesStonesForFirstWeapons, LargeWorldWithGCEx
     for(unsigned gf = 0; gf < 30000 && !canArmSoldiers(); gf++)
     {
         em.executeNextGF();
-        ai.runGF(em.getCurrentGF(), true);
+        ai.runGF(em.getCurrentGF() + economyFirstGFs, true);
         for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
             gc->execute(world, curPlayer);
     }
@@ -4039,7 +4040,7 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAISavesStonesForFirstWeapons, LargeWorldWithGCEx
 // Swords only become soldiers with beer
 BOOST_FIXTURE_TEST_CASE(AdvancedAIPlansBreweriesForUnusedSwords, FrontFixture)
 {
-    ggs.startWares = StartWares::VLow; // Otherwise the economy goes first
+    elapsedGFs = economyFirstGFs;
     GoodsAndPeopleCounts goods;
     goods.goods[GoodType::Sword] = 30;
     for(const Tool tool : helpers::enumRange<Tool>())
