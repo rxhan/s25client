@@ -4812,9 +4812,14 @@ void AdvancedAIPlayer::adjustDistribution()
     constexpr int kTanneryBoards = 4;
     constexpr int kMillShareForBeer = 2;
     const int coalMines = std::max(1, countBuildings(BuildingType::CoalMine));
+    // Liegt weit mehr Kohle als Erz herum, bringt das Essen in den anderen Bergwerken mehr
+    const int unusedCoal = stock(GoodType::Coal) - 3 * (stock(GoodType::IronOre) + stock(GoodType::Gold));
+    const bool hasCoalGlut = P.coalGlut > 0 && unusedCoal >= P.coalGlut;
     const auto share = [&](const BuildingType mine, const GoodType ore) {
         if(stock(ore) >= kUnusedOre && stock(ore) > stock(GoodType::Coal))
             return 1;
+        if(hasCoalGlut)
+            return kMaxShare;
         return std::clamp(countBuildings(mine) * kMaxShare / coalMines, 1, kMaxShare);
     };
     const bool lacksBeer = P.grainForBeer > 0 && stock(GoodType::Sword) - stock(GoodType::Beer) >= P.grainForBeer;
@@ -4827,7 +4832,7 @@ void AdvancedAIPlayer::adjustDistribution()
         if(good == GoodType::Fish && P.foodPlan != 0)
         {
             if(building == BuildingType::CoalMine)
-                value = kMaxShare;
+                value = hasCoalGlut ? 1 : kMaxShare;
             else if(building == BuildingType::IronMine)
                 value = share(building, GoodType::IronOre);
             else if(building == BuildingType::GoldMine)

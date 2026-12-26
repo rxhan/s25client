@@ -141,6 +141,8 @@ private:
     std::optional<MapPoint> clearObstacles(BuildingType bt, std::vector<MapPoint> obstacles,
                                            const std::vector<int>& numBlockedSites,
                                            int maxHuts = std::numeric_limits<int>::max());
+    /// Reißt die schlechteste andere Hütte ab, damit ihr Arbeiter für eine neue frei wird
+    void giveUpHutExcept(BuildingType bt, const std::vector<MapPoint>& neededHuts);
     bool isNearBlockingTree(MapPoint pt) const;
     /// Steht neues Land nur hinter diesen Bäumen bereit, pflanzt dort kein Förster nach
     void keepWayClear(const std::vector<MapPoint>& treesOnWay);

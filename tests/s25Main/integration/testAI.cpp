@@ -4030,6 +4030,36 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIClearsTreesForMilitary, DistantMilitarySiteFix
     BOOST_TEST(runUntilExpanded(32000));
 }
 
+// There is no axe left for another woodcutter
+BOOST_FIXTURE_TEST_CASE(AdvancedAIMovesWoodcutterForMilitary, DistantMilitarySiteFixture)
+{
+    const std::vector<Position> hutOffsets{Position(-4, 0), Position(-2, -3), Position(1, -4),
+                                           Position(-2, 3), Position(1, 4),   Position(3, -2)};
+    auto* hq = world.getSpecObj<nobBaseWarehouse>(hqPos);
+    hq->clear();
+    GoodsAndPeopleCounts goods;
+    goods.goods[GoodType::Boards] = 250;
+    goods.goods[GoodType::Stones] = 100;
+    goods.people[Job::Helper] = 50;
+    goods.people[Job::Builder] = 10;
+    goods.people[Job::Private] = 20;
+    goods.people[Job::Woodcutter] = static_cast<unsigned>(hutOffsets.size());
+    hq->addToInventory(goods, true);
+    for(const Position& offset : hutOffsets)
+        BOOST_TEST_REQUIRE(BuildingFactory::createBuilding(
+          world, BuildingType::Woodcutter, world.makeMapPoint(hqPos + offset), curPlayer, Nation::Romans));
+    // They stay as long as there are trees
+    for(const MapPoint pt : world.getPointsInRadius(hqPos, 7))
+        if(pt.x < hqPos.x && world.calcDistance(pt, hqPos) >= 5 && !world.getNode(pt).obj)
+            world.setNO(pt, new noTree(pt, 0, 3));
+    for(const MapPoint pt : world.getPointsInRadiusWithCenter(sitePos, 3))
+        if(!world.getNode(pt).obj)
+            world.setNO(pt, new noTree(pt, 0, 3));
+    world.initAfterLoad();
+    // Later on one of the huts is given up anyway because it runs out of trees
+    BOOST_TEST(runUntilExpanded(17000));
+}
+
 // The spot itself is free but no road leads there
 BOOST_FIXTURE_TEST_CASE(AdvancedAIClearsWayToMilitarySite, DistantMilitarySiteFixture)
 {
