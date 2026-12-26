@@ -784,6 +784,7 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIOrdersBowsBeforeScythes, BiggerWorldWithGCExec
 BOOST_FIXTURE_TEST_CASE(AdvancedAIOrdersShovelForMissingForester, BiggerWorldWithGCExecution)
 {
     ggs.setSelection(AddonId::TOOL_ORDERING, 1);
+    ggs.startWares = StartWares::Low;
     // Many other tools are missing too
     GoodsAndPeopleCounts goods;
     goods.goods[GoodType::Saw] = 10;

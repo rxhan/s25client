@@ -4851,8 +4851,8 @@ void AdvancedAIPlayer::limitToolDemand(helpers::EnumArray<int, Tool>& demand) co
         const auto it = std::find(urgency.begin(), urgency.end(), Tool::Hammer);
         std::rotate(urgency.begin(), it, it + 1);
     }
-    // Ohne Förster geht der Holzkette bald der Wald aus
-    if(AIParams::get().shovelForForester != 0
+    // Ohne Förster geht der Holzkette bald der Wald aus. Mit mehr Startwaren liegen genug Schaufeln bereit
+    if(AIParams::get().shovelForForester != 0 && ggs.startWares < StartWares::Normal
        && staffableCount(BuildingType::Forester) < wantedCount(BuildingType::Forester))
     {
         // NOLINTNEXTLINE(readability-qualified-auto)
