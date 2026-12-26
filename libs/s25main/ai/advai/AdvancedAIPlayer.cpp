@@ -1173,7 +1173,7 @@ int AdvancedAIPlayer::productiveQuarries() const
     // Ist der Granit ringsum abgebaut, kommt trotz des Steinbruchs nichts mehr
     constexpr unsigned kMinProductivity = 20;
     const auto& quarries = aii.getBuildings(BuildingType::Quarry);
-    return static_cast<int>(std::count_if(quarries.begin(), quarries.end(), [](const nobUsual* quarry) {
+    return static_cast<int>(std::count_if(quarries.begin(), quarries.end(), [&](const nobUsual* quarry) {
         return quarry->hasWorker() && quarry->getProductivity() >= kMinProductivity;
     }));
 }
