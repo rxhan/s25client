@@ -30,7 +30,10 @@
 #include "notifications/ResourceNote.h"
 #include "notifications/RoadNote.h"
 #include "notifications/ShipNote.h"
+#include "pathfinding/FreePathFinder.h"
+#include "pathfinding/FreePathFinderImpl.h"
 #include "pathfinding/PathConditionReachable.h"
+#include "pathfinding/PathConditionRoad.h"
 #include "pathfinding/RoadPathFinder.h"
 #include "world/GameWorldBase.h"
 #include "nodeObjs/noFlag.h"
@@ -3030,11 +3033,20 @@ bool AdvancedAIPlayer::planConnection(MapPoint bldFlag, std::vector<Direction>& 
     if(!whFlag)
         return false;
 
+    // Ein Hafen hat nur diesen einen Platz und auch seine Werft kaum andere. Dort reicht notfalls ein kurzer Weg ohne
+    // Platz für eine weitere Fahne
+    const MapPoint buildingPos = gwb.getNeighbour(bldFlag, Direction::NorthWest);
+    const auto maxShortRoad = static_cast<unsigned>(std::max(0, AIParams::get().shortHarborRoads));
+    const bool isHarborOrShipyard = gwb.getNode(buildingPos).harborId
+                                    || (maxShortRoad > 0
+                                        && (newBuilding ? *newBuilding == BuildingType::Shipyard :
+                                                          aii.isBuildingOnNode(buildingPos, BuildingType::Shipyard)));
+
     // Ein Hafen an der Küste ist oft nur über die Fahne eines Militärgebäudes erreichbar, ebenso auf schmalen
     // Landbrücken alles jenseits des letzten Außenpostens. Dann muss es weitergehen, wenn eine Armee wartet oder
     // die KI schon nach wenigen Militärgebäuden nirgends mehr Platz für eines findet
     constexpr int kFewMilitary = 8;
-    const bool mayUseMilitaryFlag = !!gwb.getNode(gwb.getNeighbour(bldFlag, Direction::NorthWest)).harborId
+    const bool mayUseMilitaryFlag = isHarborOrShipyard
                                     || (AIParams::get().roadsViaOutposts != 0
                                         && (hasIdleArmy() || (!hasRoomForMilitary_ && totalMilitary() < kFewMilitary)));
 
@@ -3130,8 +3142,15 @@ bool AdvancedAIPlayer::planConnection(MapPoint bldFlag, std::vector<Direction>& 
 
         route.clear();
         unsigned length = 0;
+        bool isShortRoad = false;
         if(!aii.findFreePathForNewRoad(bldFlag, pt, &route, &length))
-            continue;
+        {
+            isShortRoad = isHarborOrShipyard && gwb.calcDistance(bldFlag, pt) <= maxShortRoad
+                          && gwb.getFreePathFinder().findPath(bldFlag, pt, false, maxShortRoad, &route, &length,
+                                                              nullptr, makePathConditionRoad(gwb, false));
+            if(!isShortRoad)
+                continue;
+        }
         if(crossesNewBuilding(route) && !findRoadAround(bldFlag, pt, newBuildingPts, route, length))
             continue;
         if(blocksHarborSpot(bldFlag, route) && !findRoadAroundHarborSpots(bldFlag, pt, route, length))
@@ -3140,7 +3159,7 @@ bool AdvancedAIPlayer::planConnection(MapPoint bldFlag, std::vector<Direction>& 
         if(crossesNewBuilding(route))
             continue;
         const unsigned maxNon = routeFlaggable(route);
-        if(maxNon > 2)
+        if(maxNon > 2 && !isShortRoad)
             continue;
         const auto farmlandCost = static_cast<unsigned>(std::max(0, AIParams::get().farmlandRoadCost));
         const unsigned cost =

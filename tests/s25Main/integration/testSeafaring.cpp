@@ -2542,6 +2542,63 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsShipyardFurtherAway, HomeHarborFixture)
     BOOST_TEST(hasShipyard());
 }
 
+// Next to the harbor there is often neither space for another flag nor a road without a military building at its end
+BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsShipyardAtShortRoadToMilitaryFlag, HomeHarborFixture)
+{
+    const auto flagOf = [&](const MapPoint pt) { return world.getNeighbour(pt, Direction::SouthEast); };
+    const MapPoint harborFlagPos = flagOf(harborPos);
+    MapPoint milPos = MapPoint::invalid(), yardPos = MapPoint::invalid();
+    std::vector<MapPoint> gap;
+    for(const MapPoint pt : world.getPointsInRadius(harborPos, 5))
+    {
+        const auto distance = world.calcDistance(flagOf(pt), harborFlagPos);
+        if(distance < 2 || distance > 3 || world.getBQ(pt, curPlayer) != BuildingQuality::Castle
+           || findRoadPath(flagOf(pt), harborFlagPos, world).size() != distance)
+            continue;
+        for(const Direction dir : helpers::enumRange<Direction>())
+        {
+            const MapPoint first = world.getNeighbour(flagOf(pt), dir);
+            const MapPoint second = world.getNeighbour(first, dir);
+            const MapPoint yardFlagPos = world.getNeighbour(second, dir);
+            const MapPoint yard = world.getNeighbour(yardFlagPos, Direction::NorthWest);
+            if(world.calcDistance(yardFlagPos, harborFlagPos) >= 5 && world.calcDistance(yard, flagOf(pt)) > 1
+               && yard != second && world.calcDistance(yard, pt) > 2
+               && world.getBQ(yard, curPlayer) == BuildingQuality::Castle)
+            {
+                milPos = pt;
+                yardPos = yard;
+                gap = {first, second};
+            }
+        }
+    }
+    BOOST_TEST_REQUIRE(yardPos.isValid());
+    occupy(BuildingType::Barracks, milPos);
+    world.BuildRoad(curPlayer, false, flagOf(milPos), findRoadPath(flagOf(milPos), harborFlagPos, world));
+
+    // Nothing else has space for a road or a building
+    for(const MapPoint pt : world.getPointsInRadius(harborPos, 18))
+    {
+        if(pt != yardPos && pt != flagOf(yardPos) && !helpers::contains(gap, pt) && world.isRoadAvailable(false, pt)
+           && !world.isCoastalPointToSeaWithHarbor(pt))
+        {
+            world.destroyNO(pt, false);
+            world.setNO(pt, new noStaticObject(pt, 500));
+        }
+    }
+    world.initAfterLoad();
+    BOOST_TEST_REQUIRE(findRoadPath(flagOf(yardPos), flagOf(milPos), world).size() == 3u);
+    BOOST_TEST_REQUIRE(findRoadPath(flagOf(yardPos), harborFlagPos, world).empty());
+    addGoods(0);
+    const auto isConnected = [&] {
+        const auto* site = world.getSpecObj<noBuildingSite>(yardPos);
+        const auto* harbor = world.getSpecObj<nobHarborBuilding>(harborPos);
+        return site && site->getBuildingType() == BuildingType::Shipyard
+               && world.getRoadPathFinder().pathExists(*site->getFlag(), *harbor->getFlag(), false);
+    };
+    runUntil(5000, isConnected);
+    BOOST_TEST(isConnected());
+}
+
 // The shipwright never builds a ship if the shore next to the harbor is blocked
 BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsShipyardInReachOfShore, HomeHarborFixture)
 {
