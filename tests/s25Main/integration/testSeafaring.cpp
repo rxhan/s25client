@@ -12,6 +12,7 @@
 #include "buildings/nobHarborBuilding.h"
 #include "buildings/nobMilitary.h"
 #include "buildings/nobShipYard.h"
+#include "buildings/nobUsual.h"
 #include "factories/BuildingFactory.h"
 #include "figures/nofFarmhand.h"
 #include "figures/nofPassiveSoldier.h"
@@ -2311,6 +2312,83 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIMakesHammerForFirstShipwright, HomeHarborFixtu
     world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
     runUntil(2000, [] { return false; });
     BOOST_TEST(player.getToolPriority(Tool::Hammer) < highestPriority);
+}
+
+// The soldiers would get all iron, but only the shipwright makes the harbor useful
+BOOST_FIXTURE_TEST_CASE(AdvancedAIMakesHammerForShipwrightDespiteScarceSoldiers, HomeHarborFixture)
+{
+    ggs.setSelection(AddonId::TOOL_ORDERING, 1);
+    addGoods(0);
+    GoodsAndPeopleCounts goods;
+    goods[GoodType::Beer] = 100;
+    goods[GoodType::Fish] = 100;
+    goods[Job::Builder] = 10;
+    world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
+    const auto findHousePos = [&] {
+        const auto points = world.getPointsInRadius(hqPos, 8);
+        const auto it = helpers::findIf(points, [&](const MapPoint pt) {
+            return world.calcDistance(pt, hqPos) > 3 && canUseBq(world.getBQ(pt, curPlayer), BuildingQuality::House);
+        });
+        BOOST_TEST_REQUIRE((it != points.end()));
+        return *it;
+    };
+    const MapPoint armoryPos = findHousePos();
+    BuildingFactory::createBuilding(world, BuildingType::Armory, armoryPos, curPlayer, Nation::Romans);
+    world.recalcBQAroundPointBig(armoryPos);
+    occupy(BuildingType::Barracks, findHousePos());
+    const GamePlayer& player = world.getPlayer(curPlayer);
+    runUntil(2000, [] { return false; });
+    // Other tools have to wait for the soldiers
+    BOOST_TEST_REQUIRE(player.getToolsOrdered(Tool::Saw) == 0u);
+    BOOST_TEST(player.getToolsOrdered(Tool::Hammer) > 0u);
+}
+
+// All space near the harbor is used, but one of the two sawmills can be replaced
+BOOST_FIXTURE_TEST_CASE(AdvancedAIMakesRoomForFirstShipyard, HomeHarborFixture)
+{
+    const auto addBuilding = [&](const BuildingType type, const MapPoint center, const unsigned minDistance) {
+        const auto points = world.getPointsInRadius(center, 7);
+        const auto it = helpers::findIf(points, [&](const MapPoint pt) {
+            return world.calcDistance(pt, center) >= minDistance
+                   && canUseBq(world.getBQ(pt, curPlayer), BuildingQuality::House);
+        });
+        BOOST_TEST_REQUIRE((it != points.end()));
+        BuildingFactory::createBuilding(world, type, *it, curPlayer, Nation::Romans);
+        world.recalcBQAroundPointBig(*it);
+        return *it;
+    };
+    const MapPoint sawmillPos = addBuilding(BuildingType::Sawmill, harborPos, 4);
+    const MapPoint metalworksPos = addBuilding(BuildingType::Metalworks, harborPos, 3);
+    addBuilding(BuildingType::Sawmill, hqPos, 4);
+    const auto flagOf = [&](const MapPoint pt) { return world.getNeighbour(pt, Direction::SouthEast); };
+    for(const MapPoint pt : {hqPos, sawmillPos})
+    {
+        const auto road = findRoadPath(flagOf(pt), flagOf(harborPos), world);
+        BOOST_TEST_REQUIRE(!road.empty());
+        world.BuildRoad(curPlayer, false, flagOf(pt), road);
+    }
+    for(const MapPoint pt : world.getPointsInRadius(harborPos, 16))
+    {
+        if(canUseBq(world.getBQ(pt, curPlayer), BuildingQuality::House))
+        {
+            world.destroyNO(pt, false);
+            world.setNO(pt, new noStaticObject(pt, 500));
+            world.recalcBQAroundPointBig(pt);
+        }
+    }
+    world.initAfterLoad();
+    addGoods(0);
+    const auto& sites = world.getPlayer(curPlayer).getBuildingRegister().getBuildingSites();
+    const auto findShipyard = [&] {
+        return helpers::findIf(
+          sites, [](const noBuildingSite* site) { return site->getBuildingType() == BuildingType::Shipyard; });
+    };
+    runUntil(10000, [&] { return findShipyard() != sites.end(); });
+    const auto itShipyard = findShipyard();
+    BOOST_TEST_REQUIRE((itShipyard != sites.end()));
+    BOOST_TEST((*itShipyard)->getPos() == sawmillPos);
+    // There is no other one
+    BOOST_TEST(world.getSpecObj<nobUsual>(metalworksPos));
 }
 
 // Granite on the harbor spot prevents the harbor until a quarry removes it, but there is more granite elsewhere

@@ -3132,6 +3132,43 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsArmoryIfIronIsUnused, AddonBuildingsFixt
     BOOST_TEST(builds(BuildingType::Armory, 8000));
 }
 
+// If the miners starve, more of them do not help
+BOOST_FIXTURE_TEST_CASE(AdvancedAIMakesNoPickaxesIfMinersStarve, AddonBuildingsFixture)
+{
+    constexpr unsigned numMiners = 5;
+    ggs.setSelection(AddonId::TOOL_ORDERING, 1);
+    for(unsigned i = 0; i <= numMiners; i++)
+    {
+        const MapPoint pos = world.makeMapPoint(hqPos + Position(i % 2 ? 4 : -4, -4 + 4 * static_cast<int>(i / 2)));
+        BuildingFactory::createBuilding(world, BuildingType::CoalMine, pos, curPlayer, Nation::Romans);
+        world.recalcBQAroundPointBig(pos);
+    }
+    addBuildings(BuildingType::Metalworks, 1);
+    GoodsAndPeopleCounts goods;
+    goods.people[Job::Miner] = numMiners;
+    goods.people[Job::Carpenter] = goods.people[Job::Woodcutter] = 5;
+    goods.people[Job::Helper] = 50;
+    auto* hq = world.getSpecObj<nobBaseWarehouse>(hqPos);
+    hq->addToInventory(goods, true);
+    const GamePlayer& player = world.getPlayer(curPlayer);
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    const auto ordersPickaxe = [&]() {
+        for(unsigned gf = 0; gf < 3000; gf++)
+        {
+            em.executeNextGF();
+            ai.runGF(em.getCurrentGF(), true);
+            for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+                gc->execute(world, curPlayer);
+        }
+        return player.getToolsOrdered(Tool::PickAxe) > 0;
+    };
+    BOOST_TEST(!ordersPickaxe());
+    GoodsAndPeopleCounts food;
+    food.goods[GoodType::Fish] = 100;
+    hq->addToInventory(food, true);
+    BOOST_TEST(ordersPickaxe());
+}
+
 // Without game only pigs yield skins
 BOOST_FIXTURE_TEST_CASE(AdvancedAIBreedsPigsForLeatherWithoutGame, AddonBuildingsFixture)
 {

@@ -499,10 +499,15 @@ bool AdvancedAIPlayer::quarryClearsHarborSpot(MapPoint pt) const
     });
 }
 
-bool AdvancedAIPlayer::needsShipwrightHammer() const
+int AdvancedAIPlayer::numHammersForShipwright() const
 {
-    return AIParams::get().shipwrightFirst != 0 && stock(Job::Shipwright) == 0 && stock(GoodType::Hammer) == 0
-           && hasHarborOrSite();
+    if(AIParams::get().shipwrightFirst == 0 || stock(Job::Shipwright) > 0 || !hasHarborOrSite())
+        return 0;
+    // Wartende Baustellen nehmen einen neuen Hammer für ihren Bauarbeiter, bevor die Werft an der Reihe ist
+    const int waitingSites = total(BuildingType::Shipyard) > 0 ?
+                               std::max(0, static_cast<int>(aii.getBuildingSites().size()) - stock(Job::Builder)) :
+                               0;
+    return std::max(0, waitingSites + 1 - stock(GoodType::Hammer));
 }
 
 void AdvancedAIPlayer::clearBridgeheadSpot(HarborId harborId)
@@ -657,6 +662,12 @@ bool AdvancedAIPlayer::isShipyardAtHarbor(MapPoint pt, HarborId harborId) const
 void AdvancedAIPlayer::reserveShipyardSpot()
 {
     shipyardSpot_ = MapPoint::invalid();
+    if(currentGF_ < clearedShipyardSpotUntil_ && total(BuildingType::Shipyard) == 0
+       && aii.isOwnTerritory(clearedShipyardSpot_))
+    {
+        shipyardSpot_ = clearedShipyardSpot_;
+        return;
+    }
     if(usefulHarbors_.empty() || total(BuildingType::Shipyard) > 0 || aii.getNumShips() > 0 || !needsShipsToExpand())
         return;
     constexpr unsigned kManySpots = 10;
@@ -745,9 +756,45 @@ bool AdvancedAIPlayer::buildShipyardNearHarbor()
     // Direkt am Hafen ist oft alles verbaut, ohne Werft fährt aber nie ein Schiff
     if(!placeNear(BuildingType::Shipyard, centers, kShipyardRadius)
        && !placeNear(BuildingType::Shipyard, centers, kMaxShipyardRadius))
+    {
+        if(isFirst)
+            makeRoomForFirstShipyard();
         return false;
+    }
     shipyardSpot_ = MapPoint::invalid();
     return true;
+}
+
+void AdvancedAIPlayer::makeRoomForFirstShipyard()
+{
+    if(AIParams::get().shipyardClearing == 0 || currentGF_ < clearedShipyardSpotUntil_
+       || !aii.canBuildBuildingtype(BuildingType::Shipyard))
+        return;
+    const nobUsual* best = nullptr;
+    int mostOfType = 1;
+    for(const BuildingType bt : helpers::enumRange<BuildingType>())
+    {
+        // Wo ein mittleres Haus steht, passt auch die Werft hin
+        if(BUILDING_SIZE[bt] != BuildingQuality::House || BuildingProperties::isMilitary(bt)
+           || BuildingProperties::isWareHouse(bt) || countBuildings(bt) <= mostOfType)
+            continue;
+        for(const nobUsual* building : aii.getBuildings(bt))
+        {
+            if(!isShipyardAtHarbor(building->getPos()))
+                continue;
+            best = building;
+            mostOfType = countBuildings(bt);
+            break;
+        }
+    }
+    if(!best)
+        return;
+    // Der Brand dauert je nach Einstellung bis zu 7400 GF
+    constexpr unsigned kReservedGF = 10000;
+    clearedShipyardSpot_ = best->getPos();
+    clearedShipyardSpotUntil_ = currentGF_ + kReservedGF;
+    shipyardSpot_ = clearedShipyardSpot_;
+    aii.DestroyBuilding(best->getPos());
 }
 
 void AdvancedAIPlayer::manageShipyards()
