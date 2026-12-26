@@ -437,6 +437,20 @@ private:
     void buildLookoutTower();
     /// Fehlt einem Spähturm der Späher, gibt einer, der keinen Gegner mehr sieht, seinen ab
     void giveUpNeedlessLookoutTower();
+
+    // ---- Katapulte (AdvancedAIPlayerCatapults.cpp) ----
+    void manageCatapults();
+    /// Würde ein Katapult in Reichweite auf dieses Gebäude schießen?
+    bool isCatapultTarget(const nobBaseMilitary& building) const;
+    bool hasCatapultTarget(MapPoint catapult) const;
+    /// Reißt Katapulte ab, die lange kein Ziel mehr haben. Sie zählen sonst weiter zur Obergrenze
+    void giveUpNeedlessCatapults();
+    /// Werden die Steine knapp, gehen sie an die Baustellen
+    void rationCatapultStones();
+    /// Baut mit übrigen Steinen ein Katapult, wo es die meisten Ziele erreicht
+    void buildCatapult();
+    std::map<unsigned, unsigned> catapultIdleSince_;
+
     int extraMidGarrison_ = 0;
     /// Freie Kohle auf der eigenen Insel, wenn die im eigenen Land bald ausgeht. Leer, wenn der Gegner zu
     /// Fuß kommen kann und das neue Land verteidigt werden müsste

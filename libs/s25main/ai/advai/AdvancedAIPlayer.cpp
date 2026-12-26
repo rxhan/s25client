@@ -3183,6 +3183,7 @@ void AdvancedAIPlayer::runExpansion()
     concentrateSoldiers();
     giveUpNeedlessLookoutTower();
     buildLookoutTower();
+    manageCatapults();
 
     // Bis zu N MilitÃ¤rgebÃ¤ude pro Tick (Territorium schneller ausdehnen) â€“ tunebar.
     const int per = AIParams::get().expandPerTick + profile_.expandPerTickBonus;
