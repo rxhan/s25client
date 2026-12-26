@@ -21,6 +21,7 @@
 #include "helpers/EnumRange.h"
 #include "helpers/containerUtils.h"
 #include "pathfinding/PathConditionHuman.h"
+#include "pathfinding/PathConditionReachable.h"
 #include "world/GameWorldBase.h"
 #include "nodeObjs/noTree.h"
 #include "gameTypes/BuildingQuality.h"
@@ -32,6 +33,7 @@
 #include <array>
 #include <climits>
 #include <cstdlib>
+#include <deque>
 #include <numeric>
 #include <unordered_map>
 
@@ -110,6 +112,98 @@ bool AdvancedAIPlayer::isHemmedIn() const
     return !hasRoomForMilitary_ && totalMilitary() < kFewMilitary;
 }
 
+std::vector<MapPoint> AdvancedAIPlayer::waysThroughForest() const
+{
+    const std::size_t numNodes = static_cast<std::size_t>(gwb.getWidth()) * gwb.getHeight();
+    std::vector<MapPoint> previous(numNodes, MapPoint::invalid());
+    std::vector<unsigned> numTrees(numNodes, UINT_MAX);
+    std::deque<MapPoint> queue;
+    updateRoadLand();
+    RTTR_FOREACH_PT(MapPoint, gwb.getSize())
+    {
+        if(roadLand_[gwb.getIdx(pt)])
+        {
+            numTrees[gwb.getIdx(pt)] = 0;
+            queue.push_back(pt);
+        }
+    }
+    const PathConditionReachable condition(gwb);
+    while(!queue.empty())
+    {
+        const MapPoint pt = queue.front();
+        queue.pop_front();
+        for(const Direction dir : helpers::enumRange<Direction>())
+        {
+            const MapPoint next = gwb.getNeighbour(pt, dir);
+            if(!aii.isOwnTerritory(next) || gwb.getNode(next).boundary_stones[BorderStonePos::OnPoint]
+               || !condition.isNodeOk(next) || !condition.isEdgeOk(pt, dir))
+                continue;
+            const bool isTree = gwb.getNO(next)->getType() == NodalObjectType::Tree;
+            const unsigned newNumTrees = numTrees[gwb.getIdx(pt)] + (isTree ? 1 : 0);
+            if(newNumTrees >= numTrees[gwb.getIdx(next)])
+                continue;
+            numTrees[gwb.getIdx(next)] = newNumTrees;
+            previous[gwb.getIdx(next)] = pt;
+            // Der Weg mit den wenigsten Bäumen kommt zuerst dran
+            if(isTree)
+                queue.push_back(next);
+            else
+                queue.push_front(next);
+        }
+    }
+    return previous;
+}
+
+void AdvancedAIPlayer::keepWayClear(const std::vector<MapPoint>& treesOnWay)
+{
+    constexpr unsigned kWorkRadius = 6;
+    if(treesOnWay.empty())
+        return;
+    for(const MapPoint woodcutter : positionsOf(BuildingType::Woodcutter))
+    {
+        if(helpers::containsIf(treesOnWay,
+                               [&](MapPoint tree) { return gwb.calcDistance(woodcutter, tree) <= kWorkRadius; }))
+            wayClearers_.push_back(woodcutter);
+    }
+    if(wayClearers_.empty())
+    {
+        freeWoodcutterForWay();
+        return;
+    }
+    for(const nobUsual* forester : aii.getBuildings(BuildingType::Forester))
+    {
+        if(isNearWayClearer(forester->getPos()))
+        {
+            aii.DestroyBuilding(forester->getPos());
+            return;
+        }
+    }
+}
+
+void AdvancedAIPlayer::freeWoodcutterForWay()
+{
+    constexpr unsigned kInterval = 3000; // bis der Holzfäller zurück und die neue Hütte fertig ist
+    constexpr std::size_t kMinWoodcutters = 5;
+    const auto& woodcutters = aii.getBuildings(BuildingType::Woodcutter);
+    // Nur wenn keine Axt mehr übrig ist
+    if(currentGF_ < nextGiveUpGF_ || woodcutters.size() < kMinWoodcutters
+       || total(BuildingType::Woodcutter) < staffableCount(BuildingType::Woodcutter))
+        return;
+    const nobUsual* worst =
+      *std::min_element(woodcutters.begin(), woodcutters.end(), [](const nobUsual* lhs, const nobUsual* rhs) {
+          return lhs->getProductivity() < rhs->getProductivity();
+      });
+    nextGiveUpGF_ = currentGF_ + kInterval;
+    aii.DestroyBuilding(worst->getPos());
+}
+
+bool AdvancedAIPlayer::isNearWayClearer(MapPoint pt) const
+{
+    constexpr unsigned kMinDistance = 8;
+    return helpers::containsIf(wayClearers_,
+                               [&](MapPoint clearer) { return gwb.calcDistance(pt, clearer) <= kMinDistance; });
+}
+
 void AdvancedAIPlayer::clearMilitarySites(bool foundMilitarySite)
 {
     const int maxHuts = AIParams::get().siteClearers;
@@ -117,9 +211,10 @@ void AdvancedAIPlayer::clearMilitarySites(bool foundMilitarySite)
     if(maxHuts <= 0 || !openingPlaced_ || currentGF_ < nextSiteClearingGF_)
         return;
     blockingTrees_.clear();
-    // Mit untätiger Armee rodet clearForestAhead. Ohne Soldaten oder Material fehlt es nicht am Platz
-    if(foundMilitarySite || (hasIdleArmy() && !isHemmedIn()) || spreadsSoldiersTooThin()
-       || totalMilitary() >= soldiersAvailable() + kUnmannedReserve || !canAfford(BuildingType::Barracks))
+    wayClearers_.clear();
+    // Ohne Soldaten oder Material fehlt es nicht am Platz
+    if(foundMilitarySite || spreadsSoldiersTooThin() || totalMilitary() >= soldiersAvailable() + kUnmannedReserve
+       || !canAfford(BuildingType::Barracks))
         return;
     nextSiteClearingGF_ = currentGF_ + kInterval;
 
@@ -133,15 +228,45 @@ void AdvancedAIPlayer::clearMilitarySites(bool foundMilitarySite)
         if(numBlocked[gwb.getIdx(pt)]++ == 0)
             obstacles.push_back(pt);
     };
-    const std::vector<MapPoint> sites = possibleMilitarySites();
+    std::vector<MapPoint> sites = possibleMilitarySites();
+    // Wartet eine Armee, zählen nur Plätze, die näher am Gegner liegen
+    if(hasIdleArmy() && !isHemmedIn())
+    {
+        const std::vector<unsigned> enemyDistances = walkDistancesToEnemy();
+        unsigned closest = UINT_MAX;
+        for(const nobMilitary* mb : aii.getMilitaryBuildings())
+            if(!isCutOff(mb->getFlagPos()))
+                closest = std::min(closest, enemyDistances[gwb.getIdx(mb->getFlagPos())]);
+        helpers::eraseIf(sites, [&](const MapPoint pt) { return enemyDistances[gwb.getIdx(pt)] >= closest; });
+    }
+    // Vorher fehlen die Holzfäller an anderer Stelle
+    constexpr int kSurplusBoards = 40;
+    const bool clearsWay = isHemmedIn() || uncommittedMaterial().boards >= kSurplusBoards;
+    std::vector<MapPoint> treesOnWay;
+    std::vector<MapPoint> previousOnWay; // vom Wegenetz her, nur bei Bedarf berechnet
     for(const MapPoint pt : sites)
     {
         const MapPoint flag = gwb.getNeighbour(pt, Direction::SouthEast);
         if(canUseBq(aii.getBuildingQuality(pt), BuildingQuality::Hut))
         {
             // Der freie Platz liegt vielleicht nur am anderen Ufer
-            if(!isKnownUnreachable(pt) && !isHemmedIn())
+            if(!isKnownUnreachable(pt) && !(clearsWay && isCutOff(flag)) && !isHemmedIn())
                 return; // Hier lässt sich noch bauen
+            if(clearsWay && isCutOff(flag))
+            {
+                // Eine Schneise durch den Wald genügt
+                if(previousOnWay.empty())
+                    previousOnWay = waysThroughForest();
+                for(MapPoint n = flag; n.isValid(); n = previousOnWay[gwb.getIdx(n)])
+                {
+                    if(isTree(n))
+                    {
+                        add(blockedByTree, trees, n);
+                        treesOnWay.push_back(n);
+                    }
+                }
+                continue;
+            }
             // Zum freien Platz führt keine Straße
             for(const MapPoint n : collectPoints(flag, 2))
                 if(isTree(n))
@@ -156,6 +281,7 @@ void AdvancedAIPlayer::clearMilitarySites(bool foundMilitarySite)
                 add(blockedByGranite, granite, n);
     }
     blockingTrees_ = trees;
+    keepWayClear(treesOnWay);
 
     clearObstacles(BuildingType::Woodcutter, trees, blockedByTree, maxHuts);
     clearObstacles(BuildingType::Quarry, granite, blockedByGranite, maxHuts);
@@ -270,8 +396,33 @@ void AdvancedAIPlayer::buildFirstBrewery()
        || !canAfford(brewery) || buildBuilding(brewery) || !isFirstBreweryUrgent() || currentGF_ < nextGiveUpGF_)
         return;
     // Ohne Bier nützt keine Schmiede etwas, von den anderen genügt vorerst einer
-    for(const BuildingType bt : {BuildingType::Armory, BuildingType::Metalworks, BuildingType::Mill,
-                                 BuildingType::Bakery, BuildingType::Sawmill})
+    giveUpSurplusOf({BuildingType::Armory, BuildingType::Metalworks, BuildingType::Mill, BuildingType::Bakery,
+                     BuildingType::Sawmill});
+}
+
+void AdvancedAIPlayer::buildFirstMint()
+{
+    constexpr auto mint = BuildingType::Mint;
+    constexpr int kUnusedGold = 5;
+    if(total(mint) > 0 || desiredCount(mint) <= 0 || std::min(stock(GoodType::Gold), usableCoal()) < kUnusedGold
+       || !canAfford(mint) || buildBuilding(mint) || currentGF_ < nextGiveUpGF_)
+        return;
+    giveUpSurplusOf({BuildingType::Sawmill, BuildingType::Mill, BuildingType::Bakery});
+}
+
+void AdvancedAIPlayer::buildFirstArmory()
+{
+    constexpr auto armory = BuildingType::Armory;
+    constexpr int kUnusedIron = 5;
+    if(total(armory) > 0 || desiredCount(armory) <= 0 || stock(GoodType::Iron) < kUnusedIron || !canAfford(armory)
+       || buildBuilding(armory) || currentGF_ < nextGiveUpGF_)
+        return;
+    giveUpSurplusOf({BuildingType::Ironsmelter, BuildingType::Sawmill, BuildingType::Mill, BuildingType::Bakery});
+}
+
+void AdvancedAIPlayer::giveUpSurplusOf(const std::vector<BuildingType>& types)
+{
+    for(const BuildingType bt : types)
     {
         const auto& buildings = aii.getBuildings(bt);
         if(buildings.size() < 2)
