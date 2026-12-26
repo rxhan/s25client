@@ -26,7 +26,6 @@
 #include "helpers/containerUtils.h"
 #include "pathfinding/FreePathFinder.h"
 #include "pathfinding/FreePathFinderImpl.h"
-#include "pathfinding/PathConditionHuman.h"
 #include "pathfinding/PathConditionReachable.h"
 #include "pathfinding/PathConditionRoad.h"
 #include "world/GameWorldBase.h"
@@ -53,12 +52,11 @@ namespace {
 void AdvancedAIPlayer::calcLandRegions()
 {
     landRegions_.assign(static_cast<std::size_t>(gwb.getWidth()) * gwb.getHeight(), 0);
-    // Granit, Bäume und Gebäude können weichen, die festen Gegenstände der Karte (Ruinen, Stalagmiten) nie. Auch
-    // zwischen zwei Wasserflächen kommt niemand hindurch, selbst wenn beide Ufer nur einen Schritt auseinander liegen.
-    const PathConditionReachable terrainCondition(gwb);
-    const PathConditionHuman walkCondition(gwb);
+    // Granit, Bäume und Gebäude können weichen, die festen Gegenstände der Karte (Ruinen, Stalagmiten) nie. Wo niemand
+    // querfeldein geht, kann trotzdem eine Straße verlaufen, deshalb zählt das als verbunden.
+    const PathConditionReachable condition(gwb);
     const auto canStandAt = [&](const MapPoint pt) {
-        return terrainCondition.isNodeOk(pt) && gwb.getNO(pt)->getType() != NodalObjectType::Object;
+        return condition.isNodeOk(pt) && gwb.getNO(pt)->getType() != NodalObjectType::Object;
     };
     unsigned numRegions = 0;
     std::vector<MapPoint> queue;
@@ -76,7 +74,7 @@ void AdvancedAIPlayer::calcLandRegions()
             {
                 const MapPoint next = gwb.getNeighbour(cur, dir);
                 unsigned& region = landRegions_[gwb.getIdx(next)];
-                if(region != 0 || !canStandAt(next) || !walkCondition.isEdgeOk(cur, dir))
+                if(region != 0 || !canStandAt(next) || !condition.isEdgeOk(cur, dir))
                     continue;
                 region = numRegions;
                 queue.push_back(next);
