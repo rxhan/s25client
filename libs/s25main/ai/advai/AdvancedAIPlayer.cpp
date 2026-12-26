@@ -911,8 +911,20 @@ void AdvancedAIPlayer::runEconomy()
 
     // Bis zu mehreren Bauvorhaben pro Tick (Wirtschaft schneller hochfahren).
     int built = 0;
+    const bool landFirst = needsLandBeforeFarms();
+    if(landFirst)
+    {
+        // Sie brauchen kaum Bretter und Platz und ernähren die ersten Bergleute
+        for(const BuildingType bt : {BuildingType::Hunter, BuildingType::Fishery})
+            if(total(bt) < desiredCount(bt) && canAfford(bt))
+                buildBuilding(bt);
+    }
     for(BuildingType bt : order)
     {
+        if(landFirst
+           && (bt == BuildingType::Well || bt == BuildingType::Farm || bt == BuildingType::Mill
+               || bt == BuildingType::Bakery || bt == BuildingType::Brewery || bt == BuildingType::DonkeyBreeder))
+            continue;
         if(total(bt) < desiredCount(bt) && canAfford(bt) && buildBuilding(bt))
         {
             if(++built >= 5)
@@ -926,6 +938,23 @@ void AdvancedAIPlayer::runEconomy()
 
 /// Ab so viel liegt Kohle oder Erz ungenutzt herum, weil das andere fehlt
 constexpr int kUnusedOreStock = 30;
+
+bool AdvancedAIPlayer::needsLandBeforeFarms() const
+{
+    // Danach ist etwas schiefgegangen, und ohne Bauernhöfe gibt es weder Brot noch Bier
+    constexpr unsigned kLatestGF = 30000;
+    const AIParams& P = AIParams::get();
+    if(ggs.startWares >= StartWares::Normal || currentGF_ >= kLatestGF || totalMilitary() >= P.militaryBeforeFood)
+        return false;
+    int houseSpots = 0;
+    RTTR_FOREACH_PT(MapPoint, gwb.getSize())
+    {
+        if(aii.isOwnTerritory(pt) && canUseBq(aii.getBuildingQuality(pt), BuildingQuality::House)
+           && ++houseSpots >= P.scarceHouseSpots)
+            return false;
+    }
+    return true;
+}
 
 bool AdvancedAIPlayer::goldYieldsToCoal() const
 {
@@ -1122,6 +1151,8 @@ bool AdvancedAIPlayer::canAfford(BuildingType bt, bool isOpeningBuilding) const
     // Ohne neues Holz kommen auch die Bretter für die Bergwerke nie zusammen
     if(bt != BuildingType::IronMine && bt != BuildingType::CoalMine && !(givesWood && isWoodShort()) && !isNextSawmill)
         boards -= mineBoardReserve_;
+    if(bt != BuildingType::HarborBuilding && bt != BuildingType::Shipyard && !isOpeningBuilding)
+        stones -= stonesForFirstColony();
     if(!isNextSawmill && needsNewSawmill())
     {
         boards -= BUILDING_COSTS[BuildingType::Sawmill].boards;

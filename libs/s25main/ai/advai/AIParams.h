@@ -168,7 +168,10 @@ struct AIParams
     int boardsForSoldiers = 60; // 0 = nie
     int beerForSoldiers = 3;
     int foodForSoldiers = 20;
-    int staffFirstMines = 1;   // unbesetztes Kohle- oder Eisenbergwerk bekommt den Bergmann eines anderen
+    // Bei wenigen Startwaren und wenigen freien Hausplätzen erst so viele Militärgebäude, dann Bauernhöfe
+    int militaryBeforeFood = 8; // 0 = aus
+    int scarceHouseSpots = 60;  // ab so vielen freien Hausplätzen ist genug Platz da
+    int staffFirstMines = 1;    // unbesetztes Kohle- oder Eisenbergwerk bekommt den Bergmann eines anderen
     int keepMinerForIron = 1;  // einen Bergmann für das erste Eisenbergwerk freihalten, auch bevor es einen Platz gibt
     int earlyGoldMine = 1;     // einen Bergmann für das erste Goldbergwerk freihalten
     int minersForNextGold = 8; // ... und ab so vielen Bergleuten auch für jedes weitere gewünschte, 0 = nie
@@ -527,6 +530,8 @@ private:
         getI("boardsForSoldiers", p.boardsForSoldiers);
         getI("beerForSoldiers", p.beerForSoldiers);
         getI("foodForSoldiers", p.foodForSoldiers);
+        getI("militaryBeforeFood", p.militaryBeforeFood);
+        getI("scarceHouseSpots", p.scarceHouseSpots);
         getI("staffFirstMines", p.staffFirstMines);
         getI("keepMinerForIron", p.keepMinerForIron);
         getI("earlyGoldMine", p.earlyGoldMine);
