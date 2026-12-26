@@ -1768,7 +1768,7 @@ namespace {
 struct IronForSoldiersFixture : LargeWorldWithGCExecution
 {
     /// Are tools made although there are too few soldiers?
-    bool makesTools(const unsigned numBoards)
+    bool makesTools(const unsigned numBoards, const unsigned numUnusedIron = 0)
     {
         const auto addBuilding = [&](BuildingType type, Position offset) {
             const MapPoint pos = world.makeMapPoint(hqPos + offset);
@@ -1790,6 +1790,7 @@ struct IronForSoldiersFixture : LargeWorldWithGCExecution
         goods.people[Job::IronFounder] = goods.people[Job::Minter] = 5;
         goods.people[Job::Stonemason] = 5;
         goods.goods[GoodType::Tongs] = 5;
+        goods.goods[GoodType::Iron] = goods.goods[GoodType::Coal] = numUnusedIron;
         world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
         advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
         for(unsigned gf = 0; gf < 1000; gf++)
@@ -1813,6 +1814,12 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIKeepsIronForSoldiers, IronForSoldiersFixture)
 BOOST_FIXTURE_TEST_CASE(AdvancedAIMakesToolsIfBoardsAreScarce, IronForSoldiersFixture)
 {
     BOOST_TEST(makesTools(5));
+}
+
+// The iron is not needed for weapons right now, but new armories need a hammer
+BOOST_FIXTURE_TEST_CASE(AdvancedAIMakesToolsIfIronIsUnused, IronForSoldiersFixture)
+{
+    BOOST_TEST(makesTools(500, 60));
 }
 
 // Unused coal is worth less than the first coins: Without them soldiers never get promoted
@@ -2982,6 +2989,24 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsLeatherWorksOnlyWithAddon, AddonBuilding
     ggs.setSelection(AddonId::LEATHER, 1);
     BOOST_TEST(builds(BuildingType::Skinner, 8000));
     BOOST_TEST(builds(BuildingType::LeatherWorks, 8000));
+}
+
+// A single armory needs too long for that much iron, although a single smelter would not need a second one
+BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsArmoryIfIronIsUnused, AddonBuildingsFixture)
+{
+    // Otherwise more workplaces come first
+    ggs.startWares = StartWares::VLow;
+    addWares();
+    addBuildings(BuildingType::Armory, 1);
+    // New armories are built close to a smelter
+    const MapPoint smelterPos = world.makeMapPoint(hqPos + Position(4, 0));
+    BOOST_TEST_REQUIRE(
+      BuildingFactory::createBuilding(world, BuildingType::Ironsmelter, smelterPos, curPlayer, Nation::Romans));
+    world.recalcBQAroundPointBig(smelterPos);
+    GoodsAndPeopleCounts goods;
+    goods.goods[GoodType::Iron] = goods.goods[GoodType::Coal] = 60;
+    world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
+    BOOST_TEST(builds(BuildingType::Armory, 8000));
 }
 
 // Without game only pigs yield skins

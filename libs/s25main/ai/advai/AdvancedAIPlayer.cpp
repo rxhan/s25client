@@ -908,6 +908,7 @@ void AdvancedAIPlayer::runEconomy()
     }
 
     buildFirstBrewery();
+    reserveStonesForArmory();
 
     // Bis zu mehreren Bauvorhaben pro Tick (Wirtschaft schneller hochfahren).
     int built = 0;
@@ -938,6 +939,19 @@ void AdvancedAIPlayer::runEconomy()
 
 /// Ab so viel liegt Kohle oder Erz ungenutzt herum, weil das andere fehlt
 constexpr int kUnusedOreStock = 30;
+
+void AdvancedAIPlayer::reserveStonesForArmory()
+{
+    constexpr BuildingType bt = BuildingType::Armory;
+    armoryStoneReserve_ = 0;
+    if(armoriesForUnusedIron() == 0 || total(bt) >= desiredCount(bt))
+        return;
+    // Fehlt nur der Bauplatz, sollen andere Gebäude nicht warten
+    if(canAfford(bt))
+        buildBuilding(bt);
+    else
+        armoryStoneReserve_ = BUILDING_COSTS[bt].stones;
+}
 
 bool AdvancedAIPlayer::needsLandBeforeFarms() const
 {
@@ -1152,7 +1166,11 @@ bool AdvancedAIPlayer::canAfford(BuildingType bt, bool isOpeningBuilding) const
     if(bt != BuildingType::IronMine && bt != BuildingType::CoalMine && !(givesWood && isWoodShort()) && !isNextSawmill)
         boards -= mineBoardReserve_;
     if(bt != BuildingType::HarborBuilding && bt != BuildingType::Shipyard && !isOpeningBuilding)
+    {
         stones -= stonesForFirstColony();
+        if(bt != BuildingType::Armory)
+            stones -= armoryStoneReserve_;
+    }
     if(!isNextSawmill && needsNewSawmill())
     {
         boards -= BUILDING_COSTS[BuildingType::Sawmill].boards;
@@ -1451,6 +1469,16 @@ int AdvancedAIPlayer::goldMinesForPrivates() const
     return std::min(2, stock(Job::Private) / P.privatesPerGoldMine);
 }
 
+int AdvancedAIPlayer::armoriesForUnusedIron() const
+{
+    const int ironPerArmory = AIParams::get().ironPerExtraArmory;
+    if(ironPerArmory <= 0 || countBuildings(BuildingType::Armory) == 0 || economyGoals_.paused[BuildingType::Armory])
+        return 0;
+    // Fehlt die Kohle, stehen schon die vorhandenen Schmieden still
+    constexpr int kMaxExtra = 3;
+    return std::min(kMaxExtra, std::min(stock(GoodType::Iron), stock(GoodType::Coal)) / ironPerArmory);
+}
+
 int AdvancedAIPlayer::wantedCount(BuildingType bt) const
 {
     const int extra = economyGoals_.extra[bt];
@@ -1717,8 +1745,8 @@ int AdvancedAIPlayer::basicCount(BuildingType bt) const
             // Bleibt Eisen liegen, schmieden zu wenige daran.
             constexpr int kUnusedIron = 20;
             if(AIParams::get().miningPlan != 0 && stock(GoodType::Iron) >= kUnusedIron && countSites(bt) == 0)
-                return std::max(wanted, std::min(smelters, countBuildings(bt) + 1));
-            return wanted;
+                wanted = std::max(wanted, std::min(smelters, countBuildings(bt) + 1));
+            return std::max(wanted, countBuildings(bt) + armoriesForUnusedIron());
         }
         case BuildingType::Mint:
         {
@@ -4636,6 +4664,9 @@ bool AdvancedAIPlayer::needsIronForSoldiers() const
     if(P.boardsForSoldiers <= 0 || !soldiersScarce() || countBuildings(BuildingType::Armory) == 0
        || stock(GoodType::Beer) < P.beerForSoldiers || uncommittedMaterial().boards < P.boardsForSoldiers)
         return false;
+    // Bleibt trotzdem Eisen liegen, fehlen eher Hämmer für weitere Schmieden
+    if(armoriesForUnusedIron() > 0)
+        return false;
     // Ein paar Lagerwaren mehr bringen kein Land, solange niemand neue Militärgebäude besetzen kann
     return stock(GoodType::Fish) + stock(GoodType::Meat) + stock(GoodType::Bread) >= P.foodForSoldiers;
 }
@@ -4647,6 +4678,11 @@ bool AdvancedAIPlayer::mintNeedsCrucible() const
         return false;
     // Der Tiegel braucht Zeit, deshalb schon bestellen, wenn das Goldbergwerk fertig ist
     return countBuildings(BuildingType::GoldMine) > 0 || total(BuildingType::Mint) > 0;
+}
+
+bool AdvancedAIPlayer::armoryNeedsHammer() const
+{
+    return armoriesForUnusedIron() > 0 && staffableCount(BuildingType::Armory) < wantedCount(BuildingType::Armory);
 }
 
 bool AdvancedAIPlayer::smelterNeedsCrucible() const
@@ -4703,7 +4739,7 @@ void AdvancedAIPlayer::limitToolDemand(helpers::EnumArray<int, Tool>& demand) co
         std::rotate(urgency.begin(), it, it + 1);
     }
     // Ohne Schiffsbauer steht die Werft still, und der Hafen nützt nichts
-    if(needsShipwrightHammer())
+    if(needsShipwrightHammer() || armoryNeedsHammer())
     {
         // NOLINTNEXTLINE(readability-qualified-auto)
         const auto it = std::find(urgency.begin(), urgency.end(), Tool::Hammer);
@@ -4853,7 +4889,7 @@ void AdvancedAIPlayer::adjustToolProduction()
             ts[Tool::PickAxe] = 5;
         if(crucibleFirst || smelterNeedsCrucible())
             ts[Tool::Crucible] = 10;
-        if(shipwrightFirst)
+        if(shipwrightFirst || armoryNeedsHammer())
             ts[Tool::Hammer] = 10;
     } else
     {
@@ -4874,7 +4910,7 @@ void AdvancedAIPlayer::adjustToolProduction()
         }
         if(crucibleFirst || smelterNeedsCrucible())
             ts[Tool::Crucible] = 10;
-        if(shipwrightFirst)
+        if(shipwrightFirst || armoryNeedsHammer())
             ts[Tool::Hammer] = 10;
     }
 
