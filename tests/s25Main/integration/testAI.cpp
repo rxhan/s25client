@@ -2073,8 +2073,8 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIKeepsCruciblesForIron, LargeWorldWithGCExecuti
     BOOST_TEST(player.getInventory()[GoodType::Crucible] == numCrucibles - 2u);
 }
 
-// One mint can't keep up with a large stock of gold, no matter how few gold mines there are
-BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsMoreMintsForUnusedGold, LargeWorldWithGCExecution)
+// Even a large stock of gold is used up at some point, then only the mines count
+BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsNoMoreMintsThanGoldMines, LargeWorldWithGCExecution)
 {
     BuildingFactory::createBuilding(world, BuildingType::GoldMine, world.makeMapPoint(hqPos + Position(4, 0)),
                                     curPlayer, Nation::Romans);
@@ -2099,7 +2099,7 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsMoreMintsForUnusedGold, LargeWorldWithGC
         for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
             gc->execute(world, curPlayer);
     }
-    BOOST_TEST(mints.size() == 2u);
+    BOOST_TEST(mints.size() == 1u);
 }
 
 // Mints without coal don't get faster by building more of them, even with a lot of gold
