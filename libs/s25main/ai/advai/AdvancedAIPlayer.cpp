@@ -5154,8 +5154,6 @@ void AdvancedAIPlayer::adjustToolProduction()
         for(const Tool t : {Tool::Saw, Tool::Axe, Tool::Scythe, Tool::Rollingpin, Tool::Hammer, Tool::RodAndLine,
                             Tool::Bow, Tool::Shovel, Tool::Cleaver})
             demand[t] = 0;
-        if(lacksScythes())
-            demand[Tool::Scythe] = 1;
         // Eine fertige Gerberei ohne Gerber hält alle Rüstungen auf
         if(lacksWorker(BuildingType::Tannery))
             demand[Tool::Saw] = 1;

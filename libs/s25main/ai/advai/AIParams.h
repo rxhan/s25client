@@ -193,7 +193,7 @@ struct AIParams
     int smallMilitaryPct = 0;      // kleineres Militärgebäude, wenn es so viel Prozent des Landes bringt, 0 = aus
     int bigMilitaryFirst = 2;      // erst ab so vielen großen dieser Art
     int hubMaxDistance = 0;        // liegt die Kaserne weiter vom Lager weg, eine nähere bauen, 0 = aus
-    int scytheFirst = 0;           // ab so vielen Schmieden fehlende Sensen zuerst bestellen, 0 = aus
+    int scytheFirst = 1;           // ab so vielen Schmieden fehlende Sensen zuerst bestellen, 0 = aus
     int toolsPerJob = 1;           // freie Arbeiter besetzen nur Betriebe ihres eigenen Berufs, 0 = aus
     int clearNeedsAxe = 1;         // Holzfäller zum Roden vor der Front nur mit freier Axt, 0 = aus
     int farmsBesideRoads = 1;      // Felder eines Bauernhofs zählen nur, wenn keine Straße darauf liegt, 0 = aus

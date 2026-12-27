@@ -847,6 +847,35 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIOrdersSawForEmptyTannery, BiggerWorldWithGCExe
     BOOST_TEST(player.getToolsOrdered(Tool::Saw) > 0u);
 }
 
+// There is enough land for farms, but the scythe used to be ordered after most other tools
+BOOST_FIXTURE_TEST_CASE(AdvancedAIOrdersScytheForMissingFarms, BiggerWorldWithGCExecution)
+{
+    ggs.setSelection(AddonId::TOOL_ORDERING, 1);
+    GoodsAndPeopleCounts goods;
+    goods.people[Job::Helper] = 100;
+    world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
+    for(const auto& [type, offset] : std::initializer_list<std::pair<BuildingType, Position>>{
+          {BuildingType::Metalworks, {4, 0}}, {BuildingType::Armory, {-4, 0}}})
+    {
+        BOOST_TEST_REQUIRE(
+          BuildingFactory::createBuilding(world, type, world.makeMapPoint(hqPos + offset), curPlayer, Nation::Romans));
+    }
+    const GamePlayer& player = world.getPlayer(curPlayer);
+    const auto isAnyOrdered = [&]() {
+        return helpers::containsIf(helpers::enumRange<Tool>(),
+                                   [&](const Tool tool) { return player.getToolsOrdered(tool) > 0; });
+    };
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    for(unsigned gf = 0; gf < 3000 && !isAnyOrdered(); gf++)
+    {
+        em.executeNextGF();
+        ai.runGF(em.getCurrentGF(), true);
+        for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+            gc->execute(world, curPlayer);
+    }
+    BOOST_TEST(player.getToolsOrdered(Tool::Scythe) > 0u);
+}
+
 // The metalworks picks orders at random, so the crucible for the next smelter may come very late while ore piles up
 BOOST_FIXTURE_TEST_CASE(AdvancedAIPrefersCrucibleIfOreIsLeft, BiggerWorldWithGCExecution)
 {
