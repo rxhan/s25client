@@ -186,9 +186,8 @@ struct AIParams
     int joinRoadNetworks = 1;      // getrennte Wegenetze der Lager wieder verbinden
     int farmlandRoadCost = 2;      // so viele Punkte Umweg je vermiedenem Punkt auf Feldern, 0 = aus
     int connectStrengthPct = 1000; // ab dieser Stärke gegenüber dem stärksten Gegner eroberte Gebäude anschließen
-    int smallMilitaryPct = 0;      // kleineres Militärgebäude, wenn es so viel Prozent des Landes bringt, 0 = aus
+    int smallMilitaryPct = 85;     // kleineres Militärgebäude, wenn es so viel Prozent des Landes bringt, 0 = aus
     int bigMilitaryFirst = 2;      // erst ab so vielen großen dieser Art
-    int hubMaxDistance = 0;        // liegt die Kaserne weiter vom Lager weg, eine nähere bauen, 0 = aus
     int toolsPerJob = 1;           // freie Arbeiter besetzen nur Betriebe ihres eigenen Berufs, 0 = aus
     int clearNeedsAxe = 1;         // Holzfäller zum Roden vor der Front nur mit freier Axt, 0 = aus
     int farmsBesideRoads = 1;      // Felder eines Bauernhofs zählen nur, wenn keine Straße darauf liegt, 0 = aus
@@ -591,7 +590,6 @@ private:
         getI("connectStrengthPct", p.connectStrengthPct);
         getI("smallMilitaryPct", p.smallMilitaryPct);
         getI("bigMilitaryFirst", p.bigMilitaryFirst);
-        getI("hubMaxDistance", p.hubMaxDistance);
         getI("toolsPerJob", p.toolsPerJob);
         getI("clearNeedsAxe", p.clearNeedsAxe);
         getI("farmsBesideRoads", p.farmsBesideRoads);

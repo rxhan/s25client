@@ -548,8 +548,6 @@ private:
     /// Münzen, Generäle verlassen das Gebäude und Gefreite rücken nach. Die übrigen Gebäude im
     /// Hinterland behalten je einen Soldaten.
     void managePromotionHub();
-    /// Baut bei einem Lager einen Wachturm oder eine Burg, wenn die Kaserne zu weit weg liegt
-    void buildHubNearWarehouse();
     /// Am besten geeignetes Gebäude für die Kaserne oder nullptr, wenn sich keine lohnt.
     const nobMilitary* findPromotionHub() const;
     /// Eignung als Kaserne (mehr ist besser) oder nullopt. isCurrent: Es ist schon eine.

@@ -5476,9 +5476,7 @@ std::optional<int> AdvancedAIPlayer::rateAsHub(const nobMilitary& mb, const bool
     if(distance == UINT_MAX)
         return std::nullopt;
     // Kurze Wege für Münzen und Soldaten. Ein Wechsel kostet Zeit und Münzen im alten Gebäude.
-    const int maxDistance = AIParams::get().hubMaxDistance;
-    const bool isTooFar = maxDistance > 0 && static_cast<int>(distance) > maxDistance;
-    int score = (isCurrent && !isTooFar ? 30 : 0) - static_cast<int>(distance);
+    int score = (isCurrent ? 30 : 0) - static_cast<int>(distance);
     if(isSteady)
     {
         // In einer Burg warten mehr Gefreite auf die nächste Münze
@@ -5628,54 +5626,6 @@ AdvancedAIPlayer::HubSupply AdvancedAIPlayer::planHubSupply(const std::vector<co
     return supply;
 }
 
-void AdvancedAIPlayer::buildHubNearWarehouse()
-{
-    const int maxDistance = AIParams::get().hubMaxDistance;
-    constexpr unsigned kMinMilitary = 8;
-    if(maxDistance <= 0 || !promotionHubPos_.isValid() || numMilitary() < kMinMilitary || soldiersScarce())
-        return;
-    const auto distanceToWarehouse = [&](MapPoint pt) {
-        unsigned distance = UINT_MAX;
-        for(const nobBaseWarehouse* wh : aii.getStorehouses())
-            distance = std::min(distance, gwb.calcDistance(pt, wh->getPos()));
-        return distance;
-    };
-    const auto isNear = [&](MapPoint pt) { return distanceToWarehouse(pt) <= static_cast<unsigned>(maxDistance); };
-    if(isNear(promotionHubPos_))
-        return;
-    const auto isLarge = [](BuildingType bt) { return bt == BuildingType::Watchtower || bt == BuildingType::Fortress; };
-    for(const noBuildingSite* site : aii.getBuildingSites())
-        if(isLarge(site->getBuildingType()) && isNear(site->getPos()))
-            return;
-    for(const nobMilitary* mb : aii.getMilitaryBuildings())
-        if(isLarge(mb->getBuildingType()) && mb->isNewBuilt() && isNear(mb->getPos()))
-            return;
-    for(const PendingSite& site : pendingSites_)
-        if(isLarge(site.type) && isNear(site.pos))
-            return;
-    for(const BuildingType bt : {BuildingType::Fortress, BuildingType::Watchtower})
-    {
-        if(!aii.canBuildBuildingtype(bt) || !canAfford(bt))
-            continue;
-        std::vector<std::pair<int, MapPoint>> spots;
-        RTTR_FOREACH_PT(MapPoint, gwb.getSize())
-        {
-            if(aii.isOwnTerritory(pt) && canUseBq(aii.getBuildingQuality(pt), chainOf(bt).size) && isNear(pt)
-               && !isKnownUnreachable(pt) && !isNearPendingSite(pt) && !isReservedForHarbor(bt, pt)
-               && isMilitaryAllowedAt(pt) && !isCutOff(gwb.getNeighbour(pt, Direction::SouthEast)))
-                spots.emplace_back(-static_cast<int>(distanceToWarehouse(pt)), pt);
-        }
-        sortCandidates(spots, std::greater<>());
-        constexpr std::size_t kMaxTries = 5;
-        for(std::size_t i = 0; i < std::min(kMaxTries, spots.size()); ++i)
-        {
-            if(placeAt(bt, spots[i].second))
-                return;
-            unreachableSites_[gwb.getIdx(spots[i].second)] = currentGF_;
-        }
-    }
-}
-
 void AdvancedAIPlayer::managePromotionHub()
 {
     const unsigned maxRank = ggs.getMaxMilitaryRank();
@@ -5774,7 +5724,6 @@ void AdvancedAIPlayer::managePromotionHub()
         if(mb->isGoldDisabled() == wantCoins)
             aii.SetCoinsAllowed(mb, wantCoins);
     }
-    buildHubNearWarehouse();
     if(oldHubPos != promotionHubPos_ && (isSteady || oldHubPos.isValid() != promotionHubPos_.isValid()))
         adjustMilitarySettings();
 }
