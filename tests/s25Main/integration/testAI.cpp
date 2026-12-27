@@ -4573,6 +4573,46 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIJoinsCutOffLand, CutOffLandFixture)
     BOOST_TEST(runUntilConnected(8000));
 }
 
+// Reinforcements only arrive on roads, even if the enemy is stronger and close
+BOOST_FIXTURE_TEST_CASE(AdvancedAIConnectsBuildingAtFrontToStrongerEnemy, LargeWorldWithGCExecution2P)
+{
+    const MapPoint hqPos = world.getPlayer(curPlayer).getHQPos();
+    GoodsAndPeopleCounts goods;
+    goods.people[Job::Helper] = 100;
+    world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
+    goods.people[Job::General] = 100;
+    world.getSpecObj<nobBaseWarehouse>(world.getPlayer(1 - curPlayer).getHQPos())->addToInventory(goods, true);
+
+    const auto addMilitary = [&](BuildingType type, int distance, unsigned char player) {
+        const MapPoint pos = world.makeMapPoint(hqPos + Position(distance, 0));
+        auto* bld =
+          static_cast<nobMilitary*>(BuildingFactory::createBuilding(world, type, pos, player, Nation::Romans));
+        world.addFigure(pos, std::make_unique<nofPassiveSoldier>(pos, player, bld, bld, 0)).walkToGoal();
+        world.getPlayer(player).increaseInventoryJob(Job::Private, 1);
+        return bld;
+    };
+    const nobMilitary* conquered = addMilitary(BuildingType::Watchtower, 10, curPlayer);
+    addMilitary(BuildingType::Watchtower, 24, 1 - curPlayer);
+    BOOST_TEST_REQUIRE((conquered->getFrontierDistance() != FrontierDistance::Far));
+
+    const auto ai = AIFactory::create(AI::Info(AI::Type::Advanced, AI::Level::Hard), curPlayer, world);
+    const noFlag& hqFlag = *world.getSpecObj<nobBaseWarehouse>(hqPos)->getFlag();
+    const auto isConnected = [&]() { return ai->getAIInterface().findPathOnRoads(*conquered->getFlag(), hqFlag); };
+    for(unsigned gf = 0; gf < 3000 && !isConnected(); ++gf)
+    {
+        em.executeNextGF();
+        if(gf % 750 == 0)
+        {
+            for(unsigned i = 0; i < world.getNumPlayers(); i++)
+                world.getPlayer(i).statisticStep();
+        }
+        ai->runGF(em.getCurrentGF(), true);
+        for(gc::GameCommandPtr& gc : ai->fetchGameCommands())
+            gc->execute(world, curPlayer);
+    }
+    BOOST_TEST(isConnected());
+}
+
 // Neither roads nor military buildings can be built in a dense forest
 BOOST_FIXTURE_TEST_CASE(AdvancedAIClearsForestTowardsCutOffLand, CutOffLandFixture)
 {

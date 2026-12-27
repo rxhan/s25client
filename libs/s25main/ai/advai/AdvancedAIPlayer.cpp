@@ -2690,15 +2690,8 @@ void AdvancedAIPlayer::reconnectOrphanedBuildings()
             return; // bereits am Netz
         enqueueConnect(flagPos, allowDestroy);
     };
-    // MilitÃ¤rgebÃ¤ude NUR im sicheren Inland (Far) wieder anbinden. Ein abgetrenntes
-    // FRONT-MilitÃ¤rgebÃ¤ude (z.B. frisch erobert) anzubinden lockt Soldaten in eine
-    // exponierte VorwÃ¤rtsposition -> Ãœberdehnung und Verluste (im Self-play klar
-    // schlechter). Es wird ohnehin angebunden, sobald die Front daran vorbeizieht.
-    // Warten dagegen genug Soldaten im Lager, sollen sie von dort weiter angreifen.
-    const std::optional<unsigned> strength = strengthPercent();
-    const bool connectFront =
-      AIParams::get().connectFront != 0
-      && (isSuperior() || (strength && *strength >= static_cast<unsigned>(AIParams::get().connectStrengthPct)));
+    // Auch eroberte Gebäude an der Front: Ohne Weg kommt dort kein Nachschub an, und der Angriff bleibt stecken.
+    const bool connectFront = AIParams::get().connectFront != 0;
     for(const nobMilitary* mb : aii.getMilitaryBuildings())
         if(connectFront || mb->getFrontierDistance() == FrontierDistance::Far
            || (needsSoldiersForOre_ && mb->getNumTroops() > 1)) // Ohne Weg zum Lager zieht dort niemand ab

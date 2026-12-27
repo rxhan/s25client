@@ -174,25 +174,24 @@ struct AIParams
     int freeHinterland = 40; // ... und bei Übermacht im Hinterland, wenn höchstens so viel Land verloren geht, 0 = aus
     int dominantStrengthPct = 300; // ab dieser Übermacht genügt für Angriffe dominantAttackPct, 0 = aus
     int dominantAttackPct = 90;
-    int dominantHinterland = 150;  // ... und im Hinterland darf so viel Land samt Betrieben verloren gehen, 0 = aus
-    int fillMidGarrisons = 1;      // dann auch Gebäude in Angriffsreichweite des Gegners voll besetzen
-    int connectFront = 1;          // dann auch eroberte Gebäude an der Front ans Wegenetz anschließen
-    int advanceToEnemy = 1;        // dann neue Militärgebäude in Richtung des Gegners bauen
-    int lookoutTowers = 1;         // Spähturm, wenn nahe Ziele nicht zu sehen sind
-    int keepNetworkWhole = 1;      // kein Militärgebäude aufgeben, das die Wege zwischen zwei Lagern hält
-    int spareTroopsForOre = 1;     // überzählige Soldaten zu einem leeren Gebäude am fehlenden Erz schicken
-    int ignorePoorOre = 1;         // Erz, das kein Bergwerk lohnt, zählt nicht als eigenes Vorkommen
-    int reconnectSites = 1;        // abgeschnittene Baustellen wieder anschließen oder aufgeben
-    int joinRoadNetworks = 1;      // getrennte Wegenetze der Lager wieder verbinden
-    int farmlandRoadCost = 2;      // so viele Punkte Umweg je vermiedenem Punkt auf Feldern, 0 = aus
-    int connectStrengthPct = 1000; // ab dieser Stärke gegenüber dem stärksten Gegner eroberte Gebäude anschließen
-    int smallMilitaryPct = 85;     // kleineres Militärgebäude, wenn es so viel Prozent des Landes bringt, 0 = aus
-    int bigMilitaryFirst = 2;      // erst ab so vielen großen dieser Art
-    int toolsPerJob = 1;           // freie Arbeiter besetzen nur Betriebe ihres eigenen Berufs, 0 = aus
-    int clearNeedsAxe = 1;         // Holzfäller zum Roden vor der Front nur mit freier Axt, 0 = aus
-    int farmsBesideRoads = 1;      // Felder eines Bauernhofs zählen nur, wenn keine Straße darauf liegt, 0 = aus
-    int reliefRoads = 1;           // Wege an vollen Fahnen vorbei bauen
-    int surplusLimit = 250;        // ab so vielen ungenutzten Waren im Lager halten ihre Erzeuger an, 0 = aus
+    int dominantHinterland = 150; // ... und im Hinterland darf so viel Land samt Betrieben verloren gehen, 0 = aus
+    int fillMidGarrisons = 1;     // dann auch Gebäude in Angriffsreichweite des Gegners voll besetzen
+    int connectFront = 1;      // auch eroberte Gebäude an der Front ans Wegenetz anschließen, 0 = nur im Hinterland
+    int advanceToEnemy = 1;    // dann neue Militärgebäude in Richtung des Gegners bauen
+    int lookoutTowers = 1;     // Spähturm, wenn nahe Ziele nicht zu sehen sind
+    int keepNetworkWhole = 1;  // kein Militärgebäude aufgeben, das die Wege zwischen zwei Lagern hält
+    int spareTroopsForOre = 1; // überzählige Soldaten zu einem leeren Gebäude am fehlenden Erz schicken
+    int ignorePoorOre = 1;     // Erz, das kein Bergwerk lohnt, zählt nicht als eigenes Vorkommen
+    int reconnectSites = 1;    // abgeschnittene Baustellen wieder anschließen oder aufgeben
+    int joinRoadNetworks = 1;  // getrennte Wegenetze der Lager wieder verbinden
+    int farmlandRoadCost = 2;  // so viele Punkte Umweg je vermiedenem Punkt auf Feldern, 0 = aus
+    int smallMilitaryPct = 85; // kleineres Militärgebäude, wenn es so viel Prozent des Landes bringt, 0 = aus
+    int bigMilitaryFirst = 2;  // erst ab so vielen großen dieser Art
+    int toolsPerJob = 1;       // freie Arbeiter besetzen nur Betriebe ihres eigenen Berufs, 0 = aus
+    int clearNeedsAxe = 1;     // Holzfäller zum Roden vor der Front nur mit freier Axt, 0 = aus
+    int farmsBesideRoads = 1;  // Felder eines Bauernhofs zählen nur, wenn keine Straße darauf liegt, 0 = aus
+    int reliefRoads = 1;       // Wege an vollen Fahnen vorbei bauen
+    int surplusLimit = 250;    // ab so vielen ungenutzten Waren im Lager halten ihre Erzeuger an, 0 = aus
     int buildingsPerStorehouse = 35; // ein Lager je so viele Gebäude, 0 = höchstens drei zusätzliche
     int donkeysPerBreeder = 15;      // eine Eselzucht je so viele Straßen, denen ein Esel fehlt, 0 = aus
     int joinCutOffLand = 2; // Land ohne Verbindung zum Wegenetz anschließen, 2 = auch hinter dichtem Wald, 0 = aus
@@ -587,7 +586,6 @@ private:
         getI("reconnectSites", p.reconnectSites);
         getI("joinRoadNetworks", p.joinRoadNetworks);
         getI("farmlandRoadCost", p.farmlandRoadCost);
-        getI("connectStrengthPct", p.connectStrengthPct);
         getI("smallMilitaryPct", p.smallMilitaryPct);
         getI("bigMilitaryFirst", p.bigMilitaryFirst);
         getI("toolsPerJob", p.toolsPerJob);
