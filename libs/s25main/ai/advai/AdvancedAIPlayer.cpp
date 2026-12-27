@@ -1305,13 +1305,6 @@ int AdvancedAIPlayer::openWorkplaces(const Job job) const
     return std::max(0, numOpen - (stock(job) - numStaffed));
 }
 
-bool AdvancedAIPlayer::lacksScythes() const
-{
-    const AIParams& P = AIParams::get();
-    return P.scytheFirst > 0 && countBuildings(BuildingType::Armory) >= P.scytheFirst
-           && staffableCount(BuildingType::Farm) < wantedCount(BuildingType::Farm);
-}
-
 bool AdvancedAIPlayer::lacksWorker(const BuildingType bt) const
 {
     return AIParams::get().toolsPerJob != 0 && countBuildings(bt) > 0 && openWorkplaces(*BLD_WORK_DESC[bt].job) > 0;
@@ -1722,7 +1715,7 @@ int AdvancedAIPlayer::basicCount(BuildingType bt) const
         // ====== NAHRUNG / GETREIDE (Wurzel: Farm) ======
         case BuildingType::Farm:
             return 1 + mil / 3 + plannedBreweries() + plannedDonkeyBreeders() + profile_.extraFarms
-                   + addonGrainConsumers() + farmsForFreeLand();
+                   + addonGrainConsumers();
         case BuildingType::Mill:
             return std::max(total(BuildingType::Farm) > 0 ? 1 : 0, withoutExtra(BuildingType::Farm) / 2);
         case BuildingType::Bakery:
@@ -2207,7 +2200,7 @@ int AdvancedAIPlayer::scorePlacement(BuildingType bt, MapPoint pt, MapPoint cent
         }
         if((ci.isMine || surfaceDeposit) && rating <= 0)
             return INT_MIN;
-        if(bt == BuildingType::Farm && rating < P.farmMinFields)
+        if(bt == BuildingType::Farm && rating < 12)
             return INT_MIN; // zu wenig PflanzflÃ¤che im Arbeitsradius -> unproduktiv
         const bool helpsForester = bt == BuildingType::Woodcutter && isNearLonelyForester(pt);
         const bool clearsHarborSpot =
@@ -2479,8 +2472,7 @@ bool AdvancedAIPlayer::placementAllowed(BuildingType bt, MapPoint pt) const
             // BauernhÃ¶fe bewirtschaften Felder im Radius 2 -> Abstand zu FÃ¶rstern
             // und anderen HÃ¶fen (Felder Ã¼berlappen sonst). Die FELDMENGE bewertet
             // scorePlacement Ã¼ber die Plantspace-Umkreissumme + Mindestschwelle.
-            if(nearType(BuildingType::Forester, 6)
-               || nearType(BuildingType::Farm, std::max(0, AIParams::get().farmSpacing)))
+            if(nearType(BuildingType::Forester, 6) || nearType(BuildingType::Farm, 5))
                 return false;
             // NICHT in der NÃ¤he von HQ/LÃ¤gern: dort herrscht hoher Warenumschlag und
             // es wird Platz fÃ¼r Wege gebraucht; ein groÃŸer Hof wÃ¼rde das zubauen.
@@ -5062,12 +5054,6 @@ void AdvancedAIPlayer::limitToolDemand(helpers::EnumArray<int, Tool>& demand) co
         const auto itAxe = std::find(urgency.begin(), urgency.end(), Tool::Axe);
         if(itAxe < itShovel)
             std::rotate(itAxe + 1, itShovel, itShovel + 1);
-    }
-    if(lacksScythes())
-    {
-        // NOLINTNEXTLINE(readability-qualified-auto)
-        const auto it = std::find(urgency.begin(), urgency.end(), Tool::Scythe);
-        std::rotate(urgency.begin(), it, it + 1);
     }
     // Ein einziges Werkzeug bringt die fertige Kette in Gang
     for(const auto& [bt, tool] :

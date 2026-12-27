@@ -175,8 +175,6 @@ private:
     std::optional<unsigned> missingHouseSpotGF_;
     std::optional<unsigned> missingFarmSpotGF_; // dasselbe für einen Bauernhof
     unsigned nextWellCheckGF_ = 0;
-    mutable std::optional<unsigned> freeFarmlandGF_; // so lange gilt freeFarmSpots_ schon
-    mutable int freeFarmSpots_ = 0;                  // Bauplätze für große Häuser im eigenen Land
     unsigned nextWorkplaceClearingGF_ = 0;
     std::vector<MapPoint> workplaceClearings_; ///< Hütten, die dafür gebaut wurden
 
@@ -242,16 +240,12 @@ private:
     int staffableCount(BuildingType bt) const;
     /// Betriebe und Baustellen des Berufs, für die noch niemand ausgebildet ist
     int openWorkplaces(Job job) const;
-    /// Bräuchte es mehr Bauernhöfe, als Bauern und Sensen da sind?
-    bool lacksScythes() const;
     /// Steht ein fertiger Betrieb leer, weil das Werkzeug fehlt?
     bool lacksWorker(BuildingType bt) const;
 
     // ---- Ökonomie ----
     /// Gewünschte Gebäudezahl, begrenzt auf besetzbare Gebäude.
     int desiredCount(BuildingType bt) const;
-    /// Zusätzliche Bauernhöfe, wenn viel Land brachliegt
-    int farmsForFreeLand() const;
     /// Gewünschte Gebäudezahl ohne Rücksicht auf fehlendes Werkzeug.
     int wantedCount(BuildingType bt) const;
     /// Dasselbe ohne die zusätzlichen Betriebe für gesuchte Waren im Wirtschaftsmodus
