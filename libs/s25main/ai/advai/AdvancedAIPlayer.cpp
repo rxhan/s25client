@@ -3358,8 +3358,7 @@ void AdvancedAIPlayer::retireSafeInlandMilitary()
 
     for(const nobMilitary* mb : aii.getMilitaryBuildings())
     {
-        if((upgradeBldPos_.isValid() && mb->getPos() == upgradeBldPos_)
-           || (promotionHubPos_.isValid() && mb->getPos() == promotionHubPos_))
+        if((upgradeBldPos_.isValid() && mb->getPos() == upgradeBldPos_) || isPromotionHub(mb->getPos()))
             continue;
         if(!mb->isUseless())
             continue;
@@ -3558,7 +3557,7 @@ void AdvancedAIPlayer::concentrateSoldiers()
     {
         const bool isHinterland = mb->getFrontierDistance() == FrontierDistance::Far;
         if(mb->isNewBuilt() || !(isHinterland ? freeHinterland : isCalm) || mb->getNumTroops() != 1
-           || mb->getPos() == upgradeBldPos_ || mb->getPos() == promotionHubPos_ || mb->isUnderAttack()
+           || mb->getPos() == upgradeBldPos_ || isPromotionHub(mb->getPos()) || mb->isUnderAttack()
            || !mb->isDemolitionAllowed() || !isFlagConnected(mb->getFlag()->getPos())
            || (frontOverseas && !onSameLand(mb->getPos(), startPositions_[playerId])))
             continue;
@@ -3851,7 +3850,7 @@ void AdvancedAIPlayer::relocateSoldiers()
     for(const nobMilitary* mb : aii.getMilitaryBuildings())
     {
         if(mb->isNewBuilt() || mb->getFrontierDistance() != FrontierDistance::Far || !mb->isDemolitionAllowed()
-           || mb->isUnderAttack() || mb->getPos() == upgradeBldPos_ || mb->getPos() == promotionHubPos_)
+           || mb->isUnderAttack() || mb->getPos() == upgradeBldPos_ || isPromotionHub(mb->getPos()))
             continue;
         const std::optional<int> loss = landLostWithout(*mb, leadsToOre ? buildingCost : 0);
         if(loss && (!cheapest || *loss < lowestLoss))
@@ -4844,7 +4843,15 @@ void AdvancedAIPlayer::adjustDistribution()
             }
         } else if(good == GoodType::Iron && building == BuildingType::Metalworks && P.toolIronShare > 0)
             value = std::min(P.toolIronShare, kMaxShare); // sonst kommen Sensen, Bögen und Angeln zu spät
-        else if(good == GoodType::Ham && building == BuildingType::Skinner && usesLeather())
+        else if(good == GoodType::Coal && P.oreForCoalShare > 0 && stock(GoodType::IronOre) >= P.oreForCoalShare
+                && stock(GoodType::IronOre) > stock(GoodType::Gold) && stock(GoodType::Coins) >= P.coinsForCoalShare)
+        {
+            // Münzen befördern nur, wer schon Waffen hat
+            if(building == BuildingType::Ironsmelter)
+                value = kMaxShare;
+            else if(building == BuildingType::Mint)
+                value = P.mintCoalShare;
+        } else if(good == GoodType::Ham && building == BuildingType::Skinner && usesLeather())
             value = kMaxShare;
         else if(good == GoodType::Boards && building == BuildingType::Shipyard && aii.getNumShips() > 0
                 && countBuildings(BuildingType::Sawmill) == 0)
@@ -5341,37 +5348,82 @@ const nobMilitary* AdvancedAIPlayer::findPromotionHub() const
     int bestScore = INT_MIN;
     for(const nobMilitary* mb : aii.getMilitaryBuildings())
     {
-        const BuildingType bt = mb->getBuildingType();
-        if((bt != BuildingType::Watchtower && bt != BuildingType::Fortress) || mb->isNewBuilt()
-           || !isFlagConnected(mb->getFlag()->getPos()))
-            continue;
-        // Notfalls auch in der zweiten Reihe
-        const bool isFar = mb->getFrontierDistance() == FrontierDistance::Far;
-        if(!isFar
-           && (!isSteady || mb->getFrontierDistance() != FrontierDistance::Mid || mb->isUnderAttack()
-               || mb->isBeingCaptured()))
-            continue;
-        unsigned distance = UINT_MAX;
-        for(const nobBaseWarehouse* wh : aii.getStorehouses())
-            distance = std::min(distance, gwb.calcDistance(mb->getPos(), wh->getPos()));
-        if(distance == UINT_MAX)
-            continue;
-        // Kurze Wege für Münzen und Soldaten. Ein Wechsel kostet Zeit und Münzen im alten Gebäude.
-        int score = (mb->getPos() == promotionHubPos_ ? 30 : 0) - static_cast<int>(distance);
-        if(isSteady)
+        const std::optional<int> score = rateAsHub(*mb, mb->getPos() == promotionHubPos_);
+        if(score && *score > bestScore)
         {
-            // In einer Burg warten mehr Gefreite auf die nächste Münze
-            constexpr int kFortressBonus = 8;
-            constexpr int kMidPenalty = 20;
-            score += (bt == BuildingType::Fortress ? kFortressBonus : 0) - (isFar ? 0 : kMidPenalty);
-        }
-        if(score > bestScore)
-        {
-            bestScore = score;
+            bestScore = *score;
             best = mb;
         }
     }
     return best;
+}
+
+std::optional<int> AdvancedAIPlayer::rateAsHub(const nobMilitary& mb, const bool isCurrent) const
+{
+    const bool isSteady = keepsPromotionHub();
+    const BuildingType bt = mb.getBuildingType();
+    if((bt != BuildingType::Watchtower && bt != BuildingType::Fortress) || mb.isNewBuilt()
+       || !isFlagConnected(mb.getFlag()->getPos()))
+        return std::nullopt;
+    // Notfalls auch in der zweiten Reihe
+    const bool isFar = mb.getFrontierDistance() == FrontierDistance::Far;
+    if(!isFar
+       && (!isSteady || mb.getFrontierDistance() != FrontierDistance::Mid || mb.isUnderAttack()
+           || mb.isBeingCaptured()))
+        return std::nullopt;
+    unsigned distance = UINT_MAX;
+    for(const nobBaseWarehouse* wh : aii.getStorehouses())
+        distance = std::min(distance, gwb.calcDistance(mb.getPos(), wh->getPos()));
+    if(distance == UINT_MAX)
+        return std::nullopt;
+    // Kurze Wege für Münzen und Soldaten. Ein Wechsel kostet Zeit und Münzen im alten Gebäude.
+    int score = (isCurrent ? 30 : 0) - static_cast<int>(distance);
+    if(isSteady)
+    {
+        // In einer Burg warten mehr Gefreite auf die nächste Münze
+        constexpr int kFortressBonus = 8;
+        constexpr int kMidPenalty = 20;
+        score += (bt == BuildingType::Fortress ? kFortressBonus : 0) - (isFar ? 0 : kMidPenalty);
+    }
+    return score;
+}
+
+std::vector<const nobMilitary*> AdvancedAIPlayer::findExtraHubs(const nobMilitary& hub) const
+{
+    const AIParams& P = AIParams::get();
+    if(P.extraHubs <= 0 || P.extraHubFrom <= 0 || !keepsPromotionHub())
+        return {};
+    // Eine Kaserne befördert immer nur einen Gefreiten auf einmal. Einmal eröffnet, bleibt eine weitere, bis der
+    // Stau weitgehend abgebaut ist.
+    const int waiting = std::min(stock(GoodType::Coins), stock(Job::Private));
+    const int fewest = waiting / P.extraHubFrom;
+    const int most = waiting / std::max(1, P.extraHubFrom / 2);
+    const int wanted = std::min(P.extraHubs, std::clamp(static_cast<int>(extraHubs_.size()), fewest, most));
+    if(wanted <= 0)
+        return {};
+    std::vector<std::pair<int, const nobMilitary*>> candidates;
+    for(const nobMilitary* mb : aii.getMilitaryBuildings())
+    {
+        if(mb == &hub || mb->getFrontierDistance() != FrontierDistance::Far)
+            continue;
+        if(const std::optional<int> score = rateAsHub(*mb, helpers::contains(extraHubs_, mb->getPos())))
+            candidates.emplace_back(*score, mb);
+    }
+    std::stable_sort(candidates.begin(), candidates.end(),
+                     [](const auto& lhs, const auto& rhs) { return lhs.first > rhs.first; });
+    std::vector<const nobMilitary*> result;
+    for(const auto& candidate : candidates)
+    {
+        if(static_cast<int>(result.size()) >= wanted)
+            break;
+        result.push_back(candidate.second);
+    }
+    return result;
+}
+
+bool AdvancedAIPlayer::isPromotionHub(const MapPoint pos) const
+{
+    return (promotionHubPos_.isValid() && pos == promotionHubPos_) || helpers::contains(extraHubs_, pos);
 }
 
 bool AdvancedAIPlayer::keepsPromotionHub() const
@@ -5379,8 +5431,9 @@ bool AdvancedAIPlayer::keepsPromotionHub() const
     return AIParams::get().playerSteadyHub[playerId] != 0;
 }
 
-AdvancedAIPlayer::HubSupply AdvancedAIPlayer::planHubSupply(const nobMilitary& hub) const
+AdvancedAIPlayer::HubSupply AdvancedAIPlayer::planHubSupply(const std::vector<const nobMilitary*>& hubs) const
 {
+    const nobMilitary& hub = *hubs.front();
     HubSupply supply;
     int storedCoins = 0;
     std::array<int, NUM_SOLDIER_RANKS> stored{};
@@ -5404,14 +5457,22 @@ AdvancedAIPlayer::HubSupply AdvancedAIPlayer::planHubSupply(const nobMilitary& h
         const auto soldiers = mb->getTotalSoldiersByRank();
         for(unsigned rank = 0; rank < NUM_SOLDIER_RANKS; ++rank)
             returning[rank] -= static_cast<int>(soldiers[rank]);
-        if(mb != &hub && !mb->isNewBuilt() && !mb->isUnderAttack() && !mb->isBeingCaptured())
+        if(!helpers::contains(hubs, mb) && !mb->isNewBuilt() && !mb->isUnderAttack() && !mb->isBeingCaptured())
             others.push_back(mb);
     }
     const unsigned maxRank = ggs.getMaxMilitaryRank();
     supply.storedCoins = storedCoins;
     supply.storedPrivates = stored[0];
     supply.storedGenerals = stored[maxRank];
-    if(AIParams::get().hubSupply == 0 || storedCoins + hub.getNumCoins() == 0)
+    int numPrivates = 0, numMissing = 0, hubCoins = 0;
+    for(const nobMilitary* mb : hubs)
+    {
+        const int privates = static_cast<int>(mb->getTotalSoldiersByRank()[0]);
+        numPrivates += privates;
+        numMissing += std::max(0, kHubPrivates - privates);
+        hubCoins += static_cast<int>(mb->getNumCoins());
+    }
+    if(AIParams::get().hubSupply == 0 || storedCoins + hubCoins == 0)
         return supply;
 
     std::sort(others.begin(), others.end(), [&](const nobMilitary* lhs, const nobMilitary* rhs) {
@@ -5447,12 +5508,11 @@ AdvancedAIPlayer::HubSupply AdvancedAIPlayer::planHubSupply(const nobMilitary& h
     };
 
     const auto inHub = hub.getTotalSoldiersByRank();
-    const int numPrivates = static_cast<int>(inHub[0]);
-    if(numPrivates >= kHubPrivates)
+    if(numMissing == 0)
         return supply;
     supply.isNeeded[0] = true;
     const int numComing = stored[0] + std::max(0, returning[0]);
-    request(0, kHubPrivates - numPrivates - numComing);
+    request(0, numMissing - numComing);
     if(storedCoins < kSpareCoins || numPrivates + numComing > 0 || !supply.donors[0].empty()
        || !supply.replacedByGeneral.empty())
         return supply;
@@ -5476,7 +5536,16 @@ void AdvancedAIPlayer::managePromotionHub()
     const MapPoint oldHubPos = promotionHubPos_;
     promotionHubPos_ = hub ? hub->getPos() : MapPoint::invalid();
     const bool isSteady = keepsPromotionHub();
-    const HubSupply supply = isSteady && hub ? planHubSupply(*hub) : HubSupply();
+    std::vector<const nobMilitary*> hubs;
+    if(hub)
+    {
+        hubs = findExtraHubs(*hub);
+        hubs.insert(hubs.begin(), hub);
+    }
+    extraHubs_.clear();
+    for(unsigned i = 1; i < hubs.size(); ++i)
+        extraHubs_.push_back(hubs[i]->getPos());
+    const HubSupply supply = isSteady && hub ? planHubSupply(hubs) : HubSupply();
 
     const auto setLimits = [&](const nobMilitary& mb, auto&& limitOfRank) {
         for(unsigned rank = 0; rank < NUM_SOLDIER_RANKS; ++rank)
@@ -5522,7 +5591,8 @@ void AdvancedAIPlayer::managePromotionHub()
     for(const nobMilitary* mb : aii.getMilitaryBuildings())
     {
         const unsigned capacity = mb->getMaxTroopsCt();
-        if(mb == hub)
+        const bool isHub = helpers::contains(hubs, mb);
+        if(isHub)
         {
             // Wer dort keine Münze zu erwarten hat, wird an der Front gebraucht
             const auto waiting = static_cast<unsigned>(kHubPrivates + supply.storedCoins);
@@ -5541,7 +5611,7 @@ void AdvancedAIPlayer::managePromotionHub()
             setLimits(*mb, [&](unsigned rank) { return frontLimit(*mb, rank); });
 
         bool wantCoins = !economyGoals_.keepCoins
-                         && (!hub || mb == hub || (spareCoins && mb->getFrontierDistance() != FrontierDistance::Far));
+                         && (!hub || isHub || (spareCoins && mb->getFrontierDistance() != FrontierDistance::Far));
         if(isSteady && wantCoins)
         {
             // Mehr Münzen als Soldaten, die sie noch brauchen, lägen dort nutzlos herum
@@ -5549,7 +5619,7 @@ void AdvancedAIPlayer::managePromotionHub()
             const unsigned promotable = std::accumulate(soldiers.begin(), soldiers.begin() + maxRank, 0u);
             // Mit einem Gefreiten bringt jede Münze in der Kaserne vier Beförderungen, ohne ihn immer weniger.
             // Rückt keiner nach, warten die höheren Dienstgrade dort auf den nächsten.
-            const bool waitsForPrivates = mb == hub && !spareCoins;
+            const bool waitsForPrivates = isHub && !spareCoins;
             wantCoins = mb->getNumCoins() < (waitsForPrivates ? soldiers[0] : promotable);
         }
         if(mb->isGoldDisabled() == wantCoins)

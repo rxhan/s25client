@@ -152,6 +152,8 @@ struct AIParams
     int steadyHub = 1;
     int roadsAroundSites = 1; // nur Bauplätze, deren Straße auch neben dem fertigen Gebäude noch Platz hat, 0 = aus
     std::array<int, MAX_PLAYERS> playerSteadyHub = make_filled(1);
+    int extraHubs = 3;         // so viele weitere Kasernen, wenn die eine mit dem Befördern nicht nachkommt, 0 = aus
+    int extraHubFrom = 20;     // ... je so vielen Münzen und Gefreiten, die warten
     int coinSurplusLimit = 15; // so viele Münzen oder Gold im Lager, mindestens eins je Gefreiten, 0 = surplusLimit
     int denseFrom = 10;        // ab so vielen Militärgebäuden braucht jedes weitere mehrere Soldaten, 0 = aus
     int denseSoldiers = 3;     // so viele sind es dann je weiterem Gebäude
@@ -268,6 +270,9 @@ struct AIParams
     int minMineProductivity = 90;  // darunter fehlt Nahrung: erst Werkzeug für Nahrung, dann Spitzhacken, 0 = aus
     int toolIronShare = 10;        // Anteil der Schlossereien am Eisen (Schmieden: 8), 0 = Voreinstellung des Spiels
     int shovelForForester = 1;     // mit wenigen Startwaren kommt die Schaufel für Förster gleich nach Säge und Axt
+    int oreForCoalShare = 20;      // ab so viel liegendem Eisenerz bekommt die Schmelze zuerst Kohle, 0 = aus
+    int coinsForCoalShare = 5;     // ... wenn auch so viele Münzen unbenutzt liegen
+    int mintCoalShare = 3;         // ... und die Münzprägerei nur diesen Anteil
     int maxMetalworks = 2;         // so viele Schlossereien, solange mehrere Werkzeuge fehlen
     int quarriesBeforeMines = 4;   // ab so vielen Steinbrüchen gehen Spitzhacken zuerst an Bergleute, 0 = aus
     int armoryIronPlan = 1;        // Schmieden nach dem Eisen, das sie wirklich brauchen (halbe Kosten per Addon)
@@ -528,6 +533,8 @@ private:
         getI("promotionHub", p.promotionHub);
         getI("hubSupply", p.hubSupply);
         getI("steadyHub", p.steadyHub);
+        getI("extraHubs", p.extraHubs);
+        getI("extraHubFrom", p.extraHubFrom);
         getI("coinSurplusLimit", p.coinSurplusLimit);
         p.playerSteadyHub.fill(p.steadyHub);
         for(unsigned i = 0; i < p.playerSteadyHub.size(); ++i)
@@ -639,6 +646,9 @@ private:
         getI("minMineProductivity", p.minMineProductivity);
         getI("toolIronShare", p.toolIronShare);
         getI("shovelForForester", p.shovelForForester);
+        getI("oreForCoalShare", p.oreForCoalShare);
+        getI("coinsForCoalShare", p.coinsForCoalShare);
+        getI("mintCoalShare", p.mintCoalShare);
         getI("maxMetalworks", p.maxMetalworks);
         getI("armoryIronPlan", p.armoryIronPlan);
         getI("ironPerExtraArmory", p.ironPerExtraArmory);
