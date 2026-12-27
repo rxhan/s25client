@@ -296,10 +296,6 @@ private:
     /// Erz, das ein Bergwerk dieses Typs an pt noch fördern kann. Was benachbarte
     /// Bergwerke gleichen Typs mit abbauen, zählt nur anteilig.
     int minableOre(BuildingType bt, MapPoint pt) const;
-    /// Ob es weder ein Eisenbergwerk noch Eisenerz im Lager gibt
-    bool isOutOfIron() const;
-    /// So viel Erz muss ein Bergwerk mindestens erreichen
-    int minOreForMine(BuildingType bt) const;
     /// Freie eigene Bergbauplätze, unter denen dieses Erz liegt
     int mineableSpots(AIResource res) const;
     /// Weitere Schmieden für Eisen und Kohle, die ungenutzt im Lager liegen
@@ -413,8 +409,6 @@ private:
     bool placeMilitary(bool isOpeningBuilding = false);
     /// Ist an der Grenze kein Platz mehr, zählt auch einer weiter hinten, der noch freies Land gewinnt
     bool placeMilitaryInSecondRow(const std::vector<BuildingType>& buildTypes);
-    /// Reißt den Betrieb ab, der als einziger einer Straße zu diesem Bauplatz im Weg steht
-    bool clearWayTo(MapPoint pt);
     void retireSafeInlandMilitary();
     /// Fehlt ein Bergwerk für Kohle oder Eisen und ein Soldat für ein fertiges Gebäude an der
     /// Grenze: das entbehrlichste im Hinterland abreißen. So wächst das Land auch ohne Waffen
@@ -422,9 +416,6 @@ private:
     void relocateSoldiers();
     /// Ersetzt ein unbesetztes Militärgebäude, wenn anderswo eines viel mehr Land oder Erz bringt
     bool replaceUnmannedBuilding();
-    /// Reißt ohne Eisen im eigenen Land ein Gebäude ab, das den Platz für ein größeres am Eisen verbaut
-    bool replaceBuildingAtIron();
-    unsigned nextIronReplacementGF_ = 0;
     static constexpr int kUnmannedReserve = 2;
     /// Many buildings with few soldiers each are weak and leave nobody for promotions
     bool spreadsSoldiersTooThin() const;
