@@ -4297,6 +4297,36 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIMovesWoodcutterForMilitary, DistantMilitarySit
     BOOST_TEST(runUntilExpanded(17000));
 }
 
+// The only place for a hut close to the trees is taken by a forester
+BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpForesterForWoodcutter, DistantMilitarySiteFixture)
+{
+    const MapPoint foresterPos = world.makeMapPoint(hqPos + Position(17, 3));
+    const auto mountain =
+      world.getDescription().terrain.find([](const TerrainDesc& t) { return t.is(ETerrain::Mineable); });
+    for(const MapPoint pt : world.getPointsInRadius(world.makeMapPoint(hqPos + Position(16, 0)), 6))
+    {
+        if(world.calcDistance(pt, foresterPos) > 1 && world.calcDistance(pt, sitePos) > 3)
+        {
+            MapNode& node = world.getNodeWriteable(pt);
+            node.t1 = node.t2 = mountain;
+        }
+    }
+    for(const Position& offset : {Position(-4, 0), Position(-2, -3), Position(-2, 3)})
+        BOOST_TEST_REQUIRE(BuildingFactory::createBuilding(
+          world, BuildingType::Woodcutter, world.makeMapPoint(hqPos + offset), curPlayer, Nation::Romans));
+    for(const MapPoint pt : {foresterPos, world.makeMapPoint(hqPos + Position(3, -2))})
+        BOOST_TEST_REQUIRE(
+          BuildingFactory::createBuilding(world, BuildingType::Forester, pt, curPlayer, Nation::Romans));
+    for(const MapPoint pt : world.getPointsInRadiusWithCenter(sitePos, 3))
+        if(!world.getNode(pt).obj)
+            world.setNO(pt, new noTree(pt, 0, 3));
+    world.initAfterLoad();
+    const auto& foresters = world.getPlayer(curPlayer).getBuildingRegister().getBuildings(BuildingType::Forester);
+    BOOST_TEST(runUntil(3000, [&] { return foresters.size() < 2; }));
+    BOOST_TEST(foresters.front()->getPos() != foresterPos);
+    BOOST_TEST(runUntilExpanded(20000));
+}
+
 // The spot itself is free but no road leads there
 BOOST_FIXTURE_TEST_CASE(AdvancedAIClearsWayToMilitarySite, DistantMilitarySiteFixture)
 {

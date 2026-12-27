@@ -235,34 +235,36 @@ struct AIParams
     int clearingWoodcutters = 4;   // so viele Holzfäller gleichzeitig roden Wald auf dem Weg nach vorn, 0 = aus
     int noForestersAtClearing = 1; // ... und dort keine Förster, die den Wald wieder aufforsten
     int siteClearers = 3;          // so viele Hütten je Art machen Plätze für Militärgebäude frei, 0 = aus
-    int movingHutBoards = 100;    // ab so vielen übrigen Brettern zieht dafür notfalls eine andere Hütte um, 0 = aus
-    int giveUpForMilitary = 1;    // ... und Betriebe weichen, wenn sonst nirgends Platz ist
-    int pauseHemmedForester = 1;  // ... und Förster pflanzen dort nichts, solange genug Bretter da sind
-    int hubMinPrivates = 10;      // so viele Gefreite braucht es, damit sich eine Kaserne lohnt
-    int privatesPerGoldMine = 40; // je so viele unbeförderte Soldaten ein Goldbergwerk mehr, 0 = aus
-    int goldLandWeight = 3;       // Zuschlag je Goldfeld beim Expandieren, solange ein Goldbergwerk fehlt
-    int inlandReserve = 0;        // Besatzung im Hinterland ohne Kaserne (0 = je ein Soldat), -1 = Regler mil4
-    int duelStrength = 1;         // Kampfstärke nach Zweikampf-Chancen statt nach Trefferpunkten
-    int wellPlan = 1;             // ein Brunnen je Bäckerei, Brauerei und Eselzucht statt einer für zwei
-    int wellsAtConsumers = 1;     // Brunnen bei den Abnehmern, der erste schon vorher beim Hof, sonst wie wellPlan
-    int wellMaxWater = 30;        // ... und weitere nur, solange nicht so viel Wasser ungenutzt im Lager liegt
-    int workplaceClearers = 2;    // so viele Hütten je Art machen Plätze für mittlere Häuser frei, 0 = aus
-    int pauseForesters = 1;       // ... und Förster daneben pflanzen solange nicht nach
-    int mineBalance = 1;          // Bergleute zwischen Kohle und Eisen umverteilen, wenn eines davon liegen bleibt
-    int relocateSoldiers = 1;     // ohne Waffen Soldaten aus dem Hinterland an die Grenze umziehen lassen
-    int replaceUnmanned = 1;      // dann auch unbesetzte Militärgebäude durch welche an besseren Stellen ersetzen
-    int relocateForOre = 20;      // fehlt Kohle oder Eisen ganz, darf ein Umzug Betriebe kosten: je Betrieb so viele
-                                  // Felder, 0 = aus
-    int oreLandWeight = 8;        // Zuschlag je Feld mit Kohle oder Eisen, solange dafür Bergwerke fehlen
-    int toolPlan = 1;             // Werkzeug nach Dringlichkeit, Schlosserei ohne Bedarf aus, Schmieden laufen weiter
-    int ordersPerMetalworks = 3;  // so viele offene Werkzeugbestellungen je Schlosserei (nur mit Addon)
-    int scarceIronOre = 60;       // liegt weniger Eisenerz im eigenen Land, geht das Eisen zuerst in Waffen, 0 = aus
-    int onlyStoredCoal = 1;       // als Vorrat zählt nur Kohle im Lager, nicht die auf den Straßen
-    int longRoadsForLand = 1;     // ohne Kohle oder Eisen im Land Militärgebäude auch mit langer Straße bauen
-    int minersBeforeWeapons = 5;  // bis zu so vielen Bergleuten geht das Eisen zuerst in Spitzhacken, 0 = aus
-    int economyBeforeWeapons = 60; // bis zu so vielen Betrieben geht Eisen zuerst in fehlendes Werkzeug, 0 = aus
-    int weaponsFromEconomy = 40;   // ab so vielen Betrieben Schmiede, Brauerei und Eselzucht bauen, 0 = sofort
-    int breweryMinSmelters = 2;    // die erste Brauerei vor allen anderen Betrieben erst ab so vielen Eisenschmelzen
+    int movingHutBoards = 100; // ab so vielen übrigen Brettern zieht dafür notfalls eine andere Hütte um, 0 = aus
+    int movingHutBoardsHemmedIn = 12; // ... wenn ohne Rodung gar kein Militärgebäude mehr möglich ist, 0 = aus
+    int giveUpForesterHemmedIn = 1; // ... und ein Förster macht dafür Platz, wenn sonst keine Hütte an den Wald passt
+    int giveUpForMilitary = 1;      // ... und Betriebe weichen, wenn sonst nirgends Platz ist
+    int pauseHemmedForester = 1;    // ... und Förster pflanzen dort nichts, solange genug Bretter da sind
+    int hubMinPrivates = 10;        // so viele Gefreite braucht es, damit sich eine Kaserne lohnt
+    int privatesPerGoldMine = 40;   // je so viele unbeförderte Soldaten ein Goldbergwerk mehr, 0 = aus
+    int goldLandWeight = 3;         // Zuschlag je Goldfeld beim Expandieren, solange ein Goldbergwerk fehlt
+    int inlandReserve = 0;          // Besatzung im Hinterland ohne Kaserne (0 = je ein Soldat), -1 = Regler mil4
+    int duelStrength = 1;           // Kampfstärke nach Zweikampf-Chancen statt nach Trefferpunkten
+    int wellPlan = 1;               // ein Brunnen je Bäckerei, Brauerei und Eselzucht statt einer für zwei
+    int wellsAtConsumers = 1;       // Brunnen bei den Abnehmern, der erste schon vorher beim Hof, sonst wie wellPlan
+    int wellMaxWater = 30;          // ... und weitere nur, solange nicht so viel Wasser ungenutzt im Lager liegt
+    int workplaceClearers = 2;      // so viele Hütten je Art machen Plätze für mittlere Häuser frei, 0 = aus
+    int pauseForesters = 1;         // ... und Förster daneben pflanzen solange nicht nach
+    int mineBalance = 1;            // Bergleute zwischen Kohle und Eisen umverteilen, wenn eines davon liegen bleibt
+    int relocateSoldiers = 1;       // ohne Waffen Soldaten aus dem Hinterland an die Grenze umziehen lassen
+    int replaceUnmanned = 1;        // dann auch unbesetzte Militärgebäude durch welche an besseren Stellen ersetzen
+    int relocateForOre = 20;        // fehlt Kohle oder Eisen ganz, darf ein Umzug Betriebe kosten: je Betrieb so viele
+                                    // Felder, 0 = aus
+    int oreLandWeight = 8;          // Zuschlag je Feld mit Kohle oder Eisen, solange dafür Bergwerke fehlen
+    int toolPlan = 1;               // Werkzeug nach Dringlichkeit, Schlosserei ohne Bedarf aus, Schmieden laufen weiter
+    int ordersPerMetalworks = 3;    // so viele offene Werkzeugbestellungen je Schlosserei (nur mit Addon)
+    int scarceIronOre = 60;         // liegt weniger Eisenerz im eigenen Land, geht das Eisen zuerst in Waffen, 0 = aus
+    int onlyStoredCoal = 1;         // als Vorrat zählt nur Kohle im Lager, nicht die auf den Straßen
+    int longRoadsForLand = 1;       // ohne Kohle oder Eisen im Land Militärgebäude auch mit langer Straße bauen
+    int minersBeforeWeapons = 5;    // bis zu so vielen Bergleuten geht das Eisen zuerst in Spitzhacken, 0 = aus
+    int economyBeforeWeapons = 60;  // bis zu so vielen Betrieben geht Eisen zuerst in fehlendes Werkzeug, 0 = aus
+    int weaponsFromEconomy = 40;    // ab so vielen Betrieben Schmiede, Brauerei und Eselzucht bauen, 0 = sofort
+    int breweryMinSmelters = 2;     // die erste Brauerei vor allen anderen Betrieben erst ab so vielen Eisenschmelzen
     int grainForBeer = 1; // Getreide zuerst in die Brauerei, solange so viele Schwerter auf Bier warten, 0 = aus
     int economyFirstUntilGF = 72000; // spätestens dann enden beide Regeln, auf kleinen Karten ist der Platz begrenzt
     int economyFirstStrength = 70; // ... und sobald die eigene Stärke unter so viel Prozent des stärksten Gegners liegt
@@ -601,6 +603,8 @@ private:
         getI("noForestersAtClearing", p.noForestersAtClearing);
         getI("siteClearers", p.siteClearers);
         getI("movingHutBoards", p.movingHutBoards);
+        getI("giveUpForesterHemmedIn", p.giveUpForesterHemmedIn);
+        getI("movingHutBoardsHemmedIn", p.movingHutBoardsHemmedIn);
         getI("giveUpForMilitary", p.giveUpForMilitary);
         getI("pauseHemmedForester", p.pauseHemmedForester);
         getI("boardsForSoldiers", p.boardsForSoldiers);
