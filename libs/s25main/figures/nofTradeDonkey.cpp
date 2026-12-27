@@ -8,6 +8,7 @@
 #include "SerializedGameData.h"
 #include "buildings/nobBaseWarehouse.h"
 #include "network/GameClient.h"
+#include "nofTradeLeader.h"
 #include "ogl/glArchivItem_Bitmap.h"
 #include "world/GameWorld.h"
 #include "gameData/BuildingProperties.h"
@@ -25,6 +26,8 @@ nofTradeDonkey::nofTradeDonkey(SerializedGameData& sgd, const unsigned obj_id)
     : noFigure(sgd, obj_id), successor(sgd.popObject<nofTradeDonkey>(GO_Type::NofTradedonkey)),
       gt(sgd.popOptionalEnum<GoodType>())
 {
+    if(successor)
+        successor->setPredecessor(this, nullptr);
     if(sgd.getGameDataVersion() < 6)
     {
         std::vector<uint8_t> nextDirsRaw;
@@ -47,7 +50,7 @@ void nofTradeDonkey::serialize(SerializedGameData& sgd) const
 void nofTradeDonkey::goalReached()
 {
     RTTR_Assert(dynamic_cast<nobBaseWarehouse*>(world->getNO(pos)));
-    successor = nullptr;
+    setSuccessor(nullptr);
     auto* wh = static_cast<nobBaseWarehouse*>(world->getNO(pos));
     GamePlayer& whOwner = world->getPlayer(wh->getPlayer());
 
@@ -64,7 +67,7 @@ void nofTradeDonkey::walked()
 {
     if(next_dirs.empty())
     {
-        cancelTradeCaravane();
+        leaveCaravan();
         wanderFailedTrade();
         return;
     }
@@ -82,7 +85,7 @@ void nofTradeDonkey::walked()
             goalReached();
         else
         {
-            cancelTradeCaravane();
+            leaveCaravan();
             wanderFailedTrade();
         }
     } else
@@ -90,7 +93,12 @@ void nofTradeDonkey::walked()
 }
 
 void nofTradeDonkey::handleDerivedEvent(const unsigned /*id*/) {}
-void nofTradeDonkey::abrogateWorkplace() {}
+
+void nofTradeDonkey::abrogateWorkplace()
+{
+    // The warehouse got destroyed before we could leave it
+    leaveCaravan();
+}
 
 void nofTradeDonkey::draw(DrawPoint drawPt)
 {
@@ -116,12 +124,37 @@ void nofTradeDonkey::draw(DrawPoint drawPt)
 
 void nofTradeDonkey::lostWork() {}
 
+void nofTradeDonkey::setSuccessor(nofTradeDonkey* const successor)
+{
+    if(this->successor)
+        this->successor->setPredecessor(nullptr, nullptr);
+    this->successor = successor;
+    if(successor)
+        successor->setPredecessor(this, nullptr);
+}
+
+void nofTradeDonkey::setPredecessor(nofTradeDonkey* const predecessor, nofTradeLeader* const leader)
+{
+    RTTR_Assert(!predecessor || !leader);
+    this->predecessor = predecessor;
+    this->leader = leader;
+}
+
+void nofTradeDonkey::leaveCaravan()
+{
+    if(predecessor)
+        predecessor->setSuccessor(nullptr);
+    else if(leader)
+        leader->setSuccessor(nullptr);
+    cancelTradeCaravane();
+}
+
 void nofTradeDonkey::cancelTradeCaravane()
 {
     next_dirs.clear();
     if(successor)
     {
         successor->cancelTradeCaravane();
-        successor = nullptr;
+        setSuccessor(nullptr);
     }
 }

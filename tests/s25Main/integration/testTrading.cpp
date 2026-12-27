@@ -6,6 +6,7 @@
 #include "TradePathCache.h"
 #include "addons/const_addons.h"
 #include "buildings/nobBaseWarehouse.h"
+#include "figures/nofTradeDonkey.h"
 #include "postSystem/PostBox.h"
 #include "postSystem/PostMsgWithBuilding.h"
 #include "worldFixtures/WorldWithGCExecution.h"
@@ -299,6 +300,60 @@ BOOST_AUTO_TEST_CASE(TradeFailDie)
     // Don't care about helpers but check the rest: Still gone
     numHelpers = curWh->getNumRealFigures(Job::Helper);
     testExpectedWares();
+}
+
+// The last ones were still waiting inside and get deleted at some point, so nobody may refer to them anymore
+BOOST_AUTO_TEST_CASE(TradeWarehouseDestroyedWhileLeaving)
+{
+    auto* wh = static_cast<nobBaseWarehouse*>(BuildingFactory::createBuilding(
+      world, BuildingType::Storehouse, players[1]->getHQPos() + MapPoint(4, 0), 1, Nation::Romans));
+    world.BuildRoad(1, false, wh->getFlagPos(), std::vector<Direction>(4, Direction::West));
+    PeopleCounts inv;
+    inv[Job::Woodcutter] = 6;
+    inv[Job::Helper] = 1;
+    wh->addToInventory(inv, true);
+    this->TradeOverLand(players[0]->getHQPos(), Job::Woodcutter, 6);
+    BOOST_TEST_REQUIRE(wh->getLeavingFigures().size() == 7u);
+    // The leader and some others are outside
+    RTTR_EXEC_TILL(30 * 4, wh->getLeavingFigures().size() == 3u);
+
+    const auto getTraders = [&]() {
+        std::vector<nofTradeDonkey*> result;
+        RTTR_FOREACH_PT(MapPoint, world.getSize())
+        {
+            for(noBase& figure : world.getFigures(pt))
+            {
+                if(auto* trader = dynamic_cast<nofTradeDonkey*>(&figure))
+                    result.push_back(trader);
+            }
+        }
+        return result;
+    };
+    BOOST_TEST_REQUIRE(getTraders().size() == 3u);
+    world.destroyNO(wh->getPos());
+    const auto traders = getTraders();
+    BOOST_TEST_REQUIRE(traders.size() == 6u);
+    unsigned numWandering = 0, numSuccessors = 0;
+    for(nofTradeDonkey* trader : traders)
+    {
+        if(trader->isWandering())
+        {
+            ++numWandering;
+            BOOST_TEST(!trader->getSuccessor());
+        } else if(trader->getSuccessor())
+        {
+            ++numSuccessors;
+            BOOST_TEST(!trader->getSuccessor()->isWandering());
+        }
+    }
+    BOOST_TEST(numWandering == 3u);
+    BOOST_TEST(numSuccessors == 2u);
+
+    // The others arrive
+    const auto* goal = world.getSpecObj<nobBaseWarehouse>(players[0]->getHQPos());
+    const unsigned numBefore = goal->getNumRealFigures(Job::Woodcutter);
+    RTTR_EXEC_TILL(20 * (world.calcDistance(players[1]->getHQPos(), players[0]->getHQPos()) + 20),
+                   goal->getNumRealFigures(Job::Woodcutter) == numBefore + 3u);
 }
 
 BOOST_AUTO_TEST_CASE(TradeMessages)
