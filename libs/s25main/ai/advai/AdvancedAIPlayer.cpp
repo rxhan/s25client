@@ -567,6 +567,7 @@ void AdvancedAIPlayer::runInit()
         OpeningSurroundings surroundings;
         surroundings.smallMap = smallMap_;
         surroundings.minSawmills = AIParams::get().openingSawmills;
+        surroundings.earlyHunter = AIParams::get().openingHunter != 0;
         surroundings.earlyForesters = hasTimeForEconomy() ? AIParams::get().farForesters : 0;
         surroundings.trees = 0;
         for(MapPoint center : warehousePositions())

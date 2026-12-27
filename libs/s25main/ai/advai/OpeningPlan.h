@@ -22,6 +22,7 @@ struct OpeningSurroundings
     int minSawmills = 2;   ///< so viele Sägewerke, soweit besetzbar und bezahlbar, auch bei wenigen Bäumen
     /// So viele Förster gehören gleich zu den Holz-Einheiten, einer je Einheit
     int earlyForesters = 0;
+    bool earlyHunter = true; ///< Jäger gleich nach der Holzkette, wenn die Nahrung nur für wenige Erze reicht
 };
 
 struct OpeningPlan
@@ -42,6 +43,7 @@ int maxWorkers(const Inventory& inventory, Job job);
 ///    Holzfällern, bezahlbarem Material und Baumbestand
 ///  - Ein zweites Sägewerk auch bei wenigen Bäumen: Es verarbeitet die mitgebrachten Stämme
 ///    und das Holz der übrigen Holzfäller, die ohnehin bald folgen
+///  - Ein Jäger, wenn die Nahrung für die ersten Bergwerke knapp ist
 ///  - Steinbruch nur, wenn die Steine nicht weit reichen
 ///  - Schmelze + Schlosserei, wenn Werkzeug für die Holzkette fehlt und der
 ///    Startbestand an Erz und Kohle dafür genutzt werden kann

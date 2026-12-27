@@ -187,6 +187,28 @@ BOOST_AUTO_TEST_CASE(PlansOneForesterPerWoodUnitIfEnemyIsFar)
     }
 }
 
+// Without food the first mines stop after a few minutes
+BOOST_AUTO_TEST_CASE(PlansHunterIfFoodIsShort)
+{
+    Inventory inventory = veryLowWares();
+    inventory.add(GoodType::Bread, 2);
+    BOOST_TEST(computeOpeningPlan(inventory, {}).target[BuildingType::Hunter] == 0);
+
+    inventory.add(Job::Hunter, 1);
+    const OpeningPlan plan = computeOpeningPlan(inventory, {});
+    BOOST_TEST(plan.target[BuildingType::Hunter] == 1);
+    // Boards are still more important
+    BOOST_TEST_REQUIRE(!plan.order.empty());
+    BOOST_TEST(plan.order.front() == BuildingType::Sawmill);
+
+    OpeningSurroundings noEarlyHunter;
+    noEarlyHunter.earlyHunter = false;
+    BOOST_TEST(computeOpeningPlan(inventory, noEarlyHunter).target[BuildingType::Hunter] == 0);
+
+    inventory.add(GoodType::Fish, 20);
+    BOOST_TEST(computeOpeningPlan(inventory, {}).target[BuildingType::Hunter] == 0);
+}
+
 BOOST_AUTO_TEST_CASE(StartsWithTwoSawmillsEvenWithFewTrees)
 {
     OpeningSurroundings fewTrees;
