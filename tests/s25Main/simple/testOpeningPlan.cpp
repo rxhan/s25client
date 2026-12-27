@@ -172,6 +172,21 @@ BOOST_AUTO_TEST_CASE(RespectsSurroundings)
     BOOST_TEST(computeOpeningPlan(normalWares(), fewTrees).target[BuildingType::Sawmill] == 1);
 }
 
+// With a lot of time until the first attack, wood is worth more than anything else
+BOOST_AUTO_TEST_CASE(PlansOneForesterPerWoodUnitIfEnemyIsFar)
+{
+    OpeningSurroundings farEnemy;
+    farEnemy.earlyForesters = 3;
+    for(const Inventory& inventory : {lowWares(), normalWares()})
+    {
+        const OpeningPlan plan = computeOpeningPlan(inventory, farEnemy);
+        BOOST_TEST(plan.target[BuildingType::Forester] > 1);
+        BOOST_TEST(plan.target[BuildingType::Forester] <= 3);
+        BOOST_TEST(plan.target[BuildingType::Forester] <= maxWorkers(inventory, Job::Forester));
+        BOOST_TEST(plan.target[BuildingType::Forester] <= plan.target[BuildingType::Woodcutter]);
+    }
+}
+
 BOOST_AUTO_TEST_CASE(StartsWithTwoSawmillsEvenWithFewTrees)
 {
     OpeningSurroundings fewTrees;

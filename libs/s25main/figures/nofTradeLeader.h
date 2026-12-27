@@ -52,5 +52,5 @@ public:
     void lostWork();
 
     /// Sets the sucessor in the caravane
-    void setSuccessor(nofTradeDonkey* const successor) { this->successor = successor; }
+    void setSuccessor(nofTradeDonkey* successor);
 };

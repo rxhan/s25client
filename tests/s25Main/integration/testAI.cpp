@@ -818,6 +818,35 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIOrdersShovelForMissingForester, BiggerWorldWit
     BOOST_TEST(player.getToolsOrdered(Tool::Shovel) > 0u);
 }
 
+// An idle carpenter can't tan, although both need a saw
+BOOST_FIXTURE_TEST_CASE(AdvancedAIOrdersSawForEmptyTannery, BiggerWorldWithGCExecution)
+{
+    ggs.setSelection(AddonId::TOOL_ORDERING, 1);
+    ggs.setSelection(AddonId::LEATHER, 1);
+    GoodsAndPeopleCounts goods;
+    goods.goods[GoodType::Boards] = 200;
+    goods.goods[GoodType::Stones] = 200;
+    goods.people[Job::Helper] = 100;
+    goods.people[Job::Carpenter] = 5;
+    world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
+    for(const auto& [type, offset] : std::initializer_list<std::pair<BuildingType, Position>>{
+          {BuildingType::Metalworks, {4, 0}}, {BuildingType::Tannery, {-4, 0}}})
+    {
+        BOOST_TEST_REQUIRE(
+          BuildingFactory::createBuilding(world, type, world.makeMapPoint(hqPos + offset), curPlayer, Nation::Romans));
+    }
+    const GamePlayer& player = world.getPlayer(curPlayer);
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    for(unsigned gf = 0; gf < 3000 && player.getToolsOrdered(Tool::Saw) == 0u; gf++)
+    {
+        em.executeNextGF();
+        ai.runGF(em.getCurrentGF(), true);
+        for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+            gc->execute(world, curPlayer);
+    }
+    BOOST_TEST(player.getToolsOrdered(Tool::Saw) > 0u);
+}
+
 // The metalworks picks orders at random, so the crucible for the next smelter may come very late while ore piles up
 BOOST_FIXTURE_TEST_CASE(AdvancedAIPrefersCrucibleIfOreIsLeft, BiggerWorldWithGCExecution)
 {
@@ -4517,13 +4546,13 @@ struct CutOffLandFixture : LargeWorldWithGCExecution2P
     const MapPoint hqPos;
     const nobMilitary* cutOff = nullptr;
 
-    CutOffLandFixture() : hqPos(world.getPlayer(curPlayer).getHQPos())
+    explicit CutOffLandFixture(unsigned numAxes = 10) : hqPos(world.getPlayer(curPlayer).getHQPos())
     {
         auto* hq = world.getSpecObj<nobBaseWarehouse>(hqPos);
         GoodsAndPeopleCounts goods;
         goods.goods[GoodType::Boards] = 200;
         goods.goods[GoodType::Stones] = 200;
-        goods.goods[GoodType::Axe] = 10;
+        goods.goods[GoodType::Axe] = numAxes;
         goods.people[Job::Helper] = 100;
         goods.people[Job::Builder] = 10;
         goods.people[Job::General] = 60;
@@ -4577,6 +4606,10 @@ struct CutOffLandFixture : LargeWorldWithGCExecution2P
         return isConnected;
     }
 };
+struct CutOffLandWithoutAxesFixture : CutOffLandFixture
+{
+    CutOffLandWithoutAxesFixture() : CutOffLandFixture(0) {}
+};
 } // namespace
 
 // No soldiers get to conquered buildings as long as there is foreign land in between
@@ -4585,11 +4618,65 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIJoinsCutOffLand, CutOffLandFixture)
     BOOST_TEST(runUntilConnected(8000));
 }
 
+// Reinforcements only arrive on roads, even if the enemy is stronger and close
+BOOST_FIXTURE_TEST_CASE(AdvancedAIConnectsBuildingAtFrontToStrongerEnemy, LargeWorldWithGCExecution2P)
+{
+    const MapPoint hqPos = world.getPlayer(curPlayer).getHQPos();
+    GoodsAndPeopleCounts goods;
+    goods.people[Job::Helper] = 100;
+    world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
+    goods.people[Job::General] = 100;
+    world.getSpecObj<nobBaseWarehouse>(world.getPlayer(1 - curPlayer).getHQPos())->addToInventory(goods, true);
+
+    const auto addMilitary = [&](BuildingType type, int distance, unsigned char player) {
+        const MapPoint pos = world.makeMapPoint(hqPos + Position(distance, 0));
+        auto* bld =
+          static_cast<nobMilitary*>(BuildingFactory::createBuilding(world, type, pos, player, Nation::Romans));
+        world.addFigure(pos, std::make_unique<nofPassiveSoldier>(pos, player, bld, bld, 0)).walkToGoal();
+        world.getPlayer(player).increaseInventoryJob(Job::Private, 1);
+        return bld;
+    };
+    const nobMilitary* conquered = addMilitary(BuildingType::Watchtower, 10, curPlayer);
+    addMilitary(BuildingType::Watchtower, 24, 1 - curPlayer);
+    BOOST_TEST_REQUIRE((conquered->getFrontierDistance() != FrontierDistance::Far));
+
+    const auto ai = AIFactory::create(AI::Info(AI::Type::Advanced, AI::Level::Hard), curPlayer, world);
+    const noFlag& hqFlag = *world.getSpecObj<nobBaseWarehouse>(hqPos)->getFlag();
+    const auto isConnected = [&]() { return ai->getAIInterface().findPathOnRoads(*conquered->getFlag(), hqFlag); };
+    for(unsigned gf = 0; gf < 3000 && !isConnected(); ++gf)
+    {
+        em.executeNextGF();
+        if(gf % 750 == 0)
+        {
+            for(unsigned i = 0; i < world.getNumPlayers(); i++)
+                world.getPlayer(i).statisticStep();
+        }
+        ai->runGF(em.getCurrentGF(), true);
+        for(gc::GameCommandPtr& gc : ai->fetchGameCommands())
+            gc->execute(world, curPlayer);
+    }
+    BOOST_TEST(isConnected());
+}
+
 // Neither roads nor military buildings can be built in a dense forest
 BOOST_FIXTURE_TEST_CASE(AdvancedAIClearsForestTowardsCutOffLand, CutOffLandFixture)
 {
     plantForest(7, 20);
     BOOST_TEST(runUntilConnected(45000));
+}
+
+// Nobody clears anything from an empty hut
+BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsNoHutsInForestWithoutAxe, CutOffLandWithoutAxesFixture)
+{
+    plantForest(7, 20);
+    runUntilConnected(20000);
+    const GamePlayer& player = world.getPlayer(curPlayer);
+    const BuildingRegister& blds = player.getBuildingRegister();
+    const auto numSites = helpers::countIf(blds.getBuildingSites(), [](const noBuildingSite* site) {
+        return site->getBuildingType() == BuildingType::Woodcutter;
+    });
+    const auto numHuts = blds.getBuildings(BuildingType::Woodcutter).size() + numSites;
+    BOOST_TEST(numHuts <= player.getInventory()[Job::Woodcutter] + player.getInventory()[GoodType::Axe]);
 }
 
 // The same applies if the own land isn't interrupted

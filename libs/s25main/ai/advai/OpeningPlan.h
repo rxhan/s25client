@@ -20,6 +20,8 @@ struct OpeningSurroundings
     unsigned trees = 1000; ///< fällbare Bäume im eigenen Gebiet
     bool smallMap = false; ///< sehr kleine Karte (Wege-Engpass) -> nur eine Holz-Einheit
     int minSawmills = 2;   ///< so viele Sägewerke, soweit besetzbar und bezahlbar, auch bei wenigen Bäumen
+    /// So viele Förster gehören gleich zu den Holz-Einheiten, einer je Einheit
+    int earlyForesters = 0;
 };
 
 struct OpeningPlan

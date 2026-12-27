@@ -84,6 +84,8 @@ private:
     /// Bewertet die Lage neu und stellt das Verhalten um, wenn sich die Taktik ändert.
     void updateTactic();
     Situation assessSituation() const;
+    /// Mit wenigen Startwaren und einem fernen Gegner bleibt Zeit, erst die Wirtschaft aufzubauen
+    bool hasTimeForEconomy() const;
     /// Laufwege vom eigenen Startplatz zu allen Feldern (nur Gelände, das ändert sich nicht)
     void calcWalkDistances();
     /// Schritte zu Fuß von den Startpunkten zu jedem Feld, UINT_MAX = nicht erreichbar
@@ -236,6 +238,10 @@ private:
     /// Höchstzahl an Gebäuden dieses Typs, für die es Arbeiter gibt oder sie sich
     /// mit vorhandenem Werkzeug ausbilden lassen.
     int staffableCount(BuildingType bt) const;
+    /// Betriebe und Baustellen des Berufs, für die noch niemand ausgebildet ist
+    int openWorkplaces(Job job) const;
+    /// Steht ein fertiger Betrieb leer, weil das Werkzeug fehlt?
+    bool lacksWorker(BuildingType bt) const;
 
     // ---- Ökonomie ----
     /// Gewünschte Gebäudezahl, begrenzt auf besetzbare Gebäude.
