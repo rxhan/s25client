@@ -248,6 +248,8 @@ private:
     int desiredCount(BuildingType bt) const;
     /// Gewünschte Gebäudezahl ohne Rücksicht auf fehlendes Werkzeug.
     int wantedCount(BuildingType bt) const;
+    /// Am Anfang nur so viele Kohle- und Eisenbergwerke, wie die Schmelzen auslasten
+    int earlyMineLimit(BuildingType bt) const;
     /// Dasselbe ohne die zusätzlichen Betriebe für gesuchte Waren im Wirtschaftsmodus
     int basicCount(BuildingType bt) const;
     /// Zusätzliche Goldbergwerke, wenn viele Soldaten auf ihre Beförderung warten.

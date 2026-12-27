@@ -433,7 +433,9 @@ void AdvancedAIPlayer::giveUpSurplusOf(const std::vector<BuildingType>& types)
     for(const BuildingType bt : types)
     {
         const auto& buildings = aii.getBuildings(bt);
-        if(buildings.size() < 2)
+        // Liegt Holz ungenutzt, ist auch das schwächste Sägewerk nicht überzählig
+        constexpr int kUnusedWood = 20;
+        if(buildings.size() < 2 || (bt == BuildingType::Sawmill && stock(GoodType::Wood) >= kUnusedWood))
             continue;
         const nobUsual* worst =
           *std::min_element(buildings.begin(), buildings.end(), [](const nobUsual* lhs, const nobUsual* rhs) {

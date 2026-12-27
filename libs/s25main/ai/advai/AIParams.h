@@ -216,6 +216,8 @@ struct AIParams
     int coalForReachableIron = 1;       // Kohlebergwerke nur für Eisen planen, das es im eigenen Land gibt, 0 = aus
     int reservedMilitarySpots = 3;      // so viele Plätze für Militärgebäude nicht mit Betrieben verbauen, 0 = aus
     int reserveSpotsUntilMilitary = 10; // ... solange es weniger Militärgebäude gibt
+    int earlyMinesUntilMilitary =
+      10;                   // bis dahin nur so viel Kohle und Eisen fördern, wie die Schmelzen brauchen, 0 = aus
     int minesNeedUsers = 1; // Kohle und Eisen erst fördern, wenn Schmelze oder Prägerei Platz haben, 0 = aus
     int mintMinPct = 60;    // keine weitere, solange die vorhandenen im Mittel weniger ausgelastet sind, 0 = aus
     // Die erste Prägerei darf auf einen für Militärgebäude freigehaltenen Platz, wenn so viel Gold und Kohle
@@ -624,6 +626,7 @@ private:
         getI("reservedMilitarySpots", p.reservedMilitarySpots);
         getI("reserveSpotsUntilMilitary", p.reserveSpotsUntilMilitary);
         getI("minesNeedUsers", p.minesNeedUsers);
+        getI("earlyMinesUntilMilitary", p.earlyMinesUntilMilitary);
         getI("mintMinPct", p.mintMinPct);
         getI("firstMintMinGold", p.firstMintMinGold);
         getI("firstMintMinMilitary", p.firstMintMinMilitary);
