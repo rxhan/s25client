@@ -152,12 +152,18 @@ struct AIParams
     int steadyHub = 1;
     int roadsAroundSites = 1; // nur Bauplätze, deren Straße auch neben dem fertigen Gebäude noch Platz hat, 0 = aus
     std::array<int, MAX_PLAYERS> playerSteadyHub = make_filled(1);
-    int extraHubs = 3;         // so viele weitere Kasernen, wenn die eine mit dem Befördern nicht nachkommt, 0 = aus
-    int extraHubFrom = 20;     // ... je so vielen Münzen und Gefreiten, die warten
-    int coinSurplusLimit = 15; // so viele Münzen oder Gold im Lager, mindestens eins je Gefreiten, 0 = surplusLimit
-    int denseFrom = 10;        // ab so vielen Militärgebäuden braucht jedes weitere mehrere Soldaten, 0 = aus
-    int denseSoldiers = 3;     // so viele sind es dann je weiterem Gebäude
-    int idleArmyGF = 6000;     // erreicht eine starke Armee so lange keinen Gegner, rückt sie trotzdem vor, 0 = aus
+    int extraHubs = 3;     // so viele weitere Kasernen, wenn die eine mit dem Befördern nicht nachkommt, 0 = aus
+    int extraHubFrom = 20; // ... je so vielen Münzen und Gefreiten, die warten
+    // Mit wenigen Startwaren und so vielen Schritten bis zum nächsten Gegner erst die Wirtschaft ausbauen, 0 = aus
+    int farEnemyDistance = 80;
+    int farForesters = 3;       // so viele Förster gleich in der Eröffnung
+    int farWoodMaxUnits = 5;    // wie woodMaxUnitsFewWares
+    int farMetalworks = 3;      // so viele Schlossereien, solange noch keine Schmieden gebaut werden
+    int farWeaponsEconomy = 60; // wie weaponsFromEconomy
+    int coinSurplusLimit = 15;  // so viele Münzen oder Gold im Lager, mindestens eins je Gefreiten, 0 = surplusLimit
+    int denseFrom = 10;         // ab so vielen Militärgebäuden braucht jedes weitere mehrere Soldaten, 0 = aus
+    int denseSoldiers = 3;      // so viele sind es dann je weiterem Gebäude
+    int idleArmyGF = 6000;      // erreicht eine starke Armee so lange keinen Gegner, rückt sie trotzdem vor, 0 = aus
     int stalledArmyGF =
       12000;                // wächst die Armee so lange nicht, nimmt sie ohne Gegner in Reichweite mehr Land, 0 = aus
     int siegeCatapults = 3; // Katapulte, wenn trotz Übermacht kein Weg zum nahen Gegner führt, 0 = aus
@@ -168,20 +174,31 @@ struct AIParams
     int freeHinterland = 40; // ... und bei Übermacht im Hinterland, wenn höchstens so viel Land verloren geht, 0 = aus
     int dominantStrengthPct = 300; // ab dieser Übermacht genügt für Angriffe dominantAttackPct, 0 = aus
     int dominantAttackPct = 90;
-    int dominantHinterland = 150;    // ... und im Hinterland darf so viel Land samt Betrieben verloren gehen, 0 = aus
-    int fillMidGarrisons = 1;        // dann auch Gebäude in Angriffsreichweite des Gegners voll besetzen
-    int connectFront = 1;            // dann auch eroberte Gebäude an der Front ans Wegenetz anschließen
-    int advanceToEnemy = 1;          // dann neue Militärgebäude in Richtung des Gegners bauen
-    int lookoutTowers = 1;           // Spähturm, wenn nahe Ziele nicht zu sehen sind
-    int keepNetworkWhole = 1;        // kein Militärgebäude aufgeben, das die Wege zwischen zwei Lagern hält
-    int spareTroopsForOre = 1;       // überzählige Soldaten zu einem leeren Gebäude am fehlenden Erz schicken
-    int ignorePoorOre = 1;           // Erz, das kein Bergwerk lohnt, zählt nicht als eigenes Vorkommen
-    int reconnectSites = 1;          // abgeschnittene Baustellen wieder anschließen oder aufgeben
-    int joinRoadNetworks = 1;        // getrennte Wegenetze der Lager wieder verbinden
-    int farmlandRoadCost = 2;        // so viele Punkte Umweg je vermiedenem Punkt auf Feldern, 0 = aus
-    int farmsBesideRoads = 1;        // Felder eines Bauernhofs zählen nur, wenn keine Straße darauf liegt, 0 = aus
-    int reliefRoads = 1;             // Wege an vollen Fahnen vorbei bauen
-    int surplusLimit = 250;          // ab so vielen ungenutzten Waren im Lager halten ihre Erzeuger an, 0 = aus
+    int dominantHinterland = 150;  // ... und im Hinterland darf so viel Land samt Betrieben verloren gehen, 0 = aus
+    int fillMidGarrisons = 1;      // dann auch Gebäude in Angriffsreichweite des Gegners voll besetzen
+    int connectFront = 1;          // dann auch eroberte Gebäude an der Front ans Wegenetz anschließen
+    int advanceToEnemy = 1;        // dann neue Militärgebäude in Richtung des Gegners bauen
+    int lookoutTowers = 1;         // Spähturm, wenn nahe Ziele nicht zu sehen sind
+    int keepNetworkWhole = 1;      // kein Militärgebäude aufgeben, das die Wege zwischen zwei Lagern hält
+    int spareTroopsForOre = 1;     // überzählige Soldaten zu einem leeren Gebäude am fehlenden Erz schicken
+    int ignorePoorOre = 1;         // Erz, das kein Bergwerk lohnt, zählt nicht als eigenes Vorkommen
+    int reconnectSites = 1;        // abgeschnittene Baustellen wieder anschließen oder aufgeben
+    int joinRoadNetworks = 1;      // getrennte Wegenetze der Lager wieder verbinden
+    int farmlandRoadCost = 2;      // so viele Punkte Umweg je vermiedenem Punkt auf Feldern, 0 = aus
+    int connectStrengthPct = 1000; // ab dieser Stärke gegenüber dem stärksten Gegner eroberte Gebäude anschließen
+    int landFarms = 0;             // so viele zusätzliche Bauernhöfe höchstens, wenn viel Land frei ist
+    int spotsPerLandFarm = 40;     // je so viele freie große Bauplätze einer davon
+    int farmSpacing = 5;           // so nah am nächsten Bauernhof entsteht kein weiterer
+    int farmMinFields = 12;        // so viele freie Punkte braucht ein Bauernhof ringsum
+    int smallMilitaryPct = 0;      // kleineres Militärgebäude, wenn es so viel Prozent des Landes bringt, 0 = aus
+    int bigMilitaryFirst = 2;      // erst ab so vielen großen dieser Art
+    int hubMaxDistance = 0;        // liegt die Kaserne weiter vom Lager weg, eine nähere bauen, 0 = aus
+    int scytheFirst = 0;           // ab so vielen Schmieden fehlende Sensen zuerst bestellen, 0 = aus
+    int toolsPerJob = 1;           // freie Arbeiter besetzen nur Betriebe ihres eigenen Berufs, 0 = aus
+    int clearNeedsAxe = 1;         // Holzfäller zum Roden vor der Front nur mit freier Axt, 0 = aus
+    int farmsBesideRoads = 1;      // Felder eines Bauernhofs zählen nur, wenn keine Straße darauf liegt, 0 = aus
+    int reliefRoads = 1;           // Wege an vollen Fahnen vorbei bauen
+    int surplusLimit = 250;        // ab so vielen ungenutzten Waren im Lager halten ihre Erzeuger an, 0 = aus
     int buildingsPerStorehouse = 35; // ein Lager je so viele Gebäude, 0 = höchstens drei zusätzliche
     int donkeysPerBreeder = 15;      // eine Eselzucht je so viele Straßen, denen ein Esel fehlt, 0 = aus
     int joinCutOffLand = 2; // Land ohne Verbindung zum Wegenetz anschließen, 2 = auch hinter dichtem Wald, 0 = aus
@@ -536,6 +553,11 @@ private:
         getI("steadyHub", p.steadyHub);
         getI("extraHubs", p.extraHubs);
         getI("extraHubFrom", p.extraHubFrom);
+        getI("farEnemyDistance", p.farEnemyDistance);
+        getI("farForesters", p.farForesters);
+        getI("farWoodMaxUnits", p.farWoodMaxUnits);
+        getI("farMetalworks", p.farMetalworks);
+        getI("farWeaponsEconomy", p.farWeaponsEconomy);
         getI("coinSurplusLimit", p.coinSurplusLimit);
         p.playerSteadyHub.fill(p.steadyHub);
         for(unsigned i = 0; i < p.playerSteadyHub.size(); ++i)
@@ -571,6 +593,17 @@ private:
         getI("reconnectSites", p.reconnectSites);
         getI("joinRoadNetworks", p.joinRoadNetworks);
         getI("farmlandRoadCost", p.farmlandRoadCost);
+        getI("connectStrengthPct", p.connectStrengthPct);
+        getI("landFarms", p.landFarms);
+        getI("spotsPerLandFarm", p.spotsPerLandFarm);
+        getI("farmSpacing", p.farmSpacing);
+        getI("farmMinFields", p.farmMinFields);
+        getI("smallMilitaryPct", p.smallMilitaryPct);
+        getI("bigMilitaryFirst", p.bigMilitaryFirst);
+        getI("hubMaxDistance", p.hubMaxDistance);
+        getI("scytheFirst", p.scytheFirst);
+        getI("toolsPerJob", p.toolsPerJob);
+        getI("clearNeedsAxe", p.clearNeedsAxe);
         getI("farmsBesideRoads", p.farmsBesideRoads);
         getI("reliefRoads", p.reliefRoads);
         getI("surplusLimit", p.surplusLimit);

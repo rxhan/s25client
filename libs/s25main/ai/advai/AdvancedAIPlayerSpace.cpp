@@ -157,6 +157,25 @@ std::optional<std::vector<MapPoint>> AdvancedAIPlayer::obstaclesToHouse(MapPoint
     return obstacles;
 }
 
+int AdvancedAIPlayer::farmsForFreeLand() const
+{
+    const AIParams& P = AIParams::get();
+    if(P.landFarms <= 0 || countBuildings(BuildingType::Armory) == 0)
+        return 0;
+    constexpr unsigned kInterval = 1000;
+    if(!freeFarmlandGF_ || currentGF_ - *freeFarmlandGF_ >= kInterval)
+    {
+        freeFarmlandGF_ = currentGF_;
+        freeFarmSpots_ = 0;
+        RTTR_FOREACH_PT(MapPoint, gwb.getSize())
+        {
+            if(aii.isOwnTerritory(pt) && canUseBq(aii.getBuildingQuality(pt), BuildingQuality::Castle))
+                ++freeFarmSpots_;
+        }
+    }
+    return std::min(P.landFarms, freeFarmSpots_ / std::max(1, P.spotsPerLandFarm));
+}
+
 bool AdvancedAIPlayer::lacksFarmSpots() const
 {
     constexpr unsigned kRecentGF = 1500;

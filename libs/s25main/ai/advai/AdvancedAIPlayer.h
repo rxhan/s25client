@@ -84,6 +84,8 @@ private:
     /// Bewertet die Lage neu und stellt das Verhalten um, wenn sich die Taktik ändert.
     void updateTactic();
     Situation assessSituation() const;
+    /// Mit wenigen Startwaren und einem fernen Gegner bleibt Zeit, erst die Wirtschaft aufzubauen
+    bool hasTimeForEconomy() const;
     /// Laufwege vom eigenen Startplatz zu allen Feldern (nur Gelände, das ändert sich nicht)
     void calcWalkDistances();
     /// Schritte zu Fuß von den Startpunkten zu jedem Feld, UINT_MAX = nicht erreichbar
@@ -173,6 +175,8 @@ private:
     std::optional<unsigned> missingHouseSpotGF_;
     std::optional<unsigned> missingFarmSpotGF_; // dasselbe für einen Bauernhof
     unsigned nextWellCheckGF_ = 0;
+    mutable std::optional<unsigned> freeFarmlandGF_; // so lange gilt freeFarmSpots_ schon
+    mutable int freeFarmSpots_ = 0;                  // Bauplätze für große Häuser im eigenen Land
     unsigned nextWorkplaceClearingGF_ = 0;
     std::vector<MapPoint> workplaceClearings_; ///< Hütten, die dafür gebaut wurden
 
@@ -236,10 +240,18 @@ private:
     /// Höchstzahl an Gebäuden dieses Typs, für die es Arbeiter gibt oder sie sich
     /// mit vorhandenem Werkzeug ausbilden lassen.
     int staffableCount(BuildingType bt) const;
+    /// Betriebe und Baustellen des Berufs, für die noch niemand ausgebildet ist
+    int openWorkplaces(Job job) const;
+    /// Bräuchte es mehr Bauernhöfe, als Bauern und Sensen da sind?
+    bool lacksScythes() const;
+    /// Steht ein fertiger Betrieb leer, weil das Werkzeug fehlt?
+    bool lacksWorker(BuildingType bt) const;
 
     // ---- Ökonomie ----
     /// Gewünschte Gebäudezahl, begrenzt auf besetzbare Gebäude.
     int desiredCount(BuildingType bt) const;
+    /// Zusätzliche Bauernhöfe, wenn viel Land brachliegt
+    int farmsForFreeLand() const;
     /// Gewünschte Gebäudezahl ohne Rücksicht auf fehlendes Werkzeug.
     int wantedCount(BuildingType bt) const;
     /// Dasselbe ohne die zusätzlichen Betriebe für gesuchte Waren im Wirtschaftsmodus
@@ -542,6 +554,8 @@ private:
     /// Münzen, Generäle verlassen das Gebäude und Gefreite rücken nach. Die übrigen Gebäude im
     /// Hinterland behalten je einen Soldaten.
     void managePromotionHub();
+    /// Baut bei einem Lager einen Wachturm oder eine Burg, wenn die Kaserne zu weit weg liegt
+    void buildHubNearWarehouse();
     /// Am besten geeignetes Gebäude für die Kaserne oder nullptr, wenn sich keine lohnt.
     const nobMilitary* findPromotionHub() const;
     /// Eignung als Kaserne (mehr ist besser) oder nullopt. isCurrent: Es ist schon eine.
