@@ -3494,6 +3494,98 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIClaimsIronWithFewSoldiers, ManyMilitaryBuildin
     BOOST_TEST(addsMilitary(5000));
 }
 
+// Everything but iron, which is only available outside of the own territory
+struct MissingIronFixture : LargeWorldWithGCExecution
+{
+    /// Create mountains in the west with a gap for other buildings and iron behind it
+    void addMountains(int gapEnd, int ironStart, unsigned numSoldiers)
+    {
+        const auto mountain = world.getDescription().terrain.find(
+          [](const TerrainDesc& desc) { return desc.kind == TerrainKind::Mountain && desc.is(ETerrain::Mineable); });
+        BOOST_TEST_REQUIRE(!!mountain);
+        for(int y = -15; y <= 15; y++)
+        {
+            for(int x = -22; x <= -5; x++)
+            {
+                if(std::abs(y) <= 3 && x >= gapEnd)
+                    continue;
+                const MapPoint pt = world.makeMapPoint(hqPos + Position(x, y));
+                world.getNodeWriteable(pt).t1 = world.getNodeWriteable(pt).t2 = mountain;
+                const bool hasIron = std::abs(y) <= 3 && x <= ironStart;
+                world.setResource(pt, hasIron ? Resource(ResourceType::Iron, 7) : Resource());
+            }
+        }
+        world.initAfterLoad();
+        GoodsAndPeopleCounts goods;
+        goods.goods[GoodType::Boards] = 200;
+        goods.goods[GoodType::Stones] = 200;
+        goods.goods[GoodType::Coal] = 100;
+        goods.people[Job::Helper] = 50;
+        goods.people[Job::Builder] = 10;
+        goods.people[Job::Planer] = 10;
+        goods.people[Job::Miner] = 5;
+        goods.people[Job::Private] = numSoldiers;
+        world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
+    }
+    template<class T>
+    bool runUntil(unsigned maxGF, T&& isDone)
+    {
+        advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+        for(unsigned gf = 0; gf < maxGF && !isDone(); gf++)
+        {
+            em.executeNextGF();
+            ai.runGF(em.getCurrentGF(), true);
+            for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+                gc->execute(world, curPlayer);
+        }
+        return isDone();
+    }
+};
+
+// Miners also dig behind the border. A little iron is enough for the soldiers who claim the rest of the mountain
+BOOST_FIXTURE_TEST_CASE(AdvancedAIMinesIronAcrossBorder, MissingIronFixture)
+{
+    addMountains(-5, -9, 0);
+    const auto& sites = world.getPlayer(curPlayer).getBuildingRegister().getBuildingSites();
+    BOOST_TEST(runUntil(5000, [&] { return containsBldType(sites, BuildingType::IronMine); }));
+}
+
+// A small building next to the iron prevents every larger one, whose land would include the iron
+BOOST_FIXTURE_TEST_CASE(AdvancedAIReplacesSmallBuildingNextToIron, MissingIronFixture)
+{
+    const MapPoint barracksPos = world.makeMapPoint(hqPos - Position(6, 0));
+    auto* barracks = static_cast<nobMilitary*>(
+      BuildingFactory::createBuilding(world, BuildingType::Barracks, barracksPos, curPlayer, Nation::Romans));
+    world.addFigure(barracksPos, std::make_unique<nofPassiveSoldier>(barracksPos, curPlayer, barracks, barracks, 0))
+      .walkToGoal();
+    world.getPlayer(curPlayer).increaseInventoryJob(Job::Private, 1);
+    addMountains(-9, -16, 0);
+    // Later the AI would tear it down anyway to get its soldier
+    BOOST_TEST(runUntil(2500, [&] { return !world.getSpecObj<nobMilitary>(barracksPos); }));
+}
+
+// The farm fills the only gap in a line of rocks between the HQ and the place next to the iron
+BOOST_FIXTURE_TEST_CASE(AdvancedAIClearsWayToIron, MissingIronFixture)
+{
+    const MapPoint farmPos = world.makeMapPoint(hqPos + Position(-3, hqPos.y % 2 == 0 ? 3 : 4));
+    BOOST_TEST_REQUIRE(BuildingFactory::createBuilding(world, BuildingType::Farm, farmPos, curPlayer, Nation::Romans));
+    for(unsigned y = 0; y < world.getHeight(); y++)
+    {
+        const MapPoint pt(farmPos.x, y);
+        if(world.getNO(pt)->getType() == NodalObjectType::Nothing)
+            world.setNO(pt, new noStaticObject(pt, 501));
+    }
+    // There shall be no other land worth a building
+    const auto water = getWaterTerrain(world.getDescription());
+    RTTR_FOREACH_PT(MapPoint, world.getSize())
+    {
+        if(world.calcDistance(pt, hqPos) > HQ_RADIUS)
+            world.getNodeWriteable(pt).t1 = world.getNodeWriteable(pt).t2 = water;
+    }
+    addMountains(-9, -11, 5);
+    BOOST_TEST(runUntil(20000, [&] { return !world.getSpecObj<nobUsual>(farmPos); }));
+}
+
 // If no enemy is in range even the strongest army needs new buildings first
 BOOST_FIXTURE_TEST_CASE(AdvancedAIAdvancesWithIdleArmy, ManyMilitaryBuildingsFixture)
 {
