@@ -404,6 +404,15 @@ private:
     /// Ware dieses Betriebs, die im Lager liegt, ohne dass sie jemand abruft
     int unusedStock(BuildingType bt) const;
     int wantedDonkeyBreeders() const;
+    struct RoadLoad
+    {
+        const RoadSegment* road;
+        unsigned numBuildings; ///< So viele Betriebe und Baustellen erreichen darüber das nächste Lager
+    };
+    /// Alle Straßen zwischen zwei Fahnen, über die Betriebe das nächste Lager erreichen, die wichtigste zuerst
+    std::vector<RoadLoad> rateRoadLoads() const;
+    /// Schickt freie Esel auf die Straßen, die voraussichtlich am meisten zu tragen haben (nur mit Addon)
+    void upgradeMainRoads();
 
     // ---- Militär ----
     bool placeMilitary(bool isOpeningBuilding = false);

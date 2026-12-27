@@ -183,6 +183,7 @@ struct AIParams
     int reliefRoads = 1;             // Wege an vollen Fahnen vorbei bauen
     int surplusLimit = 250;          // ab so vielen ungenutzten Waren im Lager halten ihre Erzeuger an, 0 = aus
     int buildingsPerStorehouse = 35; // ein Lager je so viele Gebäude, 0 = höchstens drei zusätzliche
+    int mainRoadMinLoad = 10;        // Straße ab so vielen Betrieben dahinter für freie Esel ausbauen, 0 = aus
     int donkeysPerBreeder = 15;      // eine Eselzucht je so viele Straßen, denen ein Esel fehlt, 0 = aus
     int joinCutOffLand = 2; // Land ohne Verbindung zum Wegenetz anschließen, 2 = auch hinter dichtem Wald, 0 = aus
     // Fehlen Soldaten, während so viele Bretter, Bier und Nahrung liegen, geht Eisen in Waffen statt in Werkzeuge
@@ -575,6 +576,7 @@ private:
         getI("reliefRoads", p.reliefRoads);
         getI("surplusLimit", p.surplusLimit);
         getI("buildingsPerStorehouse", p.buildingsPerStorehouse);
+        getI("mainRoadMinLoad", p.mainRoadMinLoad);
         getI("donkeysPerBreeder", p.donkeysPerBreeder);
         getI("joinCutOffLand", p.joinCutOffLand);
         getI("clearingWoodcutters", p.clearingWoodcutters);

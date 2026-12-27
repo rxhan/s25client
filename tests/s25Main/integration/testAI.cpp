@@ -1187,6 +1187,51 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsRoadAroundTrafficJam, BiggerWorldWithGCE
     BOOST_TEST(countRoads() > 2u);
 }
 
+// The road to most of the workplaces gets the only donkey long before it is overloaded
+BOOST_DATA_TEST_CASE_F(BiggerWorldWithGCExecution, AdvancedAIUpgradesMainRoadEarly,
+                       boost::unit_test::data::make({true, false}), hasAddon)
+{
+    ggs.setSelection(AddonId::MANUAL_ROAD_ENLARGEMENT, hasAddon);
+    PeopleCounts people{};
+    people[Job::Helper] = 20;
+    people[Job::PackDonkey] = 1;
+    world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(people, true);
+    const auto addWorkplace = [&](const Position& offset) {
+        BOOST_TEST_REQUIRE(BuildingFactory::createBuilding(
+          world, BuildingType::Woodcutter, world.makeMapPoint(hqPos + offset), curPlayer, Nation::Romans));
+    };
+    // A single workplace in the west and 10 of them in the east
+    const MapPoint hqFlagPos = world.getNeighbour(hqPos, Direction::SouthEast);
+    addWorkplace(Position(-4, 0));
+    this->BuildRoad(hqFlagPos, false, std::vector<Direction>(4, Direction::West));
+    for(const int x : {2, 4, 6, 8})
+    {
+        addWorkplace(Position(x, 0));
+        this->BuildRoad(world.makeMapPoint(hqFlagPos + Position(x - 2, 0)), false,
+                        std::vector<Direction>(2, Direction::East));
+    }
+    for(const int x : {2, 4, 6})
+    {
+        for(const int y : {2, 4})
+        {
+            addWorkplace(Position(x, y));
+            this->BuildRoad(world.makeMapPoint(hqFlagPos + Position(x, y - 2)), false,
+                            {Direction::SouthEast, Direction::SouthWest});
+        }
+    }
+
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    for(unsigned gf = 0; gf < 1500; gf++)
+    {
+        em.executeNextGF();
+        ai.runGF(em.getCurrentGF(), true);
+        for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+            gc->execute(world, curPlayer);
+    }
+    BOOST_TEST((world.getPointRoad(hqFlagPos, Direction::East) == PointRoad::Donkey) == hasAddon);
+    BOOST_TEST((world.getPointRoad(hqFlagPos, Direction::West) == PointRoad::Normal));
+}
+
 // Iron ore is useless without coal, so the food goes to the coal mines if ore is piling up and vice versa
 BOOST_FIXTURE_TEST_CASE(AdvancedAIFeedsCoalMinesIfOreIsLeft, BiggerWorldWithGCExecution)
 {
