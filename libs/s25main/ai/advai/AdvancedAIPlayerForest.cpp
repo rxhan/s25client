@@ -446,6 +446,9 @@ void AdvancedAIPlayer::giveUpSurplusOf(const std::vector<BuildingType>& types)
     }
 }
 
+/// Mindestens so viele versperrte Plätze muss eine Hütte erreichen, damit sie sich dort lohnt
+constexpr int kMinValue = 3;
+
 std::optional<MapPoint> AdvancedAIPlayer::clearObstacles(BuildingType bt, std::vector<MapPoint> obstacles,
                                                          const std::vector<int>& numBlockedSites, int maxHuts)
 {
@@ -453,7 +456,7 @@ std::optional<MapPoint> AdvancedAIPlayer::clearObstacles(BuildingType bt, std::v
         return std::nullopt;
     const bool hasWorker = total(bt) < staffableCount(bt);
     // Fehlt nur der Platz und nicht das Material, bringt eine Hütte dort mehr als irgendwo sonst
-    const int minBoards = AIParams::get().movingHutBoards;
+    const int minBoards = isHemmedIn() ? AIParams::get().movingHutBoardsHemmedIn : AIParams::get().movingHutBoards;
     if(!hasWorker
        && (minBoards <= 0 || uncommittedMaterial().boards < minBoards || currentGF_ < nextGiveUpGF_
            || countBuildings(bt) < 2))
@@ -461,7 +464,6 @@ std::optional<MapPoint> AdvancedAIPlayer::clearObstacles(BuildingType bt, std::v
     constexpr unsigned kWorkRadius = 6;
     // Ohne neues Land geht gar nichts weiter, dann darf es auch der Platz neben einer anderen Hütte sein
     const unsigned minSpacing = isHemmedIn() ? 2 : 4;
-    constexpr int kMinValue = 3;
     constexpr int kMaxTries = 8;
     const auto type = bt == BuildingType::Quarry ? NodalObjectType::Granite : NodalObjectType::Tree;
 
@@ -508,6 +510,7 @@ std::optional<MapPoint> AdvancedAIPlayer::clearObstacles(BuildingType bt, std::v
             alreadySeen = 1;
             if(!aii.isOwnTerritory(pt) || !canUseBq(aii.getBuildingQuality(pt), BuildingQuality::Hut)
                || isKnownUnreachable(pt) || isNearPendingSite(pt) || isReservedForHarbor(bt, pt)
+               || (bt == BuildingType::Quarry && isVacatedForMilitary(pt))
                || isCutOff(gwb.getNeighbour(pt, Direction::SouthEast)) || !placementAllowed(bt, pt)
                || std::any_of(huts.begin(), huts.end(),
                               [&](MapPoint hut) { return gwb.calcDistance(pt, hut) < minSpacing; }))
@@ -524,6 +527,11 @@ std::optional<MapPoint> AdvancedAIPlayer::clearObstacles(BuildingType bt, std::v
                 score += numBlockedSites[gwb.getIdx(n)] * 100 / (numNearer[gwb.calcDistance(pt, n)] + 5);
             spots.emplace_back(score, pt);
         }
+    }
+    if(spots.empty() && type == NodalObjectType::Tree && !obstacles.empty() && clearingHuts.empty())
+    {
+        giveUpForesterForHut(numBlockedSites);
+        return std::nullopt;
     }
     if(!hasWorker)
     {
@@ -542,6 +550,34 @@ std::optional<MapPoint> AdvancedAIPlayer::clearObstacles(BuildingType bt, std::v
             break;
     }
     return std::nullopt;
+}
+
+void AdvancedAIPlayer::giveUpForesterForHut(const std::vector<int>& numBlockedSites)
+{
+    const auto& foresters = aii.getBuildings(BuildingType::Forester);
+    if(AIParams::get().giveUpForesterHemmedIn == 0 || !isHemmedIn() || foresters.size() < 2
+       || currentGF_ < nextGiveUpGF_)
+        return;
+    constexpr unsigned kWorkRadius = 6;
+    constexpr unsigned kInterval = 6000; // Feuer und Bau der neuen Hütte brauchen Zeit
+    int bestValue = kMinValue - 1;
+    const nobUsual* best = nullptr;
+    for(const nobUsual* forester : foresters)
+    {
+        const std::vector<MapPoint> area = collectPoints(forester->getPos(), kWorkRadius);
+        const int value = std::accumulate(area.begin(), area.end(), 0,
+                                          [&](int sum, MapPoint n) { return sum + numBlockedSites[gwb.getIdx(n)]; });
+        if(value > bestValue)
+        {
+            bestValue = value;
+            best = forester;
+        }
+    }
+    if(!best)
+        return;
+    nextGiveUpGF_ = currentGF_ + kInterval;
+    vacatedSite_ = best->getPos();
+    aii.DestroyBuilding(best);
 }
 
 void AdvancedAIPlayer::giveUpHutExcept(BuildingType bt, const std::vector<MapPoint>& neededHuts)
