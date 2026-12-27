@@ -222,6 +222,7 @@ struct AIParams
     // bereitliegt, 0 = aus
     int firstMintMinGold = 5;
     int firstMintMinMilitary = 5; // ... und so viele Militärgebäude stehen
+    int openingHunter = 1;   // bei wenig Nahrung gleich ein Jäger, sonst stehen die ersten Bergwerke still, 0 = aus
     int openingSawmills = 2; // so viele Sägewerke gleich zu Beginn, auch bei wenigen Bäumen, 0 = nach Baumbestand
     int firstMinesFirst = 1; // Bretter zuerst für das erste Eisen- und das erste Kohlebergwerk, 0 = aus
     // Ohne Gold im eigenen Land zuerst dorthin ausbreiten: 1 = sobald es ein Kohle- und ein Eisenbergwerk gibt,
@@ -626,6 +627,7 @@ private:
         getI("mintMinPct", p.mintMinPct);
         getI("firstMintMinGold", p.firstMintMinGold);
         getI("firstMintMinMilitary", p.firstMintMinMilitary);
+        getI("openingHunter", p.openingHunter);
         getI("openingSawmills", p.openingSawmills);
         getI("coalForReachableIron", p.coalForReachableIron);
         getI("goldApproachWeight", p.goldApproachWeight);
