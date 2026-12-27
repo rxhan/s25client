@@ -11,6 +11,7 @@
 #include <deque>
 
 class SerializedGameData;
+class nofTradeLeader;
 
 /// For wares: donkey who carry the wares and follow the leader
 /// Can also be the other people following the leader!
@@ -18,6 +19,10 @@ class nofTradeDonkey : public noFigure
 {
     /// Successor (nullptr if this is the last one)
     nofTradeDonkey* successor;
+    /// The one walking directly in front, at most one of them is set.
+    /// Not saved but restored from the successors when loading
+    nofTradeDonkey* predecessor = nullptr;
+    nofTradeLeader* leader = nullptr;
     /// Ware this donkey carries (empty if this is a normal figure)
     helpers::OptionalEnum<GoodType> gt;
     /// Last dir this donkey used
@@ -36,6 +41,9 @@ private:
         next_dirs.pop_front();
         return dir;
     }
+
+    /// Leave the caravan before the goal was reached: Those in front must no longer send directions to this figure
+    void leaveCaravan();
 
 public:
     nofTradeDonkey(MapPoint pos, unsigned char player, const boost_variant2<GoodType, Job>& what);
@@ -63,7 +71,9 @@ public:
     const auto& getCarriedWare() const { return gt; }
 
     /// Sets the successor in the caravane
-    void setSuccessor(nofTradeDonkey* const successor) { this->successor = successor; }
+    void setSuccessor(nofTradeDonkey* successor);
+    /// Set who walks directly in front (nullptr if none)
+    void setPredecessor(nofTradeDonkey* predecessor, nofTradeLeader* leader);
 
     // get the successor in the caravane
     nofTradeDonkey* getSuccessor() { return successor; }

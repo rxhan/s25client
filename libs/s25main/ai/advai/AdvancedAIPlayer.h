@@ -84,6 +84,8 @@ private:
     /// Bewertet die Lage neu und stellt das Verhalten um, wenn sich die Taktik ändert.
     void updateTactic();
     Situation assessSituation() const;
+    /// Mit wenigen Startwaren und einem fernen Gegner bleibt Zeit, erst die Wirtschaft aufzubauen
+    bool hasTimeForEconomy() const;
     /// Laufwege vom eigenen Startplatz zu allen Feldern (nur Gelände, das ändert sich nicht)
     void calcWalkDistances();
     /// Schritte zu Fuß von den Startpunkten zu jedem Feld, UINT_MAX = nicht erreichbar
@@ -236,6 +238,10 @@ private:
     /// Höchstzahl an Gebäuden dieses Typs, für die es Arbeiter gibt oder sie sich
     /// mit vorhandenem Werkzeug ausbilden lassen.
     int staffableCount(BuildingType bt) const;
+    /// Betriebe und Baustellen des Berufs, für die noch niemand ausgebildet ist
+    int openWorkplaces(Job job) const;
+    /// Steht ein fertiger Betrieb leer, weil das Werkzeug fehlt?
+    bool lacksWorker(BuildingType bt) const;
 
     // ---- Ökonomie ----
     /// Gewünschte Gebäudezahl, begrenzt auf besetzbare Gebäude.
@@ -404,6 +410,15 @@ private:
     /// Ware dieses Betriebs, die im Lager liegt, ohne dass sie jemand abruft
     int unusedStock(BuildingType bt) const;
     int wantedDonkeyBreeders() const;
+    struct RoadLoad
+    {
+        const RoadSegment* road;
+        unsigned numBuildings; ///< So viele Betriebe und Baustellen erreichen darüber das nächste Lager
+    };
+    /// Alle Straßen zwischen zwei Fahnen, über die Betriebe das nächste Lager erreichen, die wichtigste zuerst
+    std::vector<RoadLoad> rateRoadLoads() const;
+    /// Schickt freie Esel auf die Straßen, die voraussichtlich am meisten zu tragen haben (nur mit Addon)
+    void upgradeMainRoads();
 
     // ---- Militär ----
     bool placeMilitary(bool isOpeningBuilding = false);

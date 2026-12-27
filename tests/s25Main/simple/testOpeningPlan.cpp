@@ -172,6 +172,43 @@ BOOST_AUTO_TEST_CASE(RespectsSurroundings)
     BOOST_TEST(computeOpeningPlan(normalWares(), fewTrees).target[BuildingType::Sawmill] == 1);
 }
 
+// With a lot of time until the first attack, wood is worth more than anything else
+BOOST_AUTO_TEST_CASE(PlansOneForesterPerWoodUnitIfEnemyIsFar)
+{
+    OpeningSurroundings farEnemy;
+    farEnemy.earlyForesters = 3;
+    for(const Inventory& inventory : {lowWares(), normalWares()})
+    {
+        const OpeningPlan plan = computeOpeningPlan(inventory, farEnemy);
+        BOOST_TEST(plan.target[BuildingType::Forester] > 1);
+        BOOST_TEST(plan.target[BuildingType::Forester] <= 3);
+        BOOST_TEST(plan.target[BuildingType::Forester] <= maxWorkers(inventory, Job::Forester));
+        BOOST_TEST(plan.target[BuildingType::Forester] <= plan.target[BuildingType::Woodcutter]);
+    }
+}
+
+// Without food the first mines stop after a few minutes
+BOOST_AUTO_TEST_CASE(PlansHunterIfFoodIsShort)
+{
+    Inventory inventory = veryLowWares();
+    inventory.add(GoodType::Bread, 2);
+    BOOST_TEST(computeOpeningPlan(inventory, {}).target[BuildingType::Hunter] == 0);
+
+    inventory.add(Job::Hunter, 1);
+    const OpeningPlan plan = computeOpeningPlan(inventory, {});
+    BOOST_TEST(plan.target[BuildingType::Hunter] == 1);
+    // Boards are still more important
+    BOOST_TEST_REQUIRE(!plan.order.empty());
+    BOOST_TEST(plan.order.front() == BuildingType::Sawmill);
+
+    OpeningSurroundings noEarlyHunter;
+    noEarlyHunter.earlyHunter = false;
+    BOOST_TEST(computeOpeningPlan(inventory, noEarlyHunter).target[BuildingType::Hunter] == 0);
+
+    inventory.add(GoodType::Fish, 20);
+    BOOST_TEST(computeOpeningPlan(inventory, {}).target[BuildingType::Hunter] == 0);
+}
+
 BOOST_AUTO_TEST_CASE(StartsWithTwoSawmillsEvenWithFewTrees)
 {
     OpeningSurroundings fewTrees;

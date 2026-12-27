@@ -28,7 +28,10 @@ nofTradeLeader::nofTradeLeader(const MapPoint pos, const unsigned char player, T
 nofTradeLeader::nofTradeLeader(SerializedGameData& sgd, const unsigned obj_id)
     : noFigure(sgd, obj_id), tr(sgd, *world, player), successor(sgd.popObject<nofTradeDonkey>(GO_Type::NofTradedonkey)),
       homePos(sgd.popMapPoint()), goalPos(sgd.popMapPoint())
-{}
+{
+    if(successor)
+        successor->setPredecessor(nullptr, this);
+}
 
 void nofTradeLeader::serialize(SerializedGameData& sgd) const
 {
@@ -64,7 +67,7 @@ void nofTradeLeader::goalReached()
                         std::make_unique<PostMsgWithBuilding>(getEvMgr().getCurrentGF(), text, PostCategory::Economy,
                                                               *targetWarehouse));
         successor->addNextDir(TradeDirection::ReachedGoal);
-        successor = nullptr;
+        setSuccessor(nullptr);
     }
 
     world->getPlayer(targetWarehouse->getPlayer()).increaseInventoryJob(this->getJobType(), 1);
@@ -113,7 +116,12 @@ void nofTradeLeader::walked()
 }
 
 void nofTradeLeader::handleDerivedEvent(const unsigned /*id*/) {}
-void nofTradeLeader::abrogateWorkplace() {}
+
+void nofTradeLeader::abrogateWorkplace()
+{
+    // The warehouse got destroyed before we could leave it
+    cancelTradeCaravane();
+}
 
 void nofTradeLeader::draw(DrawPoint drawPt)
 {
@@ -147,6 +155,15 @@ void nofTradeLeader::cancelTradeCaravane()
     if(successor)
     {
         successor->cancelTradeCaravane();
-        successor = nullptr;
+        setSuccessor(nullptr);
     }
+}
+
+void nofTradeLeader::setSuccessor(nofTradeDonkey* const successor)
+{
+    if(this->successor)
+        this->successor->setPredecessor(nullptr, nullptr);
+    this->successor = successor;
+    if(successor)
+        successor->setPredecessor(nullptr, this);
 }

@@ -19,6 +19,8 @@ namespace {
     constexpr int kTreesPerWoodUnit = 10;
     /// Unterhalb dieses Steinvorrats gehört ein Steinbruch zur Eröffnung.
     constexpr int kLowStones = 40;
+    /// Mit weniger Nahrung stehen die ersten Bergwerke bald still.
+    constexpr unsigned kLowFood = 10;
 
     int boardsOf(BuildingType bt) { return BUILDING_COSTS[bt].boards; }
 } // namespace
@@ -72,13 +74,18 @@ OpeningPlan computeOpeningPlan(const Inventory& inventory, const OpeningSurround
             add(BuildingType::Sawmill);
         add(BuildingType::Woodcutter, plan.target[BuildingType::Woodcutter] < cutters);
         add(BuildingType::Woodcutter, plan.target[BuildingType::Woodcutter] < cutters);
+        add(BuildingType::Forester,
+            plan.target[BuildingType::Forester] < std::min(foresters, surroundings.earlyForesters));
         // Zwischendurch Land nehmen, sonst fehlt bald der Platz zum Bauen.
         add(BuildingType::Barracks, inventory[Job::Private] > 0);
     }
 
+    const unsigned food = inventory[GoodType::Fish] + inventory[GoodType::Meat] + inventory[GoodType::Bread];
+    add(BuildingType::Hunter, surroundings.earlyHunter && food < kLowFood && maxWorkers(inventory, Job::Hunter) > 0);
+
     if(inventory[GoodType::Stones] < static_cast<unsigned>(kLowStones))
         add(BuildingType::Quarry, maxWorkers(inventory, Job::Stonemason) > 0);
-    add(BuildingType::Forester, foresters > 0);
+    add(BuildingType::Forester, foresters > plan.target[BuildingType::Forester] && surroundings.earlyForesters == 0);
 
     // Fehlt Werkzeug für den weiteren Ausbau der Holzkette? Dann das mitgebrachte
     // Erz und die Kohle zu Werkzeug machen, statt auf den Bergbau zu warten.

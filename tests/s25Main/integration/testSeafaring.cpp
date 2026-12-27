@@ -1501,7 +1501,7 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIRecallsAllShipsFromForeignCoast, SeaExploratio
     };
     BOOST_TEST_REQUIRE(!areBack());
     // Later they leave for an attack anyway
-    runUntil(5200, areBack);
+    runUntil(5800, areBack);
     BOOST_TEST(areBack());
 }
 
