@@ -1604,6 +1604,9 @@ int AdvancedAIPlayer::wantedCount(BuildingType bt) const
         case BuildingType::CoalMine: wanted = std::min(wanted, total(bt) + mineableSpots(AIResource::Coal)); break;
         case BuildingType::IronMine: wanted = std::min(wanted, total(bt) + mineableSpots(AIResource::Ironore)); break;
         case BuildingType::GoldMine: wanted = std::min(wanted, total(bt) + mineableSpots(AIResource::Gold)); break;
+        case BuildingType::Mint:
+            wanted = std::min(wanted, std::max(basicCount(bt), total(BuildingType::GoldMine)));
+            break;
         case BuildingType::Slaughterhouse: wanted = std::min(wanted, total(BuildingType::PigFarm)); break;
         case BuildingType::PigFarm:
         case BuildingType::Brewery:
@@ -1886,10 +1889,8 @@ int AdvancedAIPlayer::basicCount(BuildingType bt) const
                 return stock(GoodType::Gold) > 0 ? 1 : withoutExtra(bt);
             if(AIParams::get().miningPlan == 0)
                 return std::min(1, goldMines);
-            // Ein gut versorgtes Goldbergwerk lastet eine Münzprägerei aus. Bleibt trotzdem
-            // Gold liegen, kommt eine dazu.
+            // Ein gut versorgtes Goldbergwerk lastet eine Münzprägerei aus, mehr als Bergwerke gibt es nie.
             const AIParams& P = AIParams::get();
-            const int gold = stock(GoodType::Gold);
             const int wanted = P.mintPerGoldMine != 0 ? goldMines : (goldMines + 1) / 2;
             // Sind die vorhandenen nicht ausgelastet, fehlt Kohle. Eine weitere kostet nur einen Schmelztiegel.
             constexpr int kMinMints = 2;
@@ -1898,12 +1899,7 @@ int AdvancedAIPlayer::basicCount(BuildingType bt) const
                 productivity += mint->getProductivity();
             if(countBuildings(bt) >= kMinMints && productivity < countBuildings(bt) * P.mintMinPct)
                 return std::min(wanted, countBuildings(bt));
-            if(gold < P.goldForNextMint || countSites(bt) > 0)
-                return wanted;
-            // Ein großer Vorrat beschäftigt auch mehr Prägereien, als es Bergwerke gibt
-            const bool isLargeStock = P.goldBeyondMines > 0 && gold >= P.goldBeyondMines;
-            const int nextMint = countBuildings(bt) + 1;
-            return std::max(wanted, isLargeStock ? nextMint : std::min(goldMines, nextMint));
+            return wanted;
         }
         // Eselzucht: Esel beschleunigen den Warentransport auf stark genutzten
         // Wegen (EselstraÃŸen). In der Regel genÃ¼gt EINE; bei groÃŸem Reich (viel
