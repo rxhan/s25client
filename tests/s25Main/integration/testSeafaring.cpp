@@ -1139,6 +1139,69 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIRemovesGarrisonBlockingHarborOfBridgehead, Bri
     BOOST_TEST(hasHarborOnIsland());
 }
 
+// The harbors at the outer sea can't supply conquered land at the inner sea, so their expedition must not block the
+// other
+using TwoSeasFixture = SeaWorldWithGCExecution<3, 120, 120>;
+BOOST_FIXTURE_TEST_CASE(AdvancedAIFoundsBridgeheadHarborFromTheRightSea, TwoSeasFixture)
+{
+    initGameRNG();
+    const MapPoint conqueredPos = world.getPlayer(1).getHQPos();
+    const std::array harborPoints{world.getHarborPoint(HarborId(1)), world.getHarborPoint(HarborId(2))};
+    const MapPoint spot = world.getHarborPoint(HarborId(4));
+    // Without the outer harbors on the left and right only the inner sea leads there
+    for(const MapPoint outerSpot : {world.getHarborPoint(HarborId(3)), world.getHarborPoint(HarborId(6))})
+    {
+        for(const MapPoint pt : world.getPointsInRadiusWithCenter(outerSpot, 3))
+        {
+            MapNode& node = world.getNodeWriteable(pt);
+            node.t1 = node.t2 = getLandTerrain(world.getDescription());
+        }
+    }
+    BOOST_TEST_REQUIRE(MapLoader::initSeasAndHarbors(world));
+    BOOST_TEST_REQUIRE(world.getNumHarborPoints() == 6u);
+
+    destroyBldAndFire(world, conqueredPos);
+    auto& garrison = static_cast<nobMilitary&>(
+      *BuildingFactory::createBuilding(world, BuildingType::Watchtower, conqueredPos, curPlayer, Nation::Romans));
+    auto& soldier = world.addFigure(
+      conqueredPos, std::make_unique<nofPassiveSoldier>(conqueredPos, curPlayer, &garrison, &garrison, 0));
+    GamePlayer& player = world.getPlayer(curPlayer);
+    player.increaseInventoryJob(soldier.getJobType(), 1);
+    soldier.walkToGoal();
+    world.recalcBQAroundPointBig(spot);
+    BOOST_TEST_REQUIRE(world.getBQ(spot, curPlayer) == BuildingQuality::Harbor);
+
+    GoodsAndPeopleCounts goods;
+    goods[GoodType::Boards] = 200;
+    goods[GoodType::Stones] = 200;
+    goods[Job::Builder] = 5;
+    goods[Job::Helper] = 50;
+    for(const unsigned i : helpers::range(2u))
+    {
+        auto& harbor = static_cast<nobHarborBuilding&>(*BuildingFactory::createBuilding(
+          world, BuildingType::HarborBuilding, harborPoints[i], curPlayer, Nation::Romans));
+        harbor.addToInventory(goods, true);
+        world.recalcBQAroundPointBig(harborPoints[i]);
+        const HarborId harborId(i + 1);
+        SeaId seaId;
+        for(const Direction dir : helpers::enumRange<Direction>())
+            seaId = seaId ? seaId : world.getSeaId(harborId, dir);
+        const MapPoint shipPos = world.getCoastalPoint(harborId, seaId);
+        player.registerShip(world.addFigure(shipPos, std::make_unique<noShip>(shipPos, curPlayer)));
+    }
+    BOOST_TEST_REQUIRE(player.getShipByID(0)->getSeaID() != player.getShipByID(1)->getSeaID());
+
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    for(unsigned gf = 0; gf < 10000 && !world.getSpecObj<nobHarborBuilding>(spot); gf++)
+    {
+        em.executeNextGF();
+        ai.runGF(em.getCurrentGF(), true);
+        for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+            gc->execute(world, curPlayer);
+    }
+    BOOST_TEST(world.getSpecObj<nobHarborBuilding>(spot));
+}
+
 BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpHinterlandForFrontOverseas, ShipAndHarborsReadyFixture<2>)
 {
     initGameRNG();

@@ -96,6 +96,17 @@ bool AdvancedAIPlayer::onSameLand(MapPoint a, MapPoint b) const
     return region != 0 && region == landRegions_[gwb.getIdx(b)];
 }
 
+std::vector<HarborId> AdvancedAIPlayer::harborsAtSea(SeaId seaId) const
+{
+    std::vector<HarborId> result;
+    for(const auto harborId : helpers::idRange<HarborId>(gwb.getNumHarborPoints()))
+    {
+        if(gwb.isHarborAtSea(harborId, seaId))
+            result.push_back(harborId);
+    }
+    return result;
+}
+
 std::vector<HarborId> AdvancedAIPlayer::harborsAcrossSea(HarborId harborId) const
 {
     std::vector<HarborId> result;
@@ -104,9 +115,9 @@ std::vector<HarborId> AdvancedAIPlayer::harborsAcrossSea(HarborId harborId) cons
         const SeaId seaId = gwb.getSeaId(harborId, dir);
         if(!seaId)
             continue;
-        for(const auto other : helpers::idRange<HarborId>(gwb.getNumHarborPoints()))
+        for(const HarborId other : harborsAtSea(seaId))
         {
-            if(other != harborId && gwb.isHarborAtSea(other, seaId) && !helpers::contains(result, other))
+            if(other != harborId && !helpers::contains(result, other))
                 result.push_back(other);
         }
     }
@@ -1040,9 +1051,12 @@ bool AdvancedAIPlayer::isNextToHarbor(const nobHarborBuilding& harbor, MapPoint 
                || gwb.calcDistance(harbor.getPos(), spot) < BASE_ATTACKING_DISTANCE);
 }
 
-bool AdvancedAIPlayer::needsBridgeheadHarbor() const
+bool AdvancedAIPlayer::needsBridgeheadHarbor(const std::vector<HarborId>& landings) const
 {
     return std::any_of(usefulHarbors_.begin(), usefulHarbors_.end(), [&](const HarborId harborId) {
+        // Ein Schiff auf einem anderen Meer wartet vergeblich und hält die Expedition auf, die hinkäme
+        if(!helpers::contains(landings, harborId))
+            return false;
         const MapPoint spot = gwb.getHarborPoint(harborId);
         if(std::any_of(aii.getHarbors().begin(), aii.getHarbors().end(),
                        [&](const nobHarborBuilding* harbor) { return isNextToHarbor(*harbor, spot); }))
@@ -1166,11 +1180,12 @@ void AdvancedAIPlayer::manageExpeditions()
     {
         const bool leadsToBridgehead =
           separateHarbors.empty() || helpers::contains(separateHarbors, harbor->getHarborPosID());
-        const bool worthwhile = canShipsReach(harbor->getHarborPosID())
-                                && (recallsShips
-                                    || (!underWay
-                                        && (bestColony(harbor->getHarborPosID(), harbor->getPos()).value > 0
-                                            || (leadsToBridgehead && needsBridgeheadHarbor()))));
+        const bool worthwhile =
+          canShipsReach(harbor->getHarborPosID())
+          && (recallsShips
+              || (!underWay
+                  && (bestColony(harbor->getHarborPosID(), harbor->getPos()).value > 0
+                      || (leadsToBridgehead && needsBridgeheadHarbor(harborsAcrossSea(harbor->getHarborPosID()))))));
         if(harbor->isExpeditionActive())
         {
             if(worthwhile)
@@ -1210,7 +1225,7 @@ void AdvancedAIPlayer::directWaitingShips()
         const ColonyTarget target = bestColony(current, ship->getPos());
         if(target.value > 0)
             aii.travelToNextSpot(target.firstDir, *ship);
-        else if(!needsBridgeheadHarbor()
+        else if(!needsBridgeheadHarbor(harborsAtSea(ship->getSeaID()))
                 || (!separateHarbors.empty()
                     && std::none_of(separateHarbors.begin(), separateHarbors.end(), [&](const HarborId harborId) {
                            return gwb.isHarborAtSea(harborId, ship->getSeaID());

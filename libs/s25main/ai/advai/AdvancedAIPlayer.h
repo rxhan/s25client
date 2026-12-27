@@ -689,6 +689,8 @@ private:
     void updateCutOffGarrisons();
     /// Ob der Hafen den Hafenplatz spot schon überflüssig macht
     bool isNextToHarbor(const nobHarborBuilding& harbor, MapPoint spot) const;
+    /// Alle Hafenplätze an diesem Meer
+    std::vector<HarborId> harborsAtSea(SeaId seaId) const;
     /// Hafenplätze am selben Meer, ohne harborId selbst
     std::vector<HarborId> harborsAcrossSea(HarborId harborId) const;
     /// Hafenplätze der eigenen Insel, die noch niemandem gehören. Leer, sobald ein Hafen steht
@@ -785,8 +787,8 @@ private:
     void directWaitingShips();
     /// Eigene Militärgebäude am Hafenplatz auf Land, das nur Schiffe erreichen und wo noch ein Gegner steht
     unsigned bridgeheadBuildings(HarborId harborId) const;
-    /// Ob die Truppen jenseits des Meers noch auf einen Hafen für ihren Nachschub warten
-    bool needsBridgeheadHarbor() const;
+    /// Ob die Truppen jenseits des Meers an einem dieser Hafenplätze noch auf einen Hafen für ihren Nachschub warten
+    bool needsBridgeheadHarbor(const std::vector<HarborId>& landings) const;
     /// Nutzen einer Kolonie an diesem Hafenplatz, 0 = lohnt nicht
     int colonyValue(HarborId harborId) const;
     struct ColonyTarget
