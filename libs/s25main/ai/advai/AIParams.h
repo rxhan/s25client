@@ -206,6 +206,7 @@ struct AIParams
     int reservedMilitarySpots = 3;      // so viele Plätze für Militärgebäude nicht mit Betrieben verbauen, 0 = aus
     int reserveSpotsUntilMilitary = 10; // ... solange es weniger Militärgebäude gibt
     int minesNeedUsers = 1;   // Kohle und Eisen erst fördern, wenn Schmelze oder Prägerei Platz haben, 0 = aus
+    int mintMinPct = 60;      // keine weitere, solange die vorhandenen im Mittel weniger ausgelastet sind, 0 = aus
     int goldForNextMint = 6;  // ab so viel liegendem Gold kommt noch eine Prägerei dazu
     int goldBeyondMines = 12; // ... und ab so viel auch mehr Prägereien, als es Goldbergwerke gibt, 0 = nie
     // Die erste Prägerei darf auf einen für Militärgebäude freigehaltenen Platz, wenn so viel Gold und Kohle
@@ -603,6 +604,7 @@ private:
         getI("reservedMilitarySpots", p.reservedMilitarySpots);
         getI("reserveSpotsUntilMilitary", p.reserveSpotsUntilMilitary);
         getI("minesNeedUsers", p.minesNeedUsers);
+        getI("mintMinPct", p.mintMinPct);
         getI("goldForNextMint", p.goldForNextMint);
         getI("goldBeyondMines", p.goldBeyondMines);
         getI("firstMintMinGold", p.firstMintMinGold);

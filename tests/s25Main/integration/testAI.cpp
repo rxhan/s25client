@@ -2028,6 +2028,44 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsMoreMintsForUnusedGold, LargeWorldWithGC
     BOOST_TEST(mints.size() == 2u);
 }
 
+// Mints without coal don't get faster by building more of them, even with a lot of gold
+BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsNoMoreMintsIfTheyAreIdle, LargeWorldWithGCExecution)
+{
+    for(const int y : {0, 4})
+    {
+        BuildingFactory::createBuilding(world, BuildingType::GoldMine, world.makeMapPoint(hqPos + Position(4, y)),
+                                        curPlayer, Nation::Romans);
+        BuildingFactory::createBuilding(world, BuildingType::Mint, world.makeMapPoint(hqPos + Position(-4, y)),
+                                        curPlayer, Nation::Romans);
+    }
+    world.initAfterLoad();
+    GoodsAndPeopleCounts goods;
+    goods.goods[GoodType::Boards] = 200;
+    goods.goods[GoodType::Stones] = 200;
+    goods.goods[GoodType::Gold] = 60;
+    goods.goods[GoodType::Crucible] = 6;
+    goods.people[Job::Helper] = 50;
+    goods.people[Job::Builder] = 10;
+    goods.people[Job::Planer] = 10;
+    world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
+
+    const BuildingRegister& blds = world.getPlayer(curPlayer).getBuildingRegister();
+    BOOST_TEST_REQUIRE(blds.getBuildings(BuildingType::Mint).size() == 2u);
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    bool plansMint = false;
+    for(unsigned gf = 0; gf < 10000 && !plansMint; gf++)
+    {
+        em.executeNextGF();
+        ai.runGF(em.getCurrentGF(), true);
+        for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+            gc->execute(world, curPlayer);
+        plansMint = helpers::containsIf(blds.getBuildingSites(), [](const noBuildingSite* site) {
+            return site->getBuildingType() == BuildingType::Mint;
+        });
+    }
+    BOOST_TEST(!plansMint);
+}
+
 // A well supplied gold mine keeps one mint busy, so a second one must not wait for unused gold
 BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsOneMintPerGoldMine, LargeWorldWithGCExecution)
 {
