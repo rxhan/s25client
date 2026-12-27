@@ -258,7 +258,10 @@ void AdvancedAIPlayer::runGF(unsigned gf, bool gfisnwf)
     else if((gf + off) % kHubInterval == 0 && P.promotionHub != 0)
         managePromotionHub();
     if((gf + off) % P.roadOptInterval == 0)
+    {
         runRoadOptimize();
+        upgradeMainRoads();
+    }
 
     // --- Ereignis-getriebene SofortmaÃŸnahmen (hÃ¶chstens einmal pro GF) ---
     if(reactExpansion_)

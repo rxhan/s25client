@@ -13,6 +13,7 @@
 #include "GlobalGameSettings.h"
 #include "RoadSegment.h"
 #include "RttrForeachPt.h"
+#include "addons/const_addons.h"
 #include "ai/AIInterface.h"
 #include "buildings/noBuildingSite.h"
 #include "buildings/nobBaseWarehouse.h"
@@ -26,10 +27,14 @@
 #include "pathfinding/RoadPathFinder.h"
 #include "world/GameWorldBase.h"
 #include "nodeObjs/noFlag.h"
+#include "gameData/BuildingProperties.h"
 
 #include <algorithm>
 #include <cstdlib>
 #include <iostream>
+#include <limits>
+#include <map>
+#include <set>
 
 namespace advai {
 
@@ -169,6 +174,120 @@ int AdvancedAIPlayer::wantedDonkeyBreeders() const
     const int perBreeder = AIParams::get().donkeysPerBreeder;
     constexpr int kMaxBreeders = 3;
     return perBreeder > 0 ? std::min(kMaxBreeders, missingDonkeys_ / perBreeder) : 0;
+}
+
+std::vector<AdvancedAIPlayer::RoadLoad> AdvancedAIPlayer::rateRoadLoads() const
+{
+    // Kürzeste Wege von allen Lagern zu allen Fahnen. Bei gleicher Länge entscheidet der Kartenpunkt,
+    // damit das Ergebnis auf jedem Rechner gleich ist
+    struct Node
+    {
+        unsigned distance = std::numeric_limits<unsigned>::max();
+        const RoadSegment* toWarehouse = nullptr;
+        MapPoint next = MapPoint::invalid();
+        unsigned numBuildings = 0;
+        bool isDone = false;
+    };
+    std::map<unsigned, Node> nodes;
+    std::set<std::pair<unsigned, unsigned>> open;
+    const auto flagOf = [this](const noBaseBuilding& building) {
+        return gwb.getSpecObj<noFlag>(gwb.getNeighbour(building.getPos(), Direction::SouthEast));
+    };
+    std::vector<const noFlag*> flagsByVisit;
+    std::map<unsigned, const noFlag*> flags;
+    const auto visit = [&](const noFlag& flag, unsigned distance, const RoadSegment* road, MapPoint next) {
+        const unsigned idx = gwb.getIdx(flag.getPos());
+        Node& node = nodes[idx];
+        if(node.isDone || distance >= node.distance)
+            return;
+        open.erase({node.distance, idx});
+        node.distance = distance;
+        node.toWarehouse = road;
+        node.next = next;
+        flags[idx] = &flag;
+        open.insert({distance, idx});
+    };
+    for(const nobBaseWarehouse* wh : aii.getStorehouses())
+    {
+        if(const noFlag* flag = flagOf(*wh))
+            visit(*flag, 0, nullptr, MapPoint::invalid());
+    }
+    while(!open.empty())
+    {
+        const auto [distance, idx] = *open.begin();
+        open.erase(open.begin());
+        nodes[idx].isDone = true;
+        const noFlag& flag = *flags[idx];
+        flagsByVisit.push_back(&flag);
+        for(const Direction dir : helpers::enumRange<Direction>())
+        {
+            const RoadSegment* road = flag.getRoute(dir);
+            const noFlag* next = otherFlag(flag, dir);
+            if(next && road->getRoadType() != RoadType::Water)
+                visit(*next, distance + road->getLength(), road, flag.getPos());
+        }
+    }
+
+    const auto addBuilding = [&](const noBaseBuilding& building) {
+        const noFlag* flag = flagOf(building);
+        const auto it = flag ? nodes.find(gwb.getIdx(flag->getPos())) : nodes.end();
+        if(it != nodes.end())
+            ++it->second.numBuildings;
+    };
+    for(const BuildingType bt : helpers::enumRange<BuildingType>())
+    {
+        if(!BuildingProperties::isUsual(bt))
+            continue;
+        for(const nobUsual* building : aii.getBuildings(bt))
+            addBuilding(*building);
+    }
+    for(const noBuildingSite* site : aii.getBuildingSites())
+        addBuilding(*site);
+
+    // Von außen nach innen aufsummieren
+    std::vector<RoadLoad> loads;
+    for(auto it = flagsByVisit.rbegin(); it != flagsByVisit.rend(); ++it)
+    {
+        const Node& node = nodes[gwb.getIdx((*it)->getPos())];
+        if(!node.toWarehouse || node.numBuildings == 0)
+            continue;
+        nodes[gwb.getIdx(node.next)].numBuildings += node.numBuildings;
+        loads.push_back({node.toWarehouse, node.numBuildings});
+    }
+    std::reverse(loads.begin(), loads.end());
+    std::stable_sort(loads.begin(), loads.end(),
+                     [](const RoadLoad& a, const RoadLoad& b) { return a.numBuildings > b.numBuildings; });
+    return loads;
+}
+
+void AdvancedAIPlayer::upgradeMainRoads()
+{
+    const int minLoad = AIParams::get().mainRoadMinLoad;
+    if(minLoad <= 0 || !ggs.isEnabled(AddonId::MANUAL_ROAD_ENLARGEMENT))
+        return;
+    // Von allein bekommt eine Straße erst einen Esel, wenn ihr Träger schon fünf Minuten lang kaum noch
+    // nachkommt. Solange Esel im Lager stehen, lohnt sich der Ausbau vorher.
+    unsigned freeDonkeys = 0;
+    for(const nobBaseWarehouse* wh : aii.getStorehouses())
+        freeDonkeys += wh->getNumRealFigures(Job::PackDonkey);
+    if(freeDonkeys == 0)
+        return;
+    for(const RoadLoad& load : rateRoadLoads())
+    {
+        if(freeDonkeys == 0 || load.numBuildings < static_cast<unsigned>(minLoad))
+            break;
+        // Ohne Träger kommt auch kein Esel
+        if(load.road->getRoadType() != RoadType::Normal || !load.road->hasCarrier(0))
+            continue;
+        if(aii.UpgradeRoad(load.road->getF1()->getPos(), load.road->getRoute(0)))
+        {
+            --freeDonkeys;
+            if(std::getenv("RTTR_AI_DEBUG"))
+                std::cerr << "[traffic] p=" << static_cast<int>(playerId) << " gf=" << currentGF_ << " donkey road "
+                          << load.road->getF1()->getPos().x << "," << load.road->getF1()->getPos().y << " for "
+                          << load.numBuildings << " buildings\n";
+        }
+    }
 }
 
 bool AdvancedAIPlayer::buildReliefRoad(MapPoint fromFlag)
