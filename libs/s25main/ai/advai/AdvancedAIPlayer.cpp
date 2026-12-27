@@ -1837,6 +1837,13 @@ int AdvancedAIPlayer::basicCount(BuildingType bt) const
             const AIParams& P = AIParams::get();
             const int gold = stock(GoodType::Gold);
             const int wanted = P.mintPerGoldMine != 0 ? goldMines : (goldMines + 1) / 2;
+            // Sind die vorhandenen nicht ausgelastet, fehlt Kohle. Eine weitere kostet nur einen Schmelztiegel.
+            constexpr int kMinMints = 2;
+            int productivity = 0;
+            for(const nobUsual* mint : aii.getBuildings(bt))
+                productivity += mint->getProductivity();
+            if(countBuildings(bt) >= kMinMints && productivity < countBuildings(bt) * P.mintMinPct)
+                return std::min(wanted, countBuildings(bt));
             if(gold < P.goldForNextMint || countSites(bt) > 0)
                 return wanted;
             // Ein großer Vorrat beschäftigt auch mehr Prägereien, als es Bergwerke gibt
