@@ -2449,10 +2449,21 @@ struct HomeHarborFixture : SeaWorldWide
     const MapPoint hqPos;
     MapPoint harborPos = MapPoint::invalid();
 
-    HomeHarborFixture() : hqPos(world.getPlayer(curPlayer).getHQPos())
+    explicit HomeHarborFixture(const bool isCutOff = false) : hqPos(world.getPlayer(curPlayer).getHQPos())
     {
         initGameRNG();
         ggs.setSelection(AddonId::SEA_ATTACK, 0);
+        if(isCutOff)
+        {
+            const auto water = world.getNode(MapPoint(0, 0)).t1;
+            for(const MapCoord y : {hqPos.y + 10, hqPos.y + 11, hqPos.y + 12})
+            {
+                for(MapPoint pt(0, y); pt.x < world.getWidth(); ++pt.x)
+                    world.getNodeWriteable(pt).t1 = world.getNodeWriteable(pt).t2 = water;
+            }
+            // Harbor buildings remember their seas, so this has to be done first
+            BOOST_TEST_REQUIRE(MapLoader::initSeasAndHarbors(world));
+        }
         for(const HarborId harborId : helpers::idRange<HarborId>(world.getNumHarborPoints()))
         {
             if(world.getNode(world.getHarborPoint(harborId)).owner == curPlayer + 1)
@@ -2512,6 +2523,12 @@ struct HomeHarborFixture : SeaWorldWide
                 gc->execute(world, curPlayer);
         }
     }
+};
+
+/// Only ships reach the rest of the land
+struct CutOffHomeHarborFixture : HomeHarborFixture
+{
+    CutOffHomeHarborFixture() : HomeHarborFixture(true) {}
 };
 } // namespace
 
@@ -2952,15 +2969,8 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIExploresForIdleArmyWithTooFewScouts, HomeHarbo
 }
 
 // Soldiers in the headquarters are useless as long as the enemy only attacks the colony
-BOOST_FIXTURE_TEST_CASE(AdvancedAIShipsIdleSoldiersToColony, HomeHarborFixture)
+BOOST_FIXTURE_TEST_CASE(AdvancedAIShipsIdleSoldiersToColony, CutOffHomeHarborFixture)
 {
-    // Only ships reach the rest of the land
-    const auto water = world.getNode(MapPoint(0, 0)).t1;
-    for(const MapCoord y : {hqPos.y + 10, hqPos.y + 11, hqPos.y + 12})
-    {
-        for(MapPoint pt(0, y); pt.x < world.getWidth(); ++pt.x)
-            world.getNodeWriteable(pt).t1 = world.getNodeWriteable(pt).t2 = water;
-    }
     const HarborId homeHarborId = world.getHarborPointID(harborPos);
     SeaId seaId;
     MapPoint colonyPos = MapPoint::invalid();
