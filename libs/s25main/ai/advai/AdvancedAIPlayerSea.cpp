@@ -313,8 +313,7 @@ bool AdvancedAIPlayer::yieldsToAdvance(HarborId harborId) const
 {
     // Liegt der Platz im einzigen Durchgang zum Gegner, kommt die wartende Armee sonst nie an ihm vorbei
     return AIParams::get().advanceOverHarborSpots != 0 && isFrontBlocked_ && !aii.getHarbors().empty() && hasIdleArmy()
-           && onSameLand(gwb.getHarborPoint(harborId), startPositions_[playerId])
-           && bridgeheadBuildings(harborId) == 0;
+           && onSameLand(gwb.getHarborPoint(harborId), startPositions_[playerId]) && bridgeheadBuildings(harborId) == 0;
 }
 
 bool AdvancedAIPlayer::isGivenUpForAdvance(HarborId harborId) const
