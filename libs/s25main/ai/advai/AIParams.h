@@ -357,6 +357,8 @@ struct AIParams
     int shipSpotsAtYard = 3;    // so viele freie Uferplätze braucht eine Werft am Hafen in Reichweite, 0 = beliebig
     int harborSpotWeight = 80;  // Zuschlag für Militärgebäude, die den ersten Hafenplatz einnehmen
     int colonyWeight = 60;      // Zuschlag für Militärgebäude in Kolonien, sonst bleiben sie beim Hafen stehen
+    int colonyGuard = 30;       // so viele Soldaten hält jeder Hafen in Übersee zur Verteidigung bereit, 0 = aus
+    int colonyGuardHome = 15;   // ... solange zu Hause mehr als so viele ohne Aufgabe sind
     int maxShips = 6;
     int maxShipsBySea = 12;  // ... wenn der Gegner nur per Schiff erreichbar ist
     int harborGarrison = 24; // so viele Soldaten sollen am Hafen für Seeangriffe Platz haben
@@ -758,6 +760,8 @@ private:
         getI("shortHarborRoads", p.shortHarborRoads);
         getI("shipSpotsAtYard", p.shipSpotsAtYard);
         getI("harborSpotWeight", p.harborSpotWeight);
+        getI("colonyGuard", p.colonyGuard);
+        getI("colonyGuardHome", p.colonyGuardHome);
         getI("colonyWeight", p.colonyWeight);
         getI("maxShips", p.maxShips);
         getI("maxShipsBySea", p.maxShipsBySea);

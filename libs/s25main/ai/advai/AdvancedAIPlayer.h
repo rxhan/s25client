@@ -828,6 +828,8 @@ private:
     /// Hier wurde ein Betrieb für die Werft abgerissen, bis zu diesem GF bleibt der Platz für sie frei
     MapPoint clearedShipyardSpot_ = MapPoint::invalid();
     unsigned clearedShipyardSpotUntil_ = 0;
+    /// Verschifft Soldaten ohne Aufgabe zu den Häfen in Übersee, sonst nimmt der Gegner die Kolonien fast kampflos ein
+    void guardColonies();
     /// Werften auf Schiffe stellen und anhalten, sobald genug Schiffe fahren
     void manageShipyards();
     /// Große Militärgebäude am Hafen: Nur aus ihrem Umkreis fahren Soldaten mit

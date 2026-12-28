@@ -461,6 +461,7 @@ void AdvancedAIPlayer::runSea()
     directWaitingShips();
     manageExpeditions();
     connectHarborGarrisons();
+    guardColonies();
     if(P.seaAttack != 0 && ggs.isEnabled(AddonId::SEA_ATTACK) && profile_.attack)
     {
         buildHarborGarrison();
@@ -1018,6 +1019,49 @@ void AdvancedAIPlayer::makeRoomForShipyard(const std::vector<HarborId>& harborId
     clearedShipyardSpotUntil_ = currentGF_ + kReservedGF;
     shipyardSpot_ = clearedShipyardSpot_;
     aii.DestroyBuilding(best->getPos());
+}
+
+void AdvancedAIPlayer::guardColonies()
+{
+    const AIParams& P = AIParams::get();
+    if(P.colonyGuard <= 0)
+        return;
+    const auto isOverseas = [&](const nobBaseWarehouse& wh) {
+        return !onSameLand(wh.getPos(), startPositions_[playerId]);
+    };
+    helpers::EnumArray<unsigned, Job> numAtHome{};
+    unsigned totalAtHome = 0;
+    for(const nobBaseWarehouse* wh : aii.getStorehouses())
+    {
+        if(isOverseas(*wh))
+            continue;
+        for(const Job rank : SOLDIER_JOBS)
+            numAtHome[rank] += wh->getNumRealFigures(rank);
+        totalAtHome += wh->getNumSoldiers();
+    }
+    // Die stärksten zuerst
+    const auto itStrongest =
+      std::find_if(SOLDIER_JOBS.rbegin(), SOLDIER_JOBS.rend(), [&](const Job rank) { return numAtHome[rank] > 0; });
+    const bool hasSpare = aii.getNumShips() > 0 && static_cast<int>(totalAtHome) > P.colonyGuardHome;
+    // Vorher sind die Schiffe mit Baustoffen für die ersten Gebäude besser ausgelastet
+    const auto hasGarrison = [&](const MapPoint pos) {
+        return helpers::containsIf(aii.getMilitaryBuildings(), [&](const nobMilitary* building) {
+            return !building->isNewBuilt() && onSameLand(building->getPos(), pos);
+        });
+    };
+    for(const nobHarborBuilding* harbor : aii.getHarbors())
+    {
+        const bool needsGuard = hasSpare && isOverseas(*harbor) && hasGarrison(harbor->getPos())
+                                && static_cast<int>(harbor->getNumSoldiers()) < P.colonyGuard;
+        for(const Job rank : SOLDIER_JOBS)
+        {
+            const bool shouldCollect = needsGuard && itStrongest != SOLDIER_JOBS.rend() && rank == *itStrongest;
+            if(harbor->getInventorySetting(rank).isSet(EInventorySetting::Collect) != shouldCollect)
+                aii.SetInventorySetting(harbor->getPos(), rank,
+                                        shouldCollect ? InventorySetting(EInventorySetting::Collect) :
+                                                        InventorySetting());
+        }
+    }
 }
 
 void AdvancedAIPlayer::manageShipyards()
