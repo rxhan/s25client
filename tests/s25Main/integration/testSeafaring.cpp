@@ -32,6 +32,7 @@
 #include "nodeObjs/noGranite.h"
 #include "nodeObjs/noShip.h"
 #include "nodeObjs/noStaticObject.h"
+#include "nodeObjs/noTree.h"
 #include "gameTypes/GameTypesOutput.h"
 #include "gameTypes/Resource.h"
 #include "gameData/BuildingProperties.h"
@@ -2826,6 +2827,45 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIMakesRoomForFirstShipyard, HomeHarborFixture)
     BOOST_TEST((*itShipyard)->getPos() == sawmillPos);
     // There is no other one
     BOOST_TEST(world.getSpecObj<nobUsual>(metalworksPos));
+}
+
+// Every spot for a shipyard is blocked by trees, and there is more forest elsewhere
+BOOST_FIXTURE_TEST_CASE(AdvancedAIClearsForestForFirstShipyard, HomeHarborFixture)
+{
+    const auto flagOf = [&](const MapPoint pt) { return world.getNeighbour(pt, Direction::SouthEast); };
+    const auto road = findRoadPath(flagOf(hqPos), flagOf(harborPos), world);
+    BOOST_TEST_REQUIRE(!road.empty());
+    world.BuildRoad(curPlayer, false, flagOf(hqPos), road);
+    const auto plantTree = [&](const MapPoint pt, const unsigned type) {
+        world.destroyNO(pt, false);
+        world.setNO(pt, new noTree(pt, type, 3));
+        world.recalcBQAroundPointBig(pt);
+    };
+    // Woodcutters near the headquarters do not reach the spots that can be cleared. Nobody fells pineapples
+    constexpr unsigned pineapple = 5;
+    for(const MapPoint pt : world.getPointsInRadius(harborPos, 16))
+    {
+        if(canUseBq(world.getBQ(pt, curPlayer), BuildingQuality::House))
+            plantTree(pt, world.calcDistance(pt, hqPos) > 8 ? 0 : pineapple);
+    }
+    for(const MapPoint pt : world.getPointsInRadius(hqPos, 6))
+    {
+        if(pt.y < hqPos.y && pt.x % 3 == 0 && world.getNO(pt)->getType() == NodalObjectType::Nothing)
+            plantTree(pt, 0);
+    }
+    world.initAfterLoad();
+    addGoods(0);
+    GoodsAndPeopleCounts goods;
+    goods[Job::Woodcutter] = 2;
+    goods[Job::Builder] = 5;
+    world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
+    const auto& sites = world.getPlayer(curPlayer).getBuildingRegister().getBuildingSites();
+    const auto hasShipyardSite = [&] {
+        return helpers::containsIf(
+          sites, [](const noBuildingSite* site) { return site->getBuildingType() == BuildingType::Shipyard; });
+    };
+    runUntil(30000, hasShipyardSite);
+    BOOST_TEST(hasShipyardSite());
 }
 
 // Granite on the harbor spot prevents the harbor until a quarry removes it, but there is more granite elsewhere

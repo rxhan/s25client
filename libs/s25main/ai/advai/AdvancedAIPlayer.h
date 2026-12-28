@@ -454,7 +454,9 @@ private:
     bool wasHemmedIn_ = false;            // seither auch nicht genug Militärgebäude
     unsigned nextSiteClearingGF_ = 0;
     MapPoint vacatedSite_ = MapPoint::invalid();
-    unsigned axesForFrontUntilGF_ = 0; // bis dahin sind freie Äxte für Holzfäller vor der Front bestimmt
+    /// Reißt die am schlechtesten ausgelastete der Hütten ab, damit deren Axt dort roden kann, wo es eilt
+    void freeAxeOfWorst(const std::vector<const nobUsual*>& huts);
+    unsigned axesForFrontUntilGF_ = 0; // bis dahin sind freie Äxte für eilige Rodungen bestimmt
     unsigned nextGiveUpGF_ = 0;
     std::vector<MapPoint> clearings_; // Holzfäller, die Wald auf dem Weg nach vorn roden
     /// Soldiers waiting in warehouses who could fight
@@ -818,6 +820,11 @@ private:
     /// Hält auf kleinen Inseln den Platz für die erste Werft frei, sonst steht dort bald ein anderer Betrieb
     void reserveShipyardSpot();
     MapPoint shipyardSpot_ = MapPoint::invalid();
+    /// Lässt Holzfäller roden, wenn am ersten Hafen nur noch Wald den Platz für die Werft versperrt, und hält den
+    /// Platz mit den wenigsten Bäumen frei
+    void clearForestForShipyard();
+    MapPoint forestShipyardSpot_ = MapPoint::invalid();
+    unsigned nextShipyardForestGF_ = 0;
     /// Hier wurde ein Betrieb für die Werft abgerissen, bis zu diesem GF bleibt der Platz für sie frei
     MapPoint clearedShipyardSpot_ = MapPoint::invalid();
     unsigned clearedShipyardSpotUntil_ = 0;

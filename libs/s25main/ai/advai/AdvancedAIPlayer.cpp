@@ -3439,20 +3439,25 @@ void AdvancedAIPlayer::clearForestAhead(bool foundMilitarySite)
 
 void AdvancedAIPlayer::moveAxeToFront(const std::vector<unsigned>& distances, const unsigned minDistance)
 {
+    std::vector<const nobUsual*> huts;
+    for(const nobUsual* hut : aii.getBuildings(BuildingType::Woodcutter))
+    {
+        if(distances[gwb.getIdx(hut->getPos())] > minDistance)
+            huts.push_back(hut);
+    }
+    freeAxeOfWorst(huts);
+}
+
+void AdvancedAIPlayer::freeAxeOfWorst(const std::vector<const nobUsual*>& huts)
+{
     constexpr unsigned kInterval = 3000; // bis der Holzfäller im Lager ist und die neue Hütte steht
     constexpr std::size_t kMinWoodcutters = 5;
-    const auto& woodcutters = aii.getBuildings(BuildingType::Woodcutter);
-    if(currentGF_ < axesForFrontUntilGF_ || woodcutters.size() <= kMinWoodcutters)
+    if(currentGF_ < axesForFrontUntilGF_ || huts.empty()
+       || aii.getBuildings(BuildingType::Woodcutter).size() <= kMinWoodcutters)
         return;
-    const nobUsual* worst = nullptr;
-    for(const nobUsual* hut : woodcutters)
-    {
-        if(distances[gwb.getIdx(hut->getPos())] > minDistance
-           && (!worst || hut->getProductivity() < worst->getProductivity()))
-            worst = hut;
-    }
-    if(!worst)
-        return;
+    const nobUsual* worst = *std::min_element(huts.begin(), huts.end(), [](const nobUsual* lhs, const nobUsual* rhs) {
+        return lhs->getProductivity() < rhs->getProductivity();
+    });
     axesForFrontUntilGF_ = currentGF_ + kInterval;
     aii.DestroyBuilding(worst->getPos());
 }
