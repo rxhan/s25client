@@ -4383,6 +4383,30 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIAvoidsSiteBlockingItsOwnRoad, SingleMilitarySi
     BOOST_TEST(!runUntil(20000, [&] { return world.getSpecObj<noBuildingSite>(sitePos) != nullptr; }));
 }
 
+// Between the obstacles the road is too short for another flag
+BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsRoadWithoutFlagsToMilitarySite, DistantMilitarySiteFixture)
+{
+    constexpr unsigned roadLength = 3;
+    const MapPoint siteFlagPos = world.getNeighbour(sitePos, Direction::SouthEast);
+    std::vector<MapPoint> way(1, siteFlagPos);
+    for(unsigned i = 0; i < roadLength; i++)
+        way.push_back(world.getNeighbour(way.back(), Direction::West));
+    const MapPoint fortressFlagPos =
+      world.getNeighbour(world.makeMapPoint(hqPos + Position(16, 0)), Direction::SouthEast);
+    BOOST_TEST_REQUIRE(world.calcDistance(fortressFlagPos, way.back()) == 3u);
+    this->BuildRoad(fortressFlagPos, false, std::vector<Direction>(3, Direction::East));
+    BOOST_TEST_REQUIRE(world.getSpecObj<noFlag>(way.back()));
+    for(unsigned i = 0; i < roadLength; i++)
+    {
+        for(const MapPoint pt : world.getNeighbours(way[i]))
+            if(pt != sitePos && !helpers::contains(way, pt))
+                world.setNO(pt, new noStaticObject(pt, 500));
+    }
+    world.initAfterLoad();
+    BOOST_TEST_REQUIRE(world.getBQ(sitePos, curPlayer) >= BuildingQuality::Hut);
+    BOOST_TEST(runUntilExpanded(20000));
+}
+
 // Without ore there are never more soldiers, only new land may bring some
 BOOST_FIXTURE_TEST_CASE(AdvancedAIExpandsWithStalledArmy, FrontFixture)
 {
