@@ -4046,6 +4046,22 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIKeepsNeedlessBuildingsAtHarbor, HinterlandAtSe
     BOOST_TEST(!runUntil(30000, [&] { return world.getSpecObj<nobMilitary>(needlessPos) == nullptr; }));
 }
 
+// Single soldiers at the front are quickly overrun by a stronger enemy, so others must not sit alone far behind it
+BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpHinterlandForThinFront, FrontFixture)
+{
+    const MapPoint frontPos = world.makeMapPoint(hqPos + Position(12, 0));
+    addMilitary(BuildingType::Fortress, world.makeMapPoint(frontPos + Position(16, 0)), curPlayer + 1, 9, 4);
+    addMilitary(BuildingType::Fortress, frontPos, curPlayer, 1, 4);
+    // Holds some land of its own but nothing stands there
+    const MapPoint rearPos = world.makeMapPoint(hqPos - Position(7, 0));
+    addMilitary(BuildingType::Guardhouse, rearPos, curPlayer, 1, 4);
+    connectEastwards(rearPos, 7);
+    for(const auto& mine : {std::make_pair(BuildingType::CoalMine, -6), std::make_pair(BuildingType::IronMine, 6)})
+        BuildingFactory::createBuilding(world, mine.first, world.makeMapPoint(hqPos + Position(0, mine.second)),
+                                        curPlayer, Nation::Romans);
+    BOOST_TEST(runUntil(10000, [&] { return world.getSpecObj<nobMilitary>(rearPos) == nullptr; }));
+}
+
 // With overwhelming strength another attacker is worth more than some land and workplaces
 BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpHinterlandWhenDominant, FrontFixture)
 {
