@@ -2529,7 +2529,8 @@ bool AdvancedAIPlayer::placeAt(BuildingType bt, MapPoint pt, bool immediate, uns
     std::vector<Direction> probe;
     const bool roadOk = planConnection(bldFlag, probe, nullptr, nullptr, roadRadius,
                                        AIParams::get().roadsAroundSites != 0 ? &bt : nullptr);
-    if(!roadOk)
+    // Eine Fahne an einer eigenen Straße braucht keinen neuen Weg, in engem Gelände wäre für einen zweiten kein Platz
+    if(!roadOk && (AIParams::get().useConnectedFlags == 0 || !wasHemmedIn_ || !isFlagConnected(bldFlag)))
         return false; // nicht anbindbar -> Aufrufer probiert nÃ¤chsten Kandidaten
 
     if(!aii.SetBuildingSite(pt, bt))
@@ -3302,6 +3303,9 @@ void AdvancedAIPlayer::runExpansion()
     int numPlaced = 0;
     while(numPlaced < per && placeMilitary())
         ++numPlaced;
+    // Ein freier, aber unerreichbarer Platz zählt zwischendurch wieder als Platz für ein Militärgebäude
+    constexpr int kEnoughMilitary = 4;
+    wasHemmedIn_ = isHemmedIn() || (wasHemmedIn_ && totalMilitary() < kEnoughMilitary);
     clearForestAhead(numPlaced > 0);
     clearMilitarySites(numPlaced > 0);
 }

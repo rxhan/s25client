@@ -150,6 +150,10 @@ private:
     bool isNearBlockingTree(MapPoint pt) const;
     /// Steht neues Land nur hinter diesen Bäumen bereit, pflanzt dort kein Förster nach
     void keepWayClear(const std::vector<MapPoint>& treesOnWay);
+    /// Holzfäller an die Bäume, die den einzigen Weg aus dem Startgebiet versperren
+    void clearOnlyWay(const std::vector<MapPoint>& treesOnWay);
+    /// Sorgt für einen Holzfäller an einem dieser Bäume. false, wenn dort kein Platz zu schaffen ist
+    bool fellTrees(const std::vector<MapPoint>& trees);
     bool isNearWayClearer(MapPoint pt) const;
     void freeWoodcutterForWay();
 
@@ -445,6 +449,7 @@ private:
     unsigned cutOffSinceGF_ = 0;          // seit dann sind Gebäude vorn ohne Landverbindung
     std::vector<MapPoint> blockingTrees_; // versperren Plätze für Militärgebäude
     std::vector<MapPoint> wayClearers_;   // Holzfäller, die den Weg zu solchen Plätzen freischlagen
+    bool wasHemmedIn_ = false;            // seither auch nicht genug Militärgebäude
     unsigned nextSiteClearingGF_ = 0;
     MapPoint vacatedSite_ = MapPoint::invalid();
     unsigned nextGiveUpGF_ = 0;
