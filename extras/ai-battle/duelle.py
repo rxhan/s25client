@@ -1,43 +1,115 @@
 #!/usr/bin/env python3
-"""Vergleicht viele KI-Werte in Duellen: eine Seite mit Änderung, eine ohne, beide Seiten im Wechsel.
-duelle.py --bin ai-battle --maps DIR... --varianten DATEI --saaten 1 2 --jobs 4 --out DIR [--ini jo.ini]
-Zeile der Varianten: name schluessel=wert [schluessel=wert ...]. Fertige Partien werden übersprungen.
-Mit --auswerten nur die Tabelle."""
-import argparse, json, math, os, subprocess
+# Copyright (C) 2026 Settlers Freaks (sf-team at siedler25.org)
+#
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Vergleicht viele Werte der AdvancedAI in Duellen.
+
+Eine Seite spielt mit den geänderten Werten, die andere ohne, und jede Partie läuft auch mit
+vertauschten Seiten. Fertige Partien im Ausgabeordner werden nicht wiederholt.
+
+Beispiel:
+  duelle.py --binary build/bin/ai-battle --maps a.swd b.swd --variants v.txt --seeds 1 2 --out erg
+
+Zeile der Variantendatei: name schluessel=wert [schluessel=wert ...]
+"""
+
+import argparse
+import json
+import math
+import os
+import subprocess
 from concurrent.futures import ThreadPoolExecutor
-a = argparse.ArgumentParser(); A = a.add_argument
-A('--bin'); A('--maps', nargs='*', default=[]); A('--varianten', required=True); A('--saaten', nargs='*', type=int, default=[1])
-A('--jobs', type=int, default=4); A('--out', required=True); A('--ini'); A('--wares', default='low'); A('--gf', type=int, default=240000)
-A('--auswerten', action='store_true'); a = a.parse_args()
-V = {l.split()[0]: l.split()[1:] for l in open(a.varianten) if l.strip() and l[0] != '#'}
-os.makedirs(a.out, exist_ok=True); leer = os.path.join(a.out, 'leer.par'); open(leer, 'w').close()
-def lauf(t):
-    n, m, s, p = t
-    k = os.path.basename(os.path.dirname(m)) + '-' + os.path.splitext(os.path.basename(m))[0]
-    o = os.path.join(a.out, f'{n}__{k}__{s}__{p}.json')
-    if os.path.exists(o): return
-    env = dict(os.environ); env[f'RTTR_AI_PARAMS_P{p}'] = os.path.join(a.out, n + '.par'); env[f'RTTR_AI_PARAMS_P{1-p}'] = leer
-    c = [a.bin, '--map', m, '--ai', 'advai', '--ai', 'advai', '--start_wares', a.wares, '--maxGF', str(a.gf), '--quiet',
-         '--random_init', str(s), '--random_ai_init', str(s), '--result', o + '.t'] + (['--settings', a.ini] if a.ini else [])
-    r = subprocess.run(c, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    if r.returncode == 0 and os.path.exists(o + '.t'): os.replace(o + '.t', o)
-if not a.auswerten:
-    for n, w in V.items(): open(os.path.join(a.out, n + '.par'), 'w').write('\n'.join(w) + '\n')
-    T = [(n, m, s, p) for s in a.saaten for m in a.maps for n in V for p in (0, 1)]
-    with ThreadPoolExecutor(a.jobs) as e: list(e.map(lauf, T))
-# Oft gewinnt derselbe Startplatz mit und ohne Änderung. Erst das Paar mit vertauschten Seiten zeigt einen Unterschied.
-D = {n: {} for n in V}
-for f in os.listdir(a.out):
-    if not f.endswith('.json'): continue
-    n, k, s, p = f[:-5].split('__')
-    if n not in D: continue
-    w = json.load(open(os.path.join(a.out, f))).get('winner')
-    D[n].setdefault((k, s), {})[p] = (1 if w == int(p) else -1) if w in (0, 1) else 0
-Z = []
-for n, d in D.items():
-    e = [x for v in d.values() for x in v.values()]
-    paare = [sum(v.values()) for v in d.values() if len(v) == 2]
-    z = sum(paare) / math.sqrt(max(1, sum(x * x for x in paare)))
-    Z.append((z, n, e.count(1), e.count(-1), e.count(0), len(paare), sum(x > 0 for x in paare), sum(x < 0 for x in paare)))
-for z, n, s, v, o, k, g, l in sorted(Z, reverse=True):
-    print(f'{n:20} {s:4}:{v:<4} offen {o:3}  Paare {k:4}, besser {g:3}, schlechter {l:3}  z={z:+.1f}  {" ".join(V[n])}')
+from pathlib import Path
+
+
+def parse_args():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--binary", help="Pfad zu ai-battle")
+    parser.add_argument("--maps", nargs="*", default=[])
+    parser.add_argument("--variants", required=True, type=Path)
+    parser.add_argument("--seeds", nargs="*", type=int, default=[1])
+    parser.add_argument("--wares", default="low")
+    parser.add_argument("--settings", help="INI-Datei mit Addons")
+    parser.add_argument("--max-gf", type=int, default=240000)
+    parser.add_argument("--jobs", type=int, default=4)
+    parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument("--only-table", action="store_true", help="nur vorhandene Partien auswerten")
+    args = parser.parse_args()
+    if not args.only_table and not (args.binary and args.maps):
+        parser.error("--binary und --maps fehlen")
+    return args
+
+
+def read_variants(path):
+    lines = (line.split() for line in path.read_text(encoding="utf-8").splitlines())
+    return {words[0]: words[1:] for words in lines if words and not words[0].startswith("#")}
+
+
+def play(args, variant, map_path, seed, seat):
+    # Karten aus verschiedenen Ordnern dürfen gleich heißen
+    map_name = f"{Path(map_path).parent.name}-{Path(map_path).stem}"
+    result = args.out / f"{variant}__{map_name}__{seed}__{seat}.json"
+    if result.exists():
+        return True
+    env = dict(os.environ)
+    env[f"RTTR_AI_PARAMS_P{seat}"] = str(args.out / f"{variant}.par")
+    env[f"RTTR_AI_PARAMS_P{1 - seat}"] = str(args.out / "leer.par")
+    unfinished = result.with_suffix(".tmp")
+    command = [args.binary, "--map", map_path, "--ai", "advai", "--ai", "advai", "--start_wares", args.wares,
+               "--maxGF", str(args.max_gf), "--quiet", "--random_init", str(seed), "--random_ai_init", str(seed),
+               "--result", str(unfinished)]
+    if args.settings:
+        command += ["--settings", args.settings]
+    done = subprocess.run(command, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+    if done.returncode != 0 or not unfinished.exists():
+        return False
+    unfinished.replace(result)
+    return True
+
+
+def play_all(args, variants):
+    args.out.mkdir(parents=True, exist_ok=True)
+    (args.out / "leer.par").write_text("", encoding="utf-8")
+    for name, values in variants.items():
+        (args.out / f"{name}.par").write_text("\n".join(values) + "\n", encoding="utf-8")
+    games = [(name, map_path, seed, seat)
+             for seed in args.seeds for map_path in args.maps for name in variants for seat in (0, 1)]
+    with ThreadPoolExecutor(args.jobs) as executor:
+        failed = list(executor.map(lambda game: play(args, *game), games)).count(False)
+    if failed:
+        print(f"{failed} von {len(games)} Partien fehlgeschlagen")
+
+
+def print_table(args, variants):
+    # Oft gewinnt derselbe Startplatz mit und ohne Änderung. Erst das Paar mit vertauschten Seiten zeigt
+    # einen Unterschied.
+    outcomes = {name: {} for name in variants}
+    for path in args.out.glob("*__*.json"):
+        name, map_name, seed, seat = path.stem.split("__")
+        if name in outcomes:
+            winner = json.loads(path.read_text(encoding="utf-8")).get("winner")
+            value = 0 if winner not in (0, 1) else (1 if winner == int(seat) else -1)
+            outcomes[name].setdefault((map_name, seed), {})[seat] = value
+    rows = []
+    for name, games in outcomes.items():
+        values = [value for pair in games.values() for value in pair.values()]
+        pairs = [sum(pair.values()) for pair in games.values() if len(pair) == 2]
+        score = sum(pairs) / math.sqrt(max(1, sum(pair * pair for pair in pairs)))
+        rows.append((score, name, values, pairs))
+    for score, name, values, pairs in sorted(rows, key=lambda row: -row[0]):
+        better, worse = sum(pair > 0 for pair in pairs), sum(pair < 0 for pair in pairs)
+        print(f"{name:20} {values.count(1):4}:{values.count(-1):<4} offen {values.count(0):3}  "
+              f"Paare {len(pairs):4}, besser {better:3}, schlechter {worse:3}  z={score:+.1f}  "
+              f"{' '.join(variants[name])}")
+
+
+def main():
+    args = parse_args()
+    variants = read_variants(args.variants)
+    if not args.only_table:
+        play_all(args, variants)
+    print_table(args, variants)
+
+
+if __name__ == "__main__":
+    main()
