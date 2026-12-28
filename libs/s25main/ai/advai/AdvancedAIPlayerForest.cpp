@@ -303,12 +303,15 @@ void AdvancedAIPlayer::clearMilitarySites(bool foundMilitarySite)
 
 int AdvancedAIPlayer::freeIronInReach(const BuildingType bt, const MapPoint pt) const
 {
+    unsigned size = 0;
+    if(bt == BuildingType::Fortress)
+        size = 3;
+    else if(bt == BuildingType::Watchtower)
+        size = 2;
+    else if(bt == BuildingType::Guardhouse)
+        size = 1;
     // Am Rand des neuen Landes lässt sich kein Bergwerk bauen
-    const unsigned radius = MILITARY_RADIUS[bt == BuildingType::Fortress   ? 3 :
-                                            bt == BuildingType::Watchtower ? 2 :
-                                            bt == BuildingType::Guardhouse ? 1 :
-                                                                             0]
-                            - 1;
+    const unsigned radius = MILITARY_RADIUS[size] - 1;
     return static_cast<int>(helpers::countIf(collectPoints(pt, radius), [&](const MapPoint cur) {
         return gwb.getNode(cur).owner == 0 && aii.getResourceRating(cur, AIResource::Ironore) > 0;
     }));
