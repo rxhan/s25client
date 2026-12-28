@@ -2277,6 +2277,51 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsFirstMintWithFewCrucibles, LargeWorldWit
     BOOST_TEST(player.getInventory()[GoodType::Crucible] == 1u);
 }
 
+// The only spot from which a military building reaches the iron is blocked by trees, but there is much space elsewhere
+BOOST_FIXTURE_TEST_CASE(AdvancedAIClearsSiteAtFirstIron, LargeWorldWithGCExecution)
+{
+    const auto mountain = world.getDescription().terrain.find(
+      [](const TerrainDesc& desc) { return desc.kind == TerrainKind::Mountain && desc.is(ETerrain::Mineable); });
+    BOOST_TEST_REQUIRE(!!mountain);
+    const MapPoint sitePos = world.makeMapPoint(hqPos - Position(7, 0));
+    const MapPoint ironPos = world.makeMapPoint(hqPos - Position(14, 0));
+    for(const MapPoint& pt : world.getPointsInRadiusWithCenter(ironPos, 13))
+    {
+        if(world.calcDistance(pt, sitePos) > 2 && world.calcDistance(pt, hqPos) > 4)
+            world.getNodeWriteable(pt).t1 = world.getNodeWriteable(pt).t2 = mountain;
+    }
+    const std::vector<MapPoint> ironFields = world.getPointsInRadiusWithCenter(ironPos, 2);
+    for(const MapPoint& pt : ironFields)
+        world.setResource(pt, Resource(ResourceType::Iron, 7));
+    for(const MapPoint& pt : world.getPointsInRadiusWithCenter(sitePos, 3))
+        world.setNO(pt, new noTree(pt, 0, 3));
+    world.initAfterLoad();
+    GoodsAndPeopleCounts goods;
+    goods.goods[GoodType::Boards] = 200;
+    goods.goods[GoodType::Stones] = 200;
+    goods.people[Job::Helper] = 50;
+    goods.people[Job::Builder] = 10;
+    goods.people[Job::Planer] = 10;
+    goods.people[Job::Private] = 30;
+    goods.people[Job::Woodcutter] = 4;
+    world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
+
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    const auto hasIron = [&] {
+        return helpers::countIf(ironFields, [&](const MapPoint pt) { return world.getNode(pt).owner == curPlayer + 1; })
+               >= 6;
+    };
+    constexpr unsigned maxGFs = 14000;
+    for(unsigned gf = 0; gf < maxGFs && !hasIron(); gf++)
+    {
+        em.executeNextGF();
+        ai.runGF(em.getCurrentGF(), true);
+        for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+            gc->execute(world, curPlayer);
+    }
+    BOOST_TEST(hasIron());
+}
+
 // Without iron there are neither tools nor weapons, so the first iron mine gets scarce boards before anything else
 BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsFirstIronMineEarly, LargeWorldWithGCExecution)
 {
@@ -4881,6 +4926,49 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIConnectsBuildingAtFrontToStrongerEnemy, LargeW
             gc->execute(world, curPlayer);
     }
     BOOST_TEST(isConnected());
+}
+
+// Behind the building is a lot of unused land, but there is only one way through the water
+BOOST_FIXTURE_TEST_CASE(AdvancedAIDestroysBuildingOnOnlyWayToOwnLand, LargeWorldWithGCExecution)
+{
+    const auto water = world.getDescription().terrain.find(
+      [](const TerrainDesc& desc) { return desc.kind == TerrainKind::Water && !desc.is(ETerrain::Walkable); });
+    BOOST_TEST_REQUIRE(!!water);
+    const MapPoint passagePos = world.makeMapPoint(hqPos + Position(0, 4));
+    for(int y = 3; y <= 4; ++y)
+    {
+        for(MapPoint pt(0, world.makeMapPoint(hqPos + Position(0, y)).y); pt.x < world.getWidth(); ++pt.x)
+        {
+            if(pt != passagePos && pt != world.getNeighbour(passagePos, Direction::NorthWest))
+                world.getNodeWriteable(pt).t1 = world.getNodeWriteable(pt).t2 = water;
+        }
+    }
+    world.getNodeWriteable(passagePos).t2 = water;
+    world.initAfterLoad();
+    const MapPoint behindPos = world.makeMapPoint(hqPos + Position(0, 7));
+    const MapPoint hqFlagPos = world.getNeighbour(hqPos, Direction::SouthEast);
+    BOOST_TEST_REQUIRE(!!world.findHumanPath(hqFlagPos, behindPos, 20));
+    BuildingFactory::createBuilding(world, BuildingType::PigFarm, passagePos, curPlayer, Nation::Romans);
+    BOOST_TEST_REQUIRE(!world.findHumanPath(hqFlagPos, behindPos, 20));
+    GoodsAndPeopleCounts goods;
+    goods.goods[GoodType::Boards] = 50;
+    goods.goods[GoodType::Stones] = 50;
+    goods.people[Job::Helper] = 50;
+    goods.people[Job::Builder] = 10;
+    goods.people[Job::Planer] = 10;
+    goods.people[Job::Private] = 10;
+    world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
+
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    const auto isBlocked = [&] { return world.getSpecObj<noBaseBuilding>(passagePos) != nullptr; };
+    for(unsigned gf = 0; gf < 6000 && isBlocked(); gf++)
+    {
+        em.executeNextGF();
+        ai.runGF(em.getCurrentGF(), true);
+        for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+            gc->execute(world, curPlayer);
+    }
+    BOOST_TEST(!isBlocked());
 }
 
 // Neither roads nor military buildings can be built in a dense forest

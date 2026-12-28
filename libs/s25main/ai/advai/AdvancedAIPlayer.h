@@ -141,10 +141,21 @@ private:
     unsigned militarySpotsGF_ = 0;
     /// Räumt Bäume und Granit weg, wenn sie alle Plätze für neue Militärgebäude versperren
     void clearMilitarySites(bool foundMilitarySite);
+    /// Versperren Bäume oder Granit alle Plätze, von denen aus ein Militärgebäude das erste Eisen erreicht, werden sie
+    /// weggeräumt. Der beste Platz bleibt solange frei
+    void clearSiteAtIron();
+    /// So viele freie Eisenfelder bekäme das Militärgebäude dort
+    int freeIronInReach(BuildingType bt, MapPoint pt) const;
+    /// Baut dort, wo ein Militärgebäude das meiste Eisen erreicht
+    bool claimIronFrom(const std::vector<MapPoint>& points);
+    /// Nähme ein Militärgebäude dort dem am Eisen den Platz weg, ohne selbst heranzureichen?
+    bool blocksSiteAtIron(MapPoint pt) const;
+    MapPoint siteAtIron_ = MapPoint::invalid();
+    unsigned nextIronSiteGF_ = 0;
     /// Baut eine Hütte dort, wo sie am schnellsten die meisten Plätze frei macht
     std::optional<MapPoint> clearObstacles(BuildingType bt, std::vector<MapPoint> obstacles,
                                            const std::vector<int>& numBlockedSites,
-                                           int maxHuts = std::numeric_limits<int>::max());
+                                           int maxHuts = std::numeric_limits<int>::max(), bool isUrgent = false);
     /// Kommt keine Hütte an die Bäume heran, die alles versperren, weicht dort ein Förster
     void giveUpForesterForHut(const std::vector<int>& numBlockedSites);
     /// Reißt die schlechteste andere Hütte ab, damit ihr Arbeiter für eine neue frei wird
@@ -482,6 +493,12 @@ private:
     /// Kommt trotz Überlegenheit kein Soldat zum Gegner, eine Straße durch die Furt bauen, das Gebäude davor zum Ziel
     /// für Katapulte machen oder das eigene Gebäude abreißen, das im Weg steht
     void openBlockedPassage();
+    /// Eigenes Land, zu dem von dort eine Straße führen kann, ohne ein Gebäude zu kreuzen. "ignored" steht nicht im Weg
+    std::vector<char> landFrom(std::vector<MapPoint> queue, const noBaseBuilding* ignored = nullptr) const;
+    /// Reißt ein eigenes Gebäude ab, das den einzigen Weg zu viel eigenem Land versperrt
+    void openWayToOwnLand();
+    std::vector<MapPoint> ownPassages_; ///< Hier stand schon einmal eins im Weg
+    unsigned nextOwnPassageCheckGF_ = 0;
     MapPoint blockedPassage_ = MapPoint::invalid(); ///< Dieses Gebäude des Gegners hält die Furt
     std::vector<MapPoint> fordFlags_;               ///< Die Straße dazwischen trägt keine Waren, aber Soldaten
     unsigned nextPassageCheckGF_ = 0;

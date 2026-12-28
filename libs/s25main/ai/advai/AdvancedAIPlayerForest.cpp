@@ -301,6 +301,124 @@ void AdvancedAIPlayer::clearMilitarySites(bool foundMilitarySite)
     giveUpBlockingBuilding(sites);
 }
 
+int AdvancedAIPlayer::freeIronInReach(const BuildingType bt, const MapPoint pt) const
+{
+    // Am Rand des neuen Landes lässt sich kein Bergwerk bauen
+    const unsigned radius = MILITARY_RADIUS[bt == BuildingType::Fortress   ? 3 :
+                                            bt == BuildingType::Watchtower ? 2 :
+                                            bt == BuildingType::Guardhouse ? 1 :
+                                                                             0]
+                            - 1;
+    return static_cast<int>(helpers::countIf(collectPoints(pt, radius), [&](const MapPoint cur) {
+        return gwb.getNode(cur).owner == 0 && aii.getResourceRating(cur, AIResource::Ironore) > 0;
+    }));
+}
+
+bool AdvancedAIPlayer::blocksSiteAtIron(const MapPoint pt) const
+{
+    return siteAtIron_.isValid() && gwb.calcDistance(pt, siteAtIron_) <= kMinMilitarySpacing
+           && freeIronInReach(BuildingType::Guardhouse, pt) < AIParams::get().ironSiteFields;
+}
+
+bool AdvancedAIPlayer::claimIronFrom(const std::vector<MapPoint>& points)
+{
+    std::vector<std::pair<int, std::pair<BuildingType, MapPoint>>> spots;
+    for(const MapPoint pt : points)
+    {
+        if(isKnownUnreachable(pt) || isNearPendingSite(pt) || isCutOff(gwb.getNeighbour(pt, Direction::SouthEast)))
+            continue;
+        // Die kleinen sind schneller fertig
+        constexpr int kSizeCost = 3;
+        int extraCost = 0;
+        for(const BuildingType bt :
+            {BuildingType::Barracks, BuildingType::Guardhouse, BuildingType::Watchtower, BuildingType::Fortress})
+        {
+            const int numFields = freeIronInReach(bt, pt);
+            if(numFields >= AIParams::get().ironSiteFields && aii.canBuildBuildingtype(bt)
+               && canUseBq(aii.getBuildingQuality(pt), BUILDING_SIZE[bt]) && !isReservedForHarbor(bt, pt))
+                spots.emplace_back(numFields - extraCost, std::make_pair(bt, pt));
+            extraCost += kSizeCost;
+        }
+    }
+    std::stable_sort(spots.begin(), spots.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+    constexpr std::size_t kMaxTries = 10;
+    for(std::size_t i = 0; i < std::min(spots.size(), kMaxTries); ++i)
+    {
+        if(placeAt(spots[i].second.first, spots[i].second.second))
+            return true;
+    }
+    return false;
+}
+
+void AdvancedAIPlayer::clearSiteAtIron()
+{
+    const int minFields = AIParams::get().ironSiteFields;
+    constexpr unsigned kInterval = 500;
+    if(minFields <= 0 || !openingPlaced_ || currentGF_ < nextIronSiteGF_)
+        return;
+    nextIronSiteGF_ = currentGF_ + kInterval;
+    siteAtIron_ = MapPoint::invalid();
+    if(totalMilitary() >= soldiersAvailable() || !lacksOre(BuildingType::IronMine, AIResource::Ironore))
+        return;
+    const auto reachesIron = [&](const BuildingType bt, const MapPoint pt) {
+        return BuildingProperties::isMilitary(bt) && freeIronInReach(bt, pt) >= minFields;
+    };
+    if(helpers::containsIf(
+         aii.getBuildingSites(),
+         [&](const noBuildingSite* site) { return reachesIron(site->getBuildingType(), site->getPos()); })
+       || helpers::containsIf(aii.getMilitaryBuildings(),
+                              [&](const nobMilitary* building) {
+                                  return building->isNewBuilt()
+                                         && reachesIron(building->getBuildingType(), building->getPos());
+                              })
+       || helpers::containsIf(pendingSites_, [&](const PendingSite& site) { return reachesIron(site.type, site.pos); }))
+        return;
+
+    std::vector<MapPoint> spots;
+    RTTR_FOREACH_PT(MapPoint, gwb.getSize())
+    {
+        if(aii.isOwnTerritory(pt) && aii.isOwnTerritory(gwb.getNeighbour(pt, Direction::SouthEast))
+           && isBuildableWithoutObstacles(pt) && isMilitaryAllowedAt(pt)
+           && freeIronInReach(BuildingType::Fortress, pt) >= minFields)
+            spots.push_back(pt);
+    }
+    if(claimIronFrom(spots))
+        return;
+
+    const std::size_t numNodes = static_cast<std::size_t>(gwb.getWidth()) * gwb.getHeight();
+    std::vector<int> blockedByTree(numNodes, 0), blockedByGranite(numNodes, 0);
+    std::vector<MapPoint> trees, granite;
+    std::size_t fewestObstacles = 0;
+    for(const MapPoint pt : spots)
+    {
+        if(freeIronInReach(BuildingType::Guardhouse, pt) < minFields)
+            continue;
+        std::vector<MapPoint> obstacles;
+        for(const MapPoint n : {pt, gwb.getNeighbour(pt, Direction::SouthEast)})
+            if(isWoodTree(n))
+                obstacles.push_back(n);
+        for(const MapPoint n : collectPoints(pt, 1))
+            if(gwb.getNO(n)->getType() == NodalObjectType::Granite)
+                obstacles.push_back(n);
+        constexpr int kValue = 36; // Für eine Hütte genügt schon ein Hindernis
+        for(const MapPoint n : obstacles)
+        {
+            const bool isGranite = gwb.getNO(n)->getType() == NodalObjectType::Granite;
+            int& value = (isGranite ? blockedByGranite : blockedByTree)[gwb.getIdx(n)];
+            if(value == 0)
+                (isGranite ? granite : trees).push_back(n);
+            value += kValue / static_cast<int>(obstacles.size());
+        }
+        if(!obstacles.empty() && (!siteAtIron_.isValid() || obstacles.size() < fewestObstacles))
+        {
+            siteAtIron_ = pt;
+            fewestObstacles = obstacles.size();
+        }
+    }
+    clearObstacles(BuildingType::Woodcutter, trees, blockedByTree, 1, true);
+    clearObstacles(BuildingType::Quarry, granite, blockedByGranite, 1, true);
+}
+
 /// Mindestens so viele versperrte Plätze muss eine Hütte erreichen, damit sie sich dort lohnt
 constexpr int kMinValue = 3;
 constexpr unsigned kWoodcutterRadius = 6;
@@ -447,6 +565,8 @@ void AdvancedAIPlayer::reserveMilitarySpots()
 bool AdvancedAIPlayer::isReservedForMilitary(MapPoint pt) const
 {
     constexpr unsigned kRadius = 2; // Auch die Nachbarn eines großen Hauses kosten den Platz
+    if(siteAtIron_.isValid() && gwb.calcDistance(pt, siteAtIron_) <= kRadius)
+        return true;
     return helpers::containsIf(militarySpots_, [&](MapPoint spot) { return gwb.calcDistance(pt, spot) <= kRadius; });
 }
 
@@ -517,9 +637,10 @@ void AdvancedAIPlayer::giveUpSurplusOf(const std::vector<BuildingType>& types)
 }
 
 std::optional<MapPoint> AdvancedAIPlayer::clearObstacles(BuildingType bt, std::vector<MapPoint> obstacles,
-                                                         const std::vector<int>& numBlockedSites, int maxHuts)
+                                                         const std::vector<int>& numBlockedSites, int maxHuts,
+                                                         const bool isUrgent)
 {
-    if(obstacles.empty() || !aii.canBuildBuildingtype(bt) || !canAfford(bt))
+    if(obstacles.empty() || !aii.canBuildBuildingtype(bt) || (!isUrgent && !canAfford(bt)))
         return std::nullopt;
     const bool hasWorker = total(bt) < staffableCount(bt);
     // Fehlt nur der Platz und nicht das Material, bringt eine Hütte dort mehr als irgendwo sonst
