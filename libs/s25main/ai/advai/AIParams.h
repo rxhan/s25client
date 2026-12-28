@@ -172,6 +172,7 @@ struct AIParams
     int advanceStrengthPct = 130; // und nur, wenn sie im Vergleich zum stärksten Gegner so stark ist
     int concentrateSoldiers = 1;  // bei Übermacht entbehrliche Gebäude an der Front aufgeben
     int freeHinterland = 40; // ... und bei Übermacht im Hinterland, wenn höchstens so viel Land verloren geht, 0 = aus
+    int thinHinterland = 300;      // ... und so viel ohne Übermacht, wenn Soldaten für die Front fehlen, 0 = aus
     int dominantStrengthPct = 300; // ab dieser Übermacht genügt für Angriffe dominantAttackPct, 0 = aus
     int dominantAttackPct = 90;
     int dominantHinterland = 150; // ... und im Hinterland darf so viel Land samt Betrieben verloren gehen, 0 = aus
@@ -568,6 +569,7 @@ private:
         getI("advanceStrengthPct", p.advanceStrengthPct);
         getI("concentrateSoldiers", p.concentrateSoldiers);
         getI("freeHinterland", p.freeHinterland);
+        getI("thinHinterland", p.thinHinterland);
         getI("dominantStrengthPct", p.dominantStrengthPct);
         getI("dominantAttackPct", p.dominantAttackPct);
         getI("dominantHinterland", p.dominantHinterland);

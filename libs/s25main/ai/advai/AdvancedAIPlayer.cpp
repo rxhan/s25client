@@ -3602,11 +3602,15 @@ void AdvancedAIPlayer::concentrateSoldiers()
       P.dominantHinterland > 0
       && (frontOverseas
           || (P.dominantStrengthPct > 0 && strength && static_cast<int>(*strength) >= P.dominantStrengthPct));
-    const int maxHinterlandLoss = enemyCanLand() ? 0 : (isDominant ? P.dominantHinterland : P.freeHinterland);
+    const bool superior = isSuperior();
+    // An einer dünn besetzten Front fällt ein Gebäude nach dem anderen, während im Hinterland Soldaten allein sitzen
+    const bool isThin = P.thinHinterland > 0 && !superior && !frontOverseas && soldiersScarce() && hasNearFront();
+    const int ownLimit = isThin ? P.thinHinterland : P.freeHinterland;
+    const int maxHinterlandLoss = enemyCanLand() ? 0 : (isDominant ? P.dominantHinterland : ownLimit);
     const bool isCalm = currentGF_ - lastAttackGF_ >= kMaxCalmGF;
     const bool freeHinterland = maxHinterlandLoss > 0;
     if(AIParams::get().concentrateSoldiers == 0 || currentGF_ < nextConcentrationGF_ || (!isCalm && !freeHinterland)
-       || (hasEnemyOnlyBySea() && !frontOverseas) || !isSuperior() || hasIdleArmy())
+       || (hasEnemyOnlyBySea() && !frontOverseas) || (!superior && !isThin) || hasIdleArmy())
         return;
     nextConcentrationGF_ = currentGF_ + kWaitGF;
     const nobMilitary* cheapest = nullptr;
