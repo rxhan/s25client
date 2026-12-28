@@ -237,6 +237,9 @@ struct AIParams
     int noForestersAtClearing = 1; // ... und dort keine Förster, die den Wald wieder aufforsten
     int siteClearers = 3;          // so viele Hütten je Art machen Plätze für Militärgebäude frei, 0 = aus
     int movingHutBoards = 100; // ab so vielen übrigen Brettern zieht dafür notfalls eine andere Hütte um, 0 = aus
+    // Ist kein weiteres Militärgebäude möglich, auch an Fahnen bauen, von denen keine neue Straße wegführt, 0 = aus
+    int useConnectedFlags = 1;
+    int clearWayFirst = 1;            // versperren Bäume den einzigen Ausweg, zuerst nur diese fällen, 0 = aus
     int movingHutBoardsHemmedIn = 12; // ... wenn ohne Rodung gar kein Militärgebäude mehr möglich ist, 0 = aus
     int giveUpForesterHemmedIn = 1; // ... und ein Förster macht dafür Platz, wenn sonst keine Hütte an den Wald passt
     int giveUpForMilitary = 1;      // ... und Betriebe weichen, wenn sonst nirgends Platz ist
@@ -607,6 +610,8 @@ private:
         getI("movingHutBoards", p.movingHutBoards);
         getI("giveUpForesterHemmedIn", p.giveUpForesterHemmedIn);
         getI("movingHutBoardsHemmedIn", p.movingHutBoardsHemmedIn);
+        getI("clearWayFirst", p.clearWayFirst);
+        getI("useConnectedFlags", p.useConnectedFlags);
         getI("giveUpForMilitary", p.giveUpForMilitary);
         getI("pauseHemmedForester", p.pauseHemmedForester);
         getI("boardsForSoldiers", p.boardsForSoldiers);

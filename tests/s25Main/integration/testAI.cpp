@@ -4384,6 +4384,74 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIExpandsBeyondOutpostWithFewSoldiers, DistantMi
     BOOST_TEST(runUntilExpanded(20000));
 }
 
+// The flag is already part of a road, so it doesn't matter that there is no space for another one
+BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsAtConnectedFlag, SingleMilitarySiteFixture)
+{
+    const MapPoint flagPos = world.getNeighbour(sitePos, Direction::SouthEast);
+    world.SetFlag(flagPos, curPlayer);
+    world.BuildRoad(curPlayer, false, flagPos, std::vector<Direction>(7, Direction::West));
+    // This keeps the road in use
+    BOOST_TEST_REQUIRE(BuildingFactory::createBuilding(
+      world, BuildingType::Sawmill, world.makeMapPoint(hqPos + Position(6, 2)), curPlayer, Nation::Romans));
+    world.BuildRoad(curPlayer, false, flagPos, std::vector<Direction>(2, Direction::SouthWest));
+    // Nowhere else is any space left
+    for(const MapPoint pt : world.getPointsInRadius(sitePos, 3))
+    {
+        if(!world.getNode(pt).obj && !world.isOnRoad(pt))
+            world.setNO(pt, new noStaticObject(pt, 500));
+    }
+    world.initAfterLoad();
+    BOOST_TEST_REQUIRE(world.getBQ(sitePos, curPlayer) >= BuildingQuality::Hut);
+    BOOST_TEST(runUntilExpanded(20000));
+}
+
+namespace {
+/// The only way out leads across a narrow land bridge blocked by trees
+struct TreesOnLandBridgeFixture : SingleMilitarySiteFixture
+{
+    const MapPoint treePos;
+
+    TreesOnLandBridgeFixture() : treePos(world.makeMapPoint(hqPos + Position(4, 0)))
+    {
+        const auto water = getWaterTerrain(world.getDescription());
+        RTTR_FOREACH_PT(MapPoint, world.getSize())
+        {
+            if(pt.y != hqPos.y && pt.x >= hqPos.x + 3 && pt.x <= hqPos.x + 5)
+                world.getNodeWriteable(pt).t1 = world.getNodeWriteable(pt).t2 = water;
+        }
+        for(const MapPoint pt : {treePos, world.getNeighbour(treePos, Direction::SouthEast)})
+            world.setNO(pt, new noTree(pt, 0, 3));
+        world.initAfterLoad();
+        BOOST_TEST_REQUIRE(world.getBQ(sitePos, curPlayer) >= BuildingQuality::Hut);
+    }
+};
+} // namespace
+
+// Without the way out the game is lost, so another building has to make room for the woodcutter
+BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpBuildingForWayOut, TreesOnLandBridgeFixture)
+{
+    const MapPoint farmPos = world.makeMapPoint(hqPos + Position(1, -3));
+    for(const auto& bld :
+        {std::make_pair(BuildingType::Farm, Position(1, -3)), std::make_pair(BuildingType::Sawmill, Position(-4, 0)),
+         std::make_pair(BuildingType::Woodcutter, Position(-2, -3)),
+         std::make_pair(BuildingType::Woodcutter, Position(-2, 3))})
+    {
+        BOOST_TEST_REQUIRE(BuildingFactory::createBuilding(world, bld.first, world.makeMapPoint(hqPos + bld.second),
+                                                           curPlayer, Nation::Romans));
+    }
+    world.BuildRoad(curPlayer, false, world.getNeighbour(farmPos, Direction::SouthEast),
+                    std::vector<Direction>(3, Direction::SouthWest));
+    world.initAfterLoad();
+    for(const MapPoint pt : world.getPointsInRadius(treePos, 6))
+    {
+        if(pt.x < treePos.x && !world.getNode(pt).obj && world.getBQ(pt, curPlayer) >= BuildingQuality::Hut)
+            world.setNO(pt, new noStaticObject(pt, 500));
+    }
+    world.initAfterLoad();
+    BOOST_TEST(runUntilExpanded(40000));
+    BOOST_TEST((world.getNO(farmPos)->getType() != NodalObjectType::Building));
+}
+
 // The only road from there would lead across the building itself
 BOOST_FIXTURE_TEST_CASE(AdvancedAIAvoidsSiteBlockingItsOwnRoad, SingleMilitarySiteFixture)
 {

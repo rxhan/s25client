@@ -291,9 +291,79 @@ void AdvancedAIPlayer::clearMilitarySites(bool foundMilitarySite)
     blockingTrees_ = trees;
     keepWayClear(treesOnWay);
 
+    if(isHemmedIn() && AIParams::get().clearWayFirst != 0 && !treesOnWay.empty())
+    {
+        clearOnlyWay(treesOnWay);
+        return;
+    }
     clearObstacles(BuildingType::Woodcutter, trees, blockedByTree, maxHuts);
     clearObstacles(BuildingType::Quarry, granite, blockedByGranite, maxHuts);
     giveUpBlockingBuilding(sites);
+}
+
+/// Mindestens so viele versperrte Plätze muss eine Hütte erreichen, damit sie sich dort lohnt
+constexpr int kMinValue = 3;
+constexpr unsigned kWoodcutterRadius = 6;
+
+void AdvancedAIPlayer::clearOnlyWay(const std::vector<MapPoint>& treesOnWay)
+{
+    // Ein einziger Baum in einer Engstelle hält alles auf, andere Plätze helfen dann nicht
+    if(fellTrees(treesOnWay))
+        return;
+    // Auch auf den Plätzen für die Hütte stehen womöglich Bäume, die eine andere Hütte erreicht
+    std::vector<MapPoint> treesOnSpots;
+    for(const MapPoint tree : treesOnWay)
+    {
+        for(const MapPoint spot : collectPoints(tree, kWoodcutterRadius))
+        {
+            const MapPoint flag = gwb.getNeighbour(spot, Direction::SouthEast);
+            if(!aii.isOwnTerritory(spot) || !isBuildableWithoutObstacles(spot) || isCutOff(flag))
+                continue;
+            for(const MapPoint pt : {spot, flag})
+                if(gwb.getNO(pt)->getType() == NodalObjectType::Tree)
+                    treesOnSpots.push_back(pt);
+        }
+    }
+    fellTrees(treesOnSpots);
+}
+
+bool AdvancedAIPlayer::fellTrees(const std::vector<MapPoint>& trees)
+{
+    if(trees.empty())
+        return false;
+    const auto reachesTree = [&](MapPoint pt) {
+        return helpers::containsIf(trees,
+                                   [&](MapPoint tree) { return gwb.calcDistance(pt, tree) <= kWoodcutterRadius; });
+    };
+    if(helpers::containsIf(positionsOf(BuildingType::Woodcutter), reachesTree))
+        return true;
+    std::vector<int> values(static_cast<std::size_t>(gwb.getWidth()) * gwb.getHeight(), 0);
+    std::vector<MapPoint> obstacles;
+    for(const MapPoint tree : trees)
+    {
+        int& value = values[gwb.getIdx(tree)];
+        if(value == 0)
+            obstacles.push_back(tree);
+        value += kMinValue;
+    }
+    if(clearObstacles(BuildingType::Woodcutter, obstacles, values, 1) || currentGF_ < nextGiveUpGF_)
+        return true;
+    // Bleibt kein Platz, muss dort ein anderer Betrieb weichen
+    for(const BuildingType bt : {BuildingType::Forester, BuildingType::Fishery, BuildingType::Hunter,
+                                 BuildingType::Well, BuildingType::Quarry, BuildingType::Farm})
+    {
+        const auto& buildings = aii.getBuildings(bt);
+        const auto it = std::find_if(buildings.begin(), buildings.end(),
+                                     [&](const nobUsual* bld) { return reachesTree(bld->getPos()); });
+        if(it == buildings.end())
+            continue;
+        constexpr unsigned kInterval = 6000; // Feuer und Bau der neuen Hütte brauchen Zeit
+        nextGiveUpGF_ = currentGF_ + kInterval;
+        vacatedSite_ = (*it)->getPos();
+        aii.DestroyBuilding(*it);
+        return true;
+    }
+    return false;
 }
 
 void AdvancedAIPlayer::giveUpBlockingBuilding(const std::vector<MapPoint>& sites)
@@ -445,9 +515,6 @@ void AdvancedAIPlayer::giveUpSurplusOf(const std::vector<BuildingType>& types)
         return;
     }
 }
-
-/// Mindestens so viele versperrte Plätze muss eine Hütte erreichen, damit sie sich dort lohnt
-constexpr int kMinValue = 3;
 
 std::optional<MapPoint> AdvancedAIPlayer::clearObstacles(BuildingType bt, std::vector<MapPoint> obstacles,
                                                          const std::vector<int>& numBlockedSites, int maxHuts)
