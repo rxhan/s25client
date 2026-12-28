@@ -381,8 +381,19 @@ struct AIParams
     /// Einmalig (lazy) geladene Instanz.
     static const AIParams& get()
     {
-        static const AIParams inst = load();
-        return inst;
+        // Für Duelle: eigene Werte je Spieler aus RTTR_AI_PARAMS_P<n>, sonst aus RTTR_AI_PARAMS
+        static const std::array<AIParams, MAX_PLAYERS> inst = [] {
+            std::array<AIParams, MAX_PLAYERS> all;
+            for(unsigned i = 0; i < MAX_PLAYERS; ++i)
+                all[i] = load(i);
+            return all;
+        }();
+        return inst[current()];
+    }
+    static unsigned& current()
+    {
+        static unsigned player = 0;
+        return player;
     }
 
 private:
@@ -393,13 +404,15 @@ private:
         return result;
     }
 
-    static AIParams load()
+    static AIParams load(unsigned player)
     {
         AIParams p;
         // Gilt auch ohne Datei
         p.playerTeamTrade.fill(p.teamTrade);
         p.playerTeamAttack.fill(p.teamAttack);
-        const char* path = std::getenv("RTTR_AI_PARAMS");
+        const char* path = std::getenv(("RTTR_AI_PARAMS_P" + std::to_string(player)).c_str());
+        if(!path)
+            path = std::getenv("RTTR_AI_PARAMS");
         if(!path)
             return p;
         std::ifstream f(path);

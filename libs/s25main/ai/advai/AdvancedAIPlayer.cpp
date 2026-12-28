@@ -194,6 +194,7 @@ AdvancedAIPlayer::AdvancedAIPlayer(unsigned char playerId, const GameWorldBase& 
 void AdvancedAIPlayer::runGF(unsigned gf, bool gfisnwf)
 {
     currentGF_ = gf;
+    AIParams::current() = playerId;
 
     if(surrendered_)
         return;
