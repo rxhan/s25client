@@ -25,12 +25,19 @@ if not a.auswerten:
     for n, w in V.items(): open(os.path.join(a.out, n + '.par'), 'w').write('\n'.join(w) + '\n')
     T = [(n, m, s, p) for s in a.saaten for m in a.maps for n in V for p in (0, 1)]
     with ThreadPoolExecutor(a.jobs) as e: list(e.map(lauf, T))
-E = {n: [0, 0, 0] for n in V}
+# Oft gewinnt derselbe Startplatz mit und ohne Änderung. Erst das Paar mit vertauschten Seiten zeigt einen Unterschied.
+D = {n: {} for n in V}
 for f in os.listdir(a.out):
     if not f.endswith('.json'): continue
-    n, _, _, p = f[:-5].split('__')
-    if n not in E: continue
+    n, k, s, p = f[:-5].split('__')
+    if n not in D: continue
     w = json.load(open(os.path.join(a.out, f))).get('winner')
-    E[n][0 if w == int(p) else 1 if w in (0, 1) else 2] += 1
-for n, (s, v, o) in sorted(E.items(), key=lambda x: -(x[1][0] - x[1][1]) / math.sqrt(max(1, x[1][0] + x[1][1]))):
-    print(f'{n:28} {s:4}:{v:<4} offen {o:3}  z={(s - v) / math.sqrt(max(1, s + v)):+.1f}  {" ".join(V[n])}')
+    D[n].setdefault((k, s), {})[p] = (1 if w == int(p) else -1) if w in (0, 1) else 0
+Z = []
+for n, d in D.items():
+    e = [x for v in d.values() for x in v.values()]
+    paare = [sum(v.values()) for v in d.values() if len(v) == 2]
+    z = sum(paare) / math.sqrt(max(1, sum(x * x for x in paare)))
+    Z.append((z, n, e.count(1), e.count(-1), e.count(0), len(paare), sum(x > 0 for x in paare), sum(x < 0 for x in paare)))
+for z, n, s, v, o, k, g, l in sorted(Z, reverse=True):
+    print(f'{n:20} {s:4}:{v:<4} offen {o:3}  Paare {k:4}, besser {g:3}, schlechter {l:3}  z={z:+.1f}  {" ".join(V[n])}')
