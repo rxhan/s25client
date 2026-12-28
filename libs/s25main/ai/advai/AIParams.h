@@ -343,10 +343,11 @@ struct AIParams
     int shipwrightFirst = 1;    // 1 = Hammer für den ersten Schiffsbauer vor anderem Werkzeug, 0 = der Reihe nach
     int shipyardClearing =
       1; // 1 = ist am Hafen alles verbaut, weicht ein mehrfach vorhandener Betrieb der Werft, 0 = aus
-    int shortHarborRoads = 4;  // so lang darf die Straße zu Hafen und Werft ohne Platz für eine weitere Fahne sein
-    int shipSpotsAtYard = 3;   // so viele freie Uferplätze braucht eine Werft am Hafen in Reichweite, 0 = beliebig
-    int harborSpotWeight = 80; // Zuschlag für Militärgebäude, die den ersten Hafenplatz einnehmen
-    int colonyWeight = 60;     // Zuschlag für Militärgebäude in Kolonien, sonst bleiben sie beim Hafen stehen
+    int shortHarborRoads = 4;    // so lang darf die Straße zu Hafen und Werft ohne Platz für eine weitere Fahne sein
+    int shortMilitaryRoads = 15; // ebenso zu Militärgebäuden, zu denen sonst gar keine Straße führt, 0 = aus
+    int shipSpotsAtYard = 3;     // so viele freie Uferplätze braucht eine Werft am Hafen in Reichweite, 0 = beliebig
+    int harborSpotWeight = 80;   // Zuschlag für Militärgebäude, die den ersten Hafenplatz einnehmen
+    int colonyWeight = 60;       // Zuschlag für Militärgebäude in Kolonien, sonst bleiben sie beim Hafen stehen
     int maxShips = 6;
     int maxShipsBySea = 12;  // ... wenn der Gegner nur per Schiff erreichbar ist
     int harborGarrison = 24; // so viele Soldaten sollen am Hafen für Seeangriffe Platz haben
@@ -724,6 +725,7 @@ private:
         getI("shipwrightFirst", p.shipwrightFirst);
         getI("shipyardClearing", p.shipyardClearing);
         getI("shortHarborRoads", p.shortHarborRoads);
+        getI("shortMilitaryRoads", p.shortMilitaryRoads);
         getI("shipSpotsAtYard", p.shipSpotsAtYard);
         getI("harborSpotWeight", p.harborSpotWeight);
         getI("colonyWeight", p.colonyWeight);
