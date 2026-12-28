@@ -3239,7 +3239,10 @@ bool AdvancedAIPlayer::planConnection(MapPoint bldFlag, std::vector<Direction>& 
     const auto* building = gwb.getSpecObj<noBaseBuilding>(buildingPos);
     const bool isMilitary = newBuilding ? BuildingProperties::isMilitary(*newBuilding) :
                                           building && BuildingProperties::isMilitary(building->getBuildingType());
-    return !allowShortRoads && !isHarborOrShipyard && isMilitary && maxShortRoad > 0
+    // Solange anderswo noch neues Land zu haben ist, sind die langsamen Wege die Mühe nicht wert
+    constexpr unsigned kStalledGF = 3600;
+    const bool isStalled = !newBuilding || currentGF_ > lastMilitarySiteGF_ + kStalledGF;
+    return !allowShortRoads && !isHarborOrShipyard && isMilitary && isStalled && maxShortRoad > 0
            && planConnection(bldFlag, outRoute, outTarget, outJunction, std::min(radius, maxShortRoad), newBuilding,
                              true);
 }
