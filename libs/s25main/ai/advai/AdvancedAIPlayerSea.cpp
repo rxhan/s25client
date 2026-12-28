@@ -448,7 +448,8 @@ void AdvancedAIPlayer::runSea()
     if(isIslandFull || numMilitary() >= (hasEnemyOnlyBySea() ? P.seaMinMilitary : P.seaMinMilitaryLand))
         buildOnHarborSpot();
     // Auf kleinen Inseln nicht auf den fertigen Hafen warten, sonst ist der letzte Platz für die Werft weg
-    if(shipyardSpot_.isValid() && hasHarborForShipyardSpot() && placeAt(BuildingType::Shipyard, shipyardSpot_))
+    if(shipyardSpot_.isValid() && canUseBq(aii.getBuildingQuality(shipyardSpot_), BuildingQuality::House)
+       && hasHarborForShipyardSpot() && placeAt(BuildingType::Shipyard, shipyardSpot_))
     {
         shipyardSpot_ = MapPoint::invalid();
         clearedShipyardSpotUntil_ = 0;
@@ -821,6 +822,71 @@ void AdvancedAIPlayer::reserveShipyardSpot()
             }
         }
     }
+    if(isFirst && !shipyardSpot_.isValid())
+        clearForestForShipyard();
+}
+
+void AdvancedAIPlayer::clearForestForShipyard()
+{
+    const int maxHuts = AIParams::get().shipyardForestHuts;
+    constexpr unsigned kInterval = 500;
+    if(maxHuts <= 0 || !openingPlaced_ || !aii.canBuildBuildingtype(BuildingType::Shipyard))
+        return;
+    if(currentGF_ < nextShipyardForestGF_)
+    {
+        if(forestShipyardSpot_.isValid() && aii.isOwnTerritory(forestShipyardSpot_))
+            shipyardSpot_ = forestShipyardSpot_;
+        return;
+    }
+    nextShipyardForestGF_ = currentGF_ + kInterval;
+    forestShipyardSpot_ = MapPoint::invalid();
+    const std::size_t numNodes = static_cast<std::size_t>(gwb.getWidth()) * gwb.getHeight();
+    std::vector<int> blockedByTree(numNodes, 0);
+    std::vector<MapPoint> trees;
+    std::vector<MapPoint> treesOnSpot;
+    for(const MapPoint harborPos : positionsOf(BuildingType::HarborBuilding))
+    {
+        const HarborId harborId = gwb.getHarborPointID(harborPos);
+        if(!helpers::contains(usefulHarbors_, harborId) || !onSameLand(harborPos, startPositions_[playerId]))
+            continue;
+        for(const MapPoint pt : collectPoints(harborPos, kMaxShipyardRadius))
+        {
+            const auto obstacles = obstaclesToHouse(pt);
+            if(!obstacles || obstacles->empty() || isCutOff(gwb.getNeighbour(pt, Direction::SouthEast))
+               || helpers::containsIf(*obstacles, [&](const MapPoint cur) { return !isWoodTree(cur); })
+               || !isShipyardAtHarbor(pt, harborId) || !isShoreInReachOfShipyard(pt))
+                continue;
+            // Je weniger im Weg steht, desto eher ist der Platz frei
+            constexpr int kValue = 36;
+            const auto numTrees = static_cast<int>(obstacles->size());
+            for(const MapPoint tree : *obstacles)
+            {
+                int& value = blockedByTree[gwb.getIdx(tree)];
+                if(value == 0)
+                    trees.push_back(tree);
+                value += kValue / (numTrees * numTrees);
+            }
+            if(!forestShipyardSpot_.isValid() || obstacles->size() < treesOnSpot.size())
+            {
+                forestShipyardSpot_ = pt;
+                treesOnSpot = *obstacles;
+            }
+        }
+    }
+    shipyardSpot_ = forestShipyardSpot_;
+    if(!shipyardSpot_.isValid() || clearObstacles(BuildingType::Woodcutter, trees, blockedByTree, maxHuts)
+       || total(BuildingType::Woodcutter) < staffableCount(BuildingType::Woodcutter))
+        return;
+    // Ohne Schiff wartet am Hafen alles, also muss notfalls ein anderer Holzfäller umziehen
+    const auto reachesSpot = [&](const MapPoint hut) {
+        constexpr unsigned kWorkRadius = 6;
+        return helpers::containsIf(treesOnSpot,
+                                   [&](const MapPoint tree) { return gwb.calcDistance(hut, tree) <= kWorkRadius; });
+    };
+    if(helpers::containsIf(positionsOf(BuildingType::Woodcutter), reachesSpot))
+        return;
+    const auto& huts = aii.getBuildings(BuildingType::Woodcutter);
+    freeAxeOfWorst(std::vector<const nobUsual*>(huts.begin(), huts.end()));
 }
 
 std::vector<HarborId> AdvancedAIPlayer::harborsToEnemyAtSeparateSea() const
