@@ -304,8 +304,33 @@ bool AdvancedAIPlayer::isReservedForHarbor(BuildingType bt, MapPoint pt) const
     return std::any_of(usefulHarbors_.begin(), usefulHarbors_.end(), [&](const HarborId harborId) {
         const MapPoint spot = gwb.getHarborPoint(harborId);
         return (gwb.calcDistance(pt, spot) <= radius || ruinsHarborGround(gwb, bt, pt, spot))
-               && isFreeHarborSpot(harborId);
+               && isFreeHarborSpot(harborId) && !isGivenUpForAdvance(harborId)
+               && !(BuildingProperties::isMilitary(bt) && yieldsToAdvance(harborId));
     });
+}
+
+bool AdvancedAIPlayer::yieldsToAdvance(HarborId harborId) const
+{
+    // Liegt der Platz im einzigen Durchgang zum Gegner, kommt die wartende Armee sonst nie an ihm vorbei
+    return AIParams::get().advanceOverHarborSpots != 0 && isFrontBlocked_ && !aii.getHarbors().empty() && hasIdleArmy()
+           && onSameLand(gwb.getHarborPoint(harborId), startPositions_[playerId])
+           && bridgeheadBuildings(harborId) == 0;
+}
+
+bool AdvancedAIPlayer::isGivenUpForAdvance(HarborId harborId) const
+{
+    if(helpers::contains(givenUpHarbors_, harborId))
+        return true;
+    const MapPoint spot = gwb.getHarborPoint(harborId);
+    if(AIParams::get().advanceOverHarborSpots == 0 || !isFrontBlocked_ || aii.getHarbors().empty()
+       || !onSameLand(spot, startPositions_[playerId]))
+        return false;
+    const bool hasMilitary = helpers::containsIf(collectPoints(spot, 2), [&](const MapPoint pt) {
+        const auto* building = gwb.getSpecObj<noBaseBuilding>(pt);
+        return building && building->getPlayer() == playerId
+               && BuildingProperties::isMilitary(building->getBuildingType());
+    });
+    return hasMilitary && bridgeheadBuildings(harborId) == 0;
 }
 
 bool AdvancedAIPlayer::hasEnoughSitesOverseas() const
@@ -331,7 +356,7 @@ bool AdvancedAIPlayer::isNeededForHarbor(MapPoint pt) const
         return true;
     return std::any_of(usefulHarbors_.begin(), usefulHarbors_.end(), [&](const HarborId harborId) {
         const MapPoint spot = gwb.getHarborPoint(harborId);
-        if(gwb.calcDistance(pt, spot) > 1 || !isFreeHarborSpot(harborId))
+        if(gwb.calcDistance(pt, spot) > 1 || !isFreeHarborSpot(harborId) || isGivenUpForAdvance(harborId))
             return false;
         // Große Gebäude belegen auch die drei Punkte links und oben. Rechts und links unten verhindern
         // Flaggen jedes Gebäude, dort darf deshalb kein Weg entlang. Frei bleibt nur die Hafenflagge
@@ -345,7 +370,7 @@ bool AdvancedAIPlayer::isNextToHarborFlag(MapPoint pt) const
         return true;
     return std::any_of(usefulHarbors_.begin(), usefulHarbors_.end(), [&](const HarborId harborId) {
         const MapPoint flagPos = gwb.getNeighbour(gwb.getHarborPoint(harborId), Direction::SouthEast);
-        return gwb.calcDistance(pt, flagPos) == 1 && isFreeHarborSpot(harborId);
+        return gwb.calcDistance(pt, flagPos) == 1 && isFreeHarborSpot(harborId) && !isGivenUpForAdvance(harborId);
     });
 }
 
@@ -477,7 +502,7 @@ void AdvancedAIPlayer::clearHarborSpots()
     {
         const MapPoint spot = gwb.getHarborPoint(harborId);
         if(!aii.isOwnTerritory(spot) || !isFreeHarborSpot(harborId)
-           || aii.getBuildingQuality(spot) == BuildingQuality::Harbor)
+           || aii.getBuildingQuality(spot) == BuildingQuality::Harbor || isGivenUpForAdvance(harborId))
             continue;
         // Bis dorthin reicht auch die Umgebung der Hafenflagge
         for(const MapPoint pt : collectPoints(spot, 2))

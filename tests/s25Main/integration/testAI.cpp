@@ -3932,6 +3932,110 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpCatapultWithoutTarget, CatapultFixture)
     BOOST_TEST(exists(usefulPos));
 }
 
+namespace {
+/// An army that has to pass a barrier between the own building in the west and the enemy in the east
+struct PassageFixture : FrontFixture
+{
+    const MapPoint frontPos, enemyPos;
+
+    PassageFixture()
+        : FrontFixture(400), frontPos(world.makeMapPoint(hqPos + Position(12, 0))),
+          enemyPos(world.makeMapPoint(hqPos + Position(26, 0)))
+    {
+        GoodsAndPeopleCounts goods;
+        goods.people[Job::General] = 100;
+        world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
+        addMilitary(BuildingType::Barracks, frontPos, curPlayer, 2, 4);
+        addMilitary(BuildingType::Barracks, enemyPos, curPlayer + 1, 1, 0);
+    }
+    /// Shallow water that can be crossed on roads only
+    void addFord(int x)
+    {
+        const auto water = world.getDescription().terrain.find(
+          [](const TerrainDesc& t) { return t.kind == TerrainKind::Water && t.is(ETerrain::Shippable); });
+        for(MapPoint pt(world.makeMapPoint(hqPos + Position(x, 0)).x, 0); pt.y < world.getHeight(); ++pt.y)
+        {
+            world.getNodeWriteable(pt).t1 = world.getNodeWriteable(pt).t2 = water;
+            world.getNodeWriteable(world.getNeighbour(pt, Direction::East)).t1 = water;
+        }
+        start();
+    }
+    /// Only this building is not covered by rocks
+    MapPoint addRocksAround(const BuildingType bt)
+    {
+        MapPoint gapPos = world.makeMapPoint(hqPos + Position(16, 0));
+        // Otherwise there would be a way past it over its flag
+        if(world.getNeighbour(gapPos, Direction::SouthEast).x == gapPos.x)
+            ++gapPos.y;
+        BuildingFactory::createBuilding(world, bt, gapPos, curPlayer, Nation::Romans);
+        for(MapPoint pt(gapPos.x, 0); pt.y < world.getHeight(); ++pt.y)
+        {
+            if(pt != gapPos)
+            {
+                world.destroyNO(pt, false);
+                world.setNO(pt, new noStaticObject(pt, 500));
+            }
+        }
+        start();
+        return gapPos;
+    }
+    void start()
+    {
+        world.initAfterLoad();
+        world.setVisibility(enemyPos, curPlayer, Visibility::Visible);
+        BOOST_TEST_REQUIRE(!hasWay());
+    }
+    bool hasWay() const
+    {
+        return world
+          .findHumanPath(world.getNeighbour(frontPos, Direction::SouthEast),
+                         world.getNeighbour(enemyPos, Direction::SouthEast), MAX_ATTACKING_RUN_DISTANCE)
+          .hasValue();
+    }
+};
+} // namespace
+
+// Soldiers cross shallow water on roads only, and the enemy has no road here
+BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsRoadThroughFordForArmy, PassageFixture)
+{
+    // Otherwise it would build a road to a building over there
+    const auto mountain =
+      world.getDescription().terrain.find([](const TerrainDesc& t) { return t.is(ETerrain::Mineable); });
+    for(int x = 17; x < 25; ++x)
+    {
+        for(MapPoint pt(world.makeMapPoint(hqPos + Position(x, 0)).x, 0); pt.y < world.getHeight(); ++pt.y)
+            world.getNodeWriteable(pt).t1 = world.getNodeWriteable(pt).t2 = mountain;
+    }
+    addFord(16);
+    BOOST_TEST(runUntil(8000, [&] { return hasWay(); }));
+}
+
+BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsCatapultsAgainstBuildingAtFord, PassageFixture)
+{
+    // The land there belongs to the enemy
+    addFord(22);
+    const auto& sites = world.getPlayer(curPlayer).getBuildingRegister().getBuildingSites();
+    // A single one would take too long
+    BOOST_TEST(runUntil(10000, [&] {
+        return std::count_if(
+                 sites.begin(), sites.end(),
+                 [](const noBuildingSite* site) { return site->getBuildingType() == BuildingType::Catapult; })
+               > 1;
+    }));
+}
+
+BOOST_FIXTURE_TEST_CASE(AdvancedAIDestroysOwnBuildingInPassage, PassageFixture)
+{
+    const MapPoint gapPos = addRocksAround(BuildingType::Well);
+    BOOST_TEST(runUntil(15000, [&] { return !world.getSpecObj<noBuilding>(gapPos); }));
+}
+
+BOOST_FIXTURE_TEST_CASE(AdvancedAIKeepsStorehouseInPassage, PassageFixture)
+{
+    const MapPoint gapPos = addRocksAround(BuildingType::Storehouse);
+    BOOST_TEST(!runUntil(15000, [&] { return !world.getSpecObj<noBuilding>(gapPos); }));
+}
+
 // On crowded roads tools must not wait behind bulk goods
 BOOST_FIXTURE_TEST_CASE(AdvancedAICarriesToolsFirst, FrontFixture)
 {

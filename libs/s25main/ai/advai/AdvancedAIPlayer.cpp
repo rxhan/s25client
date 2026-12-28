@@ -631,6 +631,15 @@ std::vector<unsigned> AdvancedAIPlayer::walkDistancesToEnemy() const
         return player != playerId && gwb.getPlayer(player).isUsed() && !gwb.getPlayer(player).isDefeated()
                && aii.isPlayerAttackable(player);
     };
+    // Hinter Wasser oder Felsen kann der Weg von der Grenze bis zum Gebäude für einen Angriff zu weit sein
+    if(isFrontBlocked_)
+    {
+        std::vector<MapPoint> flags;
+        for(const nobBaseMilitary* target : findLandTargets())
+            flags.push_back(target->getFlagPos());
+        if(!flags.empty())
+            return walkDistancesFrom(std::move(flags));
+    }
     std::vector<MapPoint> sources;
     // Nur was der Spieler gesehen hat: im Nebel der zuletzt bekannte Besitzer
     RTTR_FOREACH_PT(MapPoint, gwb.getSize())
@@ -2850,7 +2859,7 @@ bool AdvancedAIPlayer::pruneDeadRoadBranch(const noFlag& startFlag, Direction ex
 {
     if(startFlag.getPlayer() != playerId)
         return false;
-    if(startFlag.getNumWares() > 0)
+    if(startFlag.getNumWares() > 0 || helpers::contains(fordFlags_, startFlag.getPos()))
         return false;
 
     const MapPoint attached = gwb.getNeighbour(startFlag.getPos(), Direction::NorthWest);
@@ -3290,6 +3299,7 @@ MapPoint AdvancedAIPlayer::nearestWarehouseFlag(MapPoint from) const
 // ===========================================================================
 void AdvancedAIPlayer::runExpansion()
 {
+    updateFrontAccess();
     reserveShipyardSpot();
     retireSafeInlandMilitary();
     relocateSoldiers();
@@ -3297,6 +3307,7 @@ void AdvancedAIPlayer::runExpansion()
     giveUpNeedlessLookoutTower();
     buildLookoutTower();
     manageCatapults();
+    openBlockedPassage();
     buildSiegeCatapults();
 
     // Bis zu N MilitÃ¤rgebÃ¤ude pro Tick (Territorium schneller ausdehnen) â€“ tunebar.
@@ -3751,17 +3762,25 @@ void AdvancedAIPlayer::buildSiegeCatapults()
     // Verbaut der Gegner den einzigen Zugang mit einem Gebäude, kann ihn niemand mehr zu Fuß angreifen. Steht es nicht
     // mehr, ist der Weg wieder frei
     constexpr unsigned kNoContactGF = 12000;
-    const int maxCatapults = AIParams::get().siegeCatapults;
-    if(maxCatapults <= 0 || currentGF_ < std::max(lastContactGF_, lastAttackGF_) + kNoContactGF || !isSuperior()
-       || !aii.canBuildBuildingtype(BuildingType::Catapult) || !aii.canBuildCatapult()
+    // Ist das Gebäude bekannt, das im Weg steht, gibt es nichts abzuwarten
+    const bool isBlocked = blockedPassage_.isValid();
+    const int maxSites = isBlocked ? 3 : 1;
+    const int maxCatapults = isBlocked ? 2 * AIParams::get().siegeCatapults : AIParams::get().siegeCatapults;
+    if(maxCatapults <= 0 || (!isBlocked && currentGF_ < std::max(lastContactGF_, lastAttackGF_) + kNoContactGF)
+       || !isSuperior() || !aii.canBuildBuildingtype(BuildingType::Catapult) || !aii.canBuildCatapult()
        || !canAfford(BuildingType::Catapult)
-       || countSites(BuildingType::Catapult) + countPendingSites(BuildingType::Catapult) > 0)
+       || countSites(BuildingType::Catapult) + countPendingSites(BuildingType::Catapult) >= maxSites)
         return;
     std::vector<MapPoint> targets;
-    for(const nobBaseMilitary* target : findLandTargets())
+    if(isBlocked)
+        targets.push_back(blockedPassage_);
+    else
     {
-        if(BuildingProperties::isMilitary(target->getBuildingType()))
-            targets.push_back(target->getPos());
+        for(const nobBaseMilitary* target : findLandTargets())
+        {
+            if(BuildingProperties::isMilitary(target->getBuildingType()))
+                targets.push_back(target->getPos());
+        }
     }
     const auto& catapults = aii.getBuildings(BuildingType::Catapult);
     const auto numInRange = std::count_if(catapults.begin(), catapults.end(), [&](const nobUsual* catapult) {
@@ -4044,6 +4063,8 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
     };
     const unsigned maxEnemyDistance = advance ? maxSpearheadDistance(enemyDistances) : 0;
     const unsigned maxCutOffDistance = joinLand ? maxSpearheadDistance(cutOffDistances) : 0;
+    const bool longRoadToEnemy = advance && AIParams::get().longRoadsToEnemy != 0;
+    constexpr int kSpearheadScore = 10000;
     const auto isNearGap = [&](MapPoint pt) {
         const unsigned distance = joinLand ? cutOffDistances[gwb.getIdx(pt)] : UINT_MAX;
         return distance != UINT_MAX && distance <= maxCutOffDistance;
@@ -4386,7 +4407,7 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
                 if(closesGap)
                     score = 20000 - 8 * static_cast<int>(cutOffDistances[gwb.getIdx(pt)]);
                 else if(atSpearhead)
-                    score = 10000 + landValue - 8 * static_cast<int>(enemyDistance);
+                    score = kSpearheadScore + landValue - 8 * static_cast<int>(enemyDistance);
                 cands.emplace_back(score, pt);
             }
         }
@@ -4403,7 +4424,8 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
             // Der Platz an der Lücke zählt, auch wenn die Straße dorthin lang wird
             // aufgeschobene Anbindung (korrekt, ohne Konflikte)
             const BuildingType smallest = smallestFor(bt, c.second);
-            if(placeAt(smallest, c.second, false, isNearGap(c.second) ? kLongConnectRadius : kConnectRadius))
+            const bool isLongRoadWorthwhile = isNearGap(c.second) || (c.first >= kSpearheadScore && longRoadToEnemy);
+            if(placeAt(smallest, c.second, false, isLongRoadWorthwhile ? kLongConnectRadius : kConnectRadius))
             {
                 placed = true;
                 lastMilitarySiteGF_ = currentGF_;
@@ -4424,8 +4446,10 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
     if(!placed && numCands == 0 && !isOpeningBuilding && !scarce && !denseEnough && !waitsForSites)
         placed = placeMilitaryInSecondRow(buildTypes);
     // Ohne Erz im eigenen Land gibt es keine Waffen, dann lohnt sich auch eine lange Straße zu neuem Land
-    if(!placed && AIParams::get().longRoadsForLand != 0 && soldiersAvailable() > totalMilitary()
-       && (lacksOre(BuildingType::IronMine, AIResource::Ironore) || lacksOre(BuildingType::CoalMine, AIResource::Coal)))
+    const bool longRoadForLand =
+      AIParams::get().longRoadsForLand != 0
+      && (lacksOre(BuildingType::IronMine, AIResource::Ironore) || lacksOre(BuildingType::CoalMine, AIResource::Coal));
+    if(!placed && longRoadForLand && soldiersAvailable() > totalMilitary())
     {
         constexpr std::size_t kMaxTries = 5;
         std::stable_sort(unreachable.begin(), unreachable.end(),

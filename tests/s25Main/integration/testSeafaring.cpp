@@ -2014,6 +2014,36 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsHarborWhenLandIsFull, FewMilitaryBuildin
     BOOST_TEST(runUntilSite(16000, BuildingType::HarborBuilding));
 }
 
+// The army has to get past the harbor spot to the enemy on the same land
+BOOST_FIXTURE_TEST_CASE(AdvancedAIAdvancesOverHarborSpot, FewMilitaryBuildingsFixture)
+{
+    const MapPoint harborPos = world.getHarborPoint(HarborId(1));
+    const MapPoint spot = world.getHarborPoint(HarborId(2));
+    BOOST_TEST_REQUIRE(
+      BuildingFactory::createBuilding(world, BuildingType::HarborBuilding, harborPos, curPlayer, Nation::Romans));
+    // There is no other place to build at
+    const auto mountain =
+      world.getDescription().terrain.find([](const TerrainDesc& t) { return t.is(ETerrain::Mineable); });
+    RTTR_FOREACH_PT(MapPoint, world.getSize())
+    {
+        if(!world.isWaterPoint(pt) && world.calcDistance(pt, hqPos) > 2 && world.calcDistance(pt, spot) > 2)
+            world.getNodeWriteable(pt).t1 = world.getNodeWriteable(pt).t2 = mountain;
+    }
+    world.initAfterLoad();
+    GoodsAndPeopleCounts goods;
+    goods[Job::General] = 100;
+    world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
+    const auto& sites = world.getPlayer(curPlayer).getBuildingRegister().getBuildingSites();
+    const auto hasSite = [&] {
+        return helpers::containsIf(sites, [&](const noBuildingSite* site) {
+            return BuildingProperties::isMilitary(site->getBuildingType())
+                   && world.calcDistance(site->getPos(), spot) <= 2;
+        });
+    };
+    runUntil(20000, hasSite);
+    BOOST_TEST(hasSite());
+}
+
 // Without a ship the attackers would wait in the harbor forever
 BOOST_FIXTURE_TEST_CASE(AdvancedAIAttacksOnlyWithShipAtSea, FewMilitaryBuildingsFixture)
 {

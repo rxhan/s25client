@@ -463,6 +463,28 @@ private:
     void buildLookoutTower();
     /// Katapulte gegen Gebäude in der Nähe, zu denen kein Weg führt
     void buildSiegeCatapults();
+
+    // ---- Versperrte Durchgänge (AdvancedAIPlayerPassage.cpp) ----
+    /// Gebäude oder Baustelle auf diesem Feld, auch wenn dort nur ein Teil davon steht
+    const noBaseBuilding* buildingAt(MapPoint pt) const;
+    /// Schritte zu Fuß bis zu einem dieser Ziele, höchstens so weit wie Angreifer laufen. Wahlweise mit Straßen durch
+    /// seichtes Wasser und als stünde "ignored" nicht im Weg
+    std::vector<unsigned> attackDistances(std::vector<MapPoint> queue, bool throughFords = false,
+                                          const noBaseBuilding* ignored = nullptr) const;
+    /// Straße durch seichtes Wasser zwischen Feldern, zu denen eigene Soldaten kommen, und solchen, von denen aus
+    /// Ziele zu erreichen sind
+    bool buildFordRoad(const std::vector<unsigned>& ownSide, const std::vector<unsigned>& enemySide);
+    /// Kommt trotz Überlegenheit kein Soldat zum Gegner, eine Straße durch die Furt bauen, das Gebäude davor zum Ziel
+    /// für Katapulte machen oder das eigene Gebäude abreißen, das im Weg steht
+    void openBlockedPassage();
+    MapPoint blockedPassage_ = MapPoint::invalid(); ///< Dieses Gebäude des Gegners hält die Furt
+    std::vector<MapPoint> fordFlags_;               ///< Die Straße dazwischen trägt keine Waren, aber Soldaten
+    unsigned nextPassageCheckGF_ = 0;
+    /// Führt schon länger von keinem eigenen Gebäude ein Weg zu einem Ziel in der Nähe?
+    void updateFrontAccess();
+    bool isFrontBlocked_ = false;
+    std::vector<HarborId> givenUpHarbors_;
+    unsigned nextFrontCheckGF_ = 0;
     /// Fehlt einem Spähturm der Späher, gibt einer, der keinen Gegner mehr sieht, seinen ab
     void giveUpNeedlessLookoutTower();
 
@@ -726,6 +748,9 @@ private:
     int numHammersForShipwright() const;
     /// Würde dieses Gebäude den Bauplatz für einen eigenen Hafen verbauen?
     bool isReservedForHarbor(BuildingType bt, MapPoint pt) const;
+    bool yieldsToAdvance(HarborId harborId) const;
+    /// Steht dort schon ein eigenes Militärgebäude, ist der Platz für einen Hafen verloren
+    bool isGivenUpForAdvance(HarborId harborId) const;
     /// Ob jenseits des Meeres schon so viele Betriebe im Bau sind, wie die Schiffe versorgen können
     bool hasEnoughSitesOverseas() const;
     bool blocksHarborSpot(MapPoint start, const std::vector<Direction>& route) const;
