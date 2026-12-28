@@ -4396,15 +4396,16 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsRoadWithoutFlagsToMilitarySite, DistantM
     BOOST_TEST_REQUIRE(world.calcDistance(fortressFlagPos, way.back()) == 3u);
     this->BuildRoad(fortressFlagPos, false, std::vector<Direction>(3, Direction::East));
     BOOST_TEST_REQUIRE(world.getSpecObj<noFlag>(way.back()));
+    std::vector<MapPoint> obstacles = world.getPointsInRadius(sitePos, 3);
     for(unsigned i = 0; i < roadLength; i++)
-    {
-        for(const MapPoint pt : world.getNeighbours(way[i]))
-            if(pt != sitePos && !helpers::contains(way, pt))
-                world.setNO(pt, new noStaticObject(pt, 500));
-    }
+        obstacles.push_back(world.getNeighbour(way[i], Direction::SouthWest));
+    for(const MapPoint pt : obstacles)
+        if(!helpers::contains(way, pt) && !world.getNode(pt).obj)
+            world.setNO(pt, new noStaticObject(pt, 500));
     world.initAfterLoad();
     BOOST_TEST_REQUIRE(world.getBQ(sitePos, curPlayer) >= BuildingQuality::Hut);
-    BOOST_TEST(runUntilExpanded(20000));
+    // Later on the road is removed because it leads nowhere, then there is enough space
+    BOOST_TEST(runUntilExpanded(4000));
 }
 
 // Without ore there are never more soldiers, only new land may bring some
