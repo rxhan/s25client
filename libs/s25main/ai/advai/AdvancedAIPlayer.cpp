@@ -1385,6 +1385,8 @@ int AdvancedAIPlayer::desiredCount(BuildingType bt) const
 {
     if(hasSurplus_[bt])
         return 0;
+    if(bt == BuildingType::Woodcutter && currentGF_ < axesForFrontUntilGF_)
+        return std::min(total(bt), wantedCount(bt));
     if(AIParams::get().openingPlan == 0)
         return wantedCount(bt);
     const int wanted = std::max(wantedCount(bt), openingPlan_.target[bt]);
@@ -3360,7 +3362,10 @@ void AdvancedAIPlayer::clearForestAhead(bool foundMilitarySite)
     if(!joinLand)
         distances = walkDistancesToEnemy();
     constexpr unsigned kWorkRadius = 6;
-    constexpr unsigned kMinTrees = 8;
+    // Wartet eine Armee schon lange, versperren auch einzelne Bäume den Weg
+    const int minBoards = AIParams::get().moveAxesToFront;
+    const bool mayMoveAxe = isLongCutOff && minBoards > 0 && hasIdleArmy() && uncommittedMaterial().boards >= minBoards;
+    const unsigned minTrees = mayMoveAxe ? 2 : 8;
     constexpr unsigned kMinSpacing = 4;
     constexpr unsigned kFrontDepth = 15;
     constexpr int kMaxTries = 15;
@@ -3388,7 +3393,7 @@ void AdvancedAIPlayer::clearForestAhead(bool foundMilitarySite)
         if(site->getBuildingType() == BuildingType::Woodcutter)
             woodcutters.push_back(site->getPos());
     std::copy_if(woodcutters.begin(), woodcutters.end(), std::back_inserter(clearings_), [&](MapPoint pt) {
-        return distances[gwb.getIdx(pt)] <= closest + kFrontDepth && numTrees(pt) >= kMinTrees;
+        return distances[gwb.getIdx(pt)] <= closest + kFrontDepth && numTrees(pt) >= minTrees;
     });
     const auto numClearing = static_cast<int>(clearings_.size());
     // Sonst wächst der Wald so schnell nach, wie er gerodet wird. Bis dahin zählt das Holz mehr
@@ -3400,8 +3405,9 @@ void AdvancedAIPlayer::clearForestAhead(bool foundMilitarySite)
     if(numClearing >= maxWoodcutters || !canAfford(BuildingType::Woodcutter))
         return;
     // Ohne Axt rodet dort niemand
-    if(AIParams::get().clearNeedsAxe != 0
-       && total(BuildingType::Woodcutter) >= staffableCount(BuildingType::Woodcutter))
+    const bool lacksAxe =
+      AIParams::get().clearNeedsAxe != 0 && total(BuildingType::Woodcutter) >= staffableCount(BuildingType::Woodcutter);
+    if(lacksAxe && !mayMoveAxe)
         return;
 
     helpers::eraseIf(spots, [&](const auto& spot) {
@@ -3410,8 +3416,14 @@ void AdvancedAIPlayer::clearForestAhead(bool foundMilitarySite)
                || isKnownUnreachable(pt) || isNearPendingSite(pt)
                || std::any_of(woodcutters.begin(), woodcutters.end(),
                               [&](MapPoint other) { return gwb.calcDistance(pt, other) < kMinSpacing; })
-               || numTrees(pt) < kMinTrees;
+               || numTrees(pt) < minTrees;
     });
+    if(lacksAxe)
+    {
+        if(!spots.empty())
+            moveAxeToFront(distances, closest + 2 * kFrontDepth);
+        return;
+    }
     std::stable_sort(spots.begin(), spots.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
     int tries = 0;
     for(const auto& spot : spots)
@@ -3423,6 +3435,26 @@ void AdvancedAIPlayer::clearForestAhead(bool foundMilitarySite)
         if(++tries >= kMaxTries)
             return;
     }
+}
+
+void AdvancedAIPlayer::moveAxeToFront(const std::vector<unsigned>& distances, const unsigned minDistance)
+{
+    constexpr unsigned kInterval = 3000; // bis der Holzfäller im Lager ist und die neue Hütte steht
+    constexpr std::size_t kMinWoodcutters = 5;
+    const auto& woodcutters = aii.getBuildings(BuildingType::Woodcutter);
+    if(currentGF_ < axesForFrontUntilGF_ || woodcutters.size() <= kMinWoodcutters)
+        return;
+    const nobUsual* worst = nullptr;
+    for(const nobUsual* hut : woodcutters)
+    {
+        if(distances[gwb.getIdx(hut->getPos())] > minDistance
+           && (!worst || hut->getProductivity() < worst->getProductivity()))
+            worst = hut;
+    }
+    if(!worst)
+        return;
+    axesForFrontUntilGF_ = currentGF_ + kInterval;
+    aii.DestroyBuilding(worst->getPos());
 }
 
 void AdvancedAIPlayer::retireSafeInlandMilitary()

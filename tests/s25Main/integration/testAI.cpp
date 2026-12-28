@@ -4799,12 +4799,12 @@ struct CutOffLandFixture : LargeWorldWithGCExecution2P
         world.initAfterLoad();
     }
 
-    bool runUntilConnected(unsigned maxGFs)
+    template<class T_Condition>
+    bool runUntil(unsigned maxGFs, T_Condition&& condition)
     {
         const auto ai = AIFactory::create(AI::Info(AI::Type::Advanced, AI::Level::Hard), curPlayer, world);
-        const noFlag& hqFlag = *world.getSpecObj<nobBaseWarehouse>(hqPos)->getFlag();
-        bool isConnected = false;
-        for(unsigned gf = 0; gf < maxGFs && !isConnected; ++gf)
+        bool isDone = false;
+        for(unsigned gf = 0; gf < maxGFs && !isDone; ++gf)
         {
             em.executeNextGF();
             if(gf % 750 == 0)
@@ -4819,9 +4819,16 @@ struct CutOffLandFixture : LargeWorldWithGCExecution2P
                 for(gc::GameCommandPtr& gc : ai->fetchGameCommands())
                     gc->execute(world, curPlayer);
             }
-            isConnected = ai->getAIInterface().findPathOnRoads(*cutOff->getFlag(), hqFlag);
+            isDone = condition(*ai);
         }
-        return isConnected;
+        return isDone;
+    }
+
+    bool runUntilConnected(unsigned maxGFs)
+    {
+        const noFlag& hqFlag = *world.getSpecObj<nobBaseWarehouse>(hqPos)->getFlag();
+        return runUntil(
+          maxGFs, [&](const auto& ai) { return ai.getAIInterface().findPathOnRoads(*cutOff->getFlag(), hqFlag); });
     }
 };
 struct CutOffLandWithoutAxesFixture : CutOffLandFixture
@@ -4895,6 +4902,57 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsNoHutsInForestWithoutAxe, CutOffLandWith
     });
     const auto numHuts = blds.getBuildings(BuildingType::Woodcutter).size() + numSites;
     BOOST_TEST(numHuts <= player.getInventory()[Job::Woodcutter] + player.getInventory()[GoodType::Axe]);
+}
+
+// The army waits while all axes are used in the hinterland
+BOOST_FIXTURE_TEST_CASE(AdvancedAIMovesAxesToForestAtFront, CutOffLandWithoutAxesFixture)
+{
+    GoodsAndPeopleCounts goods;
+    goods.goods[GoodType::Boards] = 1000;
+    goods.people[Job::Woodcutter] = 8;
+    world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
+    const MapPoint fortressPos = world.makeMapPoint(hqPos - Position(14, 0));
+    auto* fortress = static_cast<nobMilitary*>(
+      BuildingFactory::createBuilding(world, BuildingType::Fortress, fortressPos, curPlayer, Nation::Romans));
+    world.addFigure(fortressPos, std::make_unique<nofPassiveSoldier>(fortressPos, curPlayer, fortress, fortress, 0))
+      .walkToGoal();
+    world.getPlayer(curPlayer).increaseInventoryJob(Job::Private, 1);
+    const MapPoint hqFlagPos = world.getSpecObj<nobBaseWarehouse>(hqPos)->getFlagPos();
+    MapPoint previousFlag = hqFlagPos;
+    int previousDistance = 0;
+    for(const int distance : {4, 6, 8, 10, 14, 18, 20, 22, 24})
+    {
+        const MapPoint pos = world.makeMapPoint(hqPos - Position(distance, 0));
+        if(pos != fortressPos)
+            BOOST_TEST_REQUIRE(
+              BuildingFactory::createBuilding(world, BuildingType::Woodcutter, pos, curPlayer, Nation::Romans));
+        world.BuildRoad(curPlayer, false, previousFlag,
+                        std::vector<Direction>(distance - previousDistance, Direction::West));
+        previousFlag = world.makeMapPoint(hqFlagPos - Position(distance, 0));
+        previousDistance = distance;
+    }
+    // Enough wood for all of them
+    for(const MapPoint pt : world.getPointsInRadius(fortressPos, 11))
+    {
+        if(world.calcDistance(pt, world.makeMapPoint(Position(pt.x, hqPos.y))) >= 3 && !world.getNode(pt).obj)
+            world.setNO(pt, new noTree(pt, 0, 3));
+    }
+    // No way around the forest
+    RTTR_FOREACH_PT(MapPoint, world.getSize())
+    {
+        const int distance = static_cast<int>(pt.x) - static_cast<int>(hqPos.x);
+        if((distance < -26 || distance > 26 || (distance >= 7 && distance <= 20)) && !world.getNode(pt).obj)
+            world.setNO(pt, new noTree(pt, 0, 3));
+    }
+    world.initAfterLoad();
+    const MapPoint edgePos = world.makeMapPoint(hqPos + Position(6, 0));
+    BOOST_TEST(runUntil(40000, [&](const auto&) {
+        const auto& woodcutters =
+          world.getPlayer(curPlayer).getBuildingRegister().getBuildings(BuildingType::Woodcutter);
+        return helpers::countIf(woodcutters,
+                                [&](const nobUsual* hut) { return world.calcDistance(hut->getPos(), edgePos) <= 10; })
+               >= 3;
+    }));
 }
 
 // The same applies if the own land isn't interrupted

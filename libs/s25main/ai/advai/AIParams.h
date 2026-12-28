@@ -194,6 +194,7 @@ struct AIParams
     int bigMilitaryFirst = 2;  // erst ab so vielen großen dieser Art
     int toolsPerJob = 1;       // freie Arbeiter besetzen nur Betriebe ihres eigenen Berufs, 0 = aus
     int clearNeedsAxe = 1;     // Holzfäller zum Roden vor der Front nur mit freier Axt, 0 = aus
+    int moveAxesToFront = 500; // ab so vielen übrigen Brettern gibt das Hinterland dafür Äxte ab, 0 = aus
     int farmsBesideRoads = 1;  // Felder eines Bauernhofs zählen nur, wenn keine Straße darauf liegt, 0 = aus
     int reliefRoads = 1;       // Wege an vollen Fahnen vorbei bauen
     int surplusLimit = 250;    // ab so vielen ungenutzten Waren im Lager halten ihre Erzeuger an, 0 = aus
@@ -618,6 +619,7 @@ private:
         getI("bigMilitaryFirst", p.bigMilitaryFirst);
         getI("toolsPerJob", p.toolsPerJob);
         getI("clearNeedsAxe", p.clearNeedsAxe);
+        getI("moveAxesToFront", p.moveAxesToFront);
         getI("farmsBesideRoads", p.farmsBesideRoads);
         getI("reliefRoads", p.reliefRoads);
         getI("surplusLimit", p.surplusLimit);

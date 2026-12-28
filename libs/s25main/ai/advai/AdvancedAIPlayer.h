@@ -103,6 +103,8 @@ private:
     std::vector<unsigned> walkDistancesToCutOff() const;
     /// Wald auf dem Weg nach vorn lässt weder Straßen noch Militärgebäude zu
     void clearForestAhead(bool foundMilitarySite);
+    /// Reißt im Hinterland die schlechteste Holzfällerhütte ab, damit die Axt vorn beim Roden hilft
+    void moveAxeToFront(const std::vector<unsigned>& distances, unsigned minDistance);
     /// Pflanzt ein Förster hier in einen Wald, der gerade gerodet wird?
     bool isNearClearing(MapPoint pt) const;
 
@@ -452,6 +454,7 @@ private:
     bool wasHemmedIn_ = false;            // seither auch nicht genug Militärgebäude
     unsigned nextSiteClearingGF_ = 0;
     MapPoint vacatedSite_ = MapPoint::invalid();
+    unsigned axesForFrontUntilGF_ = 0; // bis dahin sind freie Äxte für Holzfäller vor der Front bestimmt
     unsigned nextGiveUpGF_ = 0;
     std::vector<MapPoint> clearings_; // Holzfäller, die Wald auf dem Weg nach vorn roden
     /// Soldiers waiting in warehouses who could fight
