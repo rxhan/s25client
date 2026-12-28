@@ -2951,4 +2951,58 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIExploresForIdleArmyWithTooFewScouts, HomeHarbo
     BOOST_TEST(ship.isOnExplorationExpedition());
 }
 
+// Soldiers in the headquarters are useless as long as the enemy only attacks the colony
+BOOST_FIXTURE_TEST_CASE(AdvancedAIShipsIdleSoldiersToColony, HomeHarborFixture)
+{
+    // Only ships reach the rest of the land
+    const auto water = world.getNode(MapPoint(0, 0)).t1;
+    for(const MapCoord y : {hqPos.y + 10, hqPos.y + 11, hqPos.y + 12})
+    {
+        for(MapPoint pt(0, y); pt.x < world.getWidth(); ++pt.x)
+            world.getNodeWriteable(pt).t1 = world.getNodeWriteable(pt).t2 = water;
+    }
+    const HarborId homeHarborId = world.getHarborPointID(harborPos);
+    SeaId seaId;
+    MapPoint colonyPos = MapPoint::invalid();
+    for(const HarborId harborId : helpers::idRange<HarborId>(world.getNumHarborPoints()))
+    {
+        const MapPoint pos = world.getHarborPoint(harborId);
+        if(world.getNode(pos).owner != 0 || world.findHumanPath(harborPos, pos, 500))
+            continue;
+        for(const Direction dir : helpers::enumRange<Direction>())
+        {
+            const SeaId curSeaId = world.getSeaId(harborId, dir);
+            if(curSeaId && world.isHarborAtSea(homeHarborId, curSeaId))
+            {
+                seaId = curSeaId;
+                colonyPos = pos;
+            }
+        }
+    }
+    BOOST_TEST_REQUIRE(colonyPos.isValid());
+    const auto* colony = dynamic_cast<const nobHarborBuilding*>(
+      BuildingFactory::createBuilding(world, BuildingType::HarborBuilding, colonyPos, curPlayer, Nation::Romans));
+    BOOST_TEST_REQUIRE(colony);
+    const MapPoint shipPos = world.getCoastalPoint(homeHarborId, seaId);
+    world.getPlayer(curPlayer).registerShip(world.addFigure(shipPos, std::make_unique<noShip>(shipPos, curPlayer)));
+    const auto flagOf = [&](const MapPoint pt) { return world.getNeighbour(pt, Direction::SouthEast); };
+    const auto road = findRoadPath(flagOf(hqPos), flagOf(harborPos), world);
+    BOOST_TEST_REQUIRE(!road.empty());
+    world.BuildRoad(curPlayer, false, flagOf(hqPos), road);
+    world.initAfterLoad();
+    addGoods(60);
+    // The first ships transport the material for military buildings
+    runUntil(3000, [&] { return colony->getNumSoldiers() > 0; });
+    BOOST_TEST(colony->getNumSoldiers() == 0u);
+
+    const auto points = world.getPointsInRadius(colonyPos, 8);
+    const auto it = helpers::findIf(points, [&](const MapPoint pt) {
+        return world.calcDistance(pt, colonyPos) >= 4 && canUseBq(world.getBQ(pt, curPlayer), BuildingQuality::Hut);
+    });
+    BOOST_TEST_REQUIRE((it != points.end()));
+    occupy(BuildingType::Barracks, *it);
+    runUntil(15000, [&] { return colony->getNumSoldiers() >= 10; });
+    BOOST_TEST(colony->getNumSoldiers() >= 10u);
+}
+
 BOOST_AUTO_TEST_SUITE_END()
