@@ -1377,7 +1377,7 @@ int AdvancedAIPlayer::desiredCount(BuildingType bt) const
         return 0;
     if(AIParams::get().openingPlan == 0)
         return wantedCount(bt);
-    const int wanted = std::min(std::max(wantedCount(bt), openingPlan_.target[bt]), earlyMineLimit(bt));
+    const int wanted = std::max(wantedCount(bt), openingPlan_.target[bt]);
     // Ohne Arbeiter und Werkzeug verbraucht ein Gebäude nur Bretter.
     int staffable = staffableCount(bt);
     if(bt == BuildingType::CoalMine && staffable <= wanted)
@@ -1591,16 +1591,6 @@ int AdvancedAIPlayer::armoriesForUnusedIron() const
     // Fehlt die Kohle, stehen schon die vorhandenen Schmieden still
     constexpr int kMaxExtra = 3;
     return std::min(kMaxExtra, std::min(stock(GoodType::Iron), stock(GoodType::Coal)) / ironPerArmory);
-}
-
-int AdvancedAIPlayer::earlyMineLimit(BuildingType bt) const
-{
-    const bool isCoal = bt == BuildingType::CoalMine;
-    if((!isCoal && bt != BuildingType::IronMine) || numMilitary() >= AIParams::get().earlyMinesUntilMilitary)
-        return std::numeric_limits<int>::max();
-    // Mehr Kohle und Erz lägen nur herum, die Bretter fehlen dann für das erste neue Land
-    const int smelters = countBuildings(BuildingType::Ironsmelter);
-    return 1 + (isCoal ? 2 * smelters + countBuildings(BuildingType::Mint) : smelters);
 }
 
 int AdvancedAIPlayer::wantedCount(BuildingType bt) const

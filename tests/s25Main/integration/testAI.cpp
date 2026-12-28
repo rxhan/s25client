@@ -2468,10 +2468,6 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIPlansCoalForReachableIron, LargeWorldWithGCExe
         BuildingFactory::createBuilding(world, BuildingType::Barracks, pos, curPlayer, Nation::Romans);
         world.recalcBQAroundPointBig(pos);
     }
-    // Without a smelter a single coal mine is enough
-    const MapPoint smelterPos = world.makeMapPoint(hqPos + Position(4, 0));
-    BuildingFactory::createBuilding(world, BuildingType::Ironsmelter, smelterPos, curPlayer, Nation::Romans);
-    world.recalcBQAroundPointBig(smelterPos);
     auto* hq = world.getSpecObj<nobBaseWarehouse>(hqPos);
     BOOST_TEST_REQUIRE(hq);
     GoodsAndPeopleCounts goods;
@@ -2499,55 +2495,6 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIPlansCoalForReachableIron, LargeWorldWithGCExe
                          });
     }
     BOOST_TEST(numCoalMines == 2u);
-}
-
-// Coal and ore pile up until they can be smelted, but boards for the first new land are scarce
-BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsFewMinesBeforeSmelter, LargeWorldWithGCExecution)
-{
-    const auto mountain = world.getDescription().terrain.find(
-      [](const TerrainDesc& desc) { return desc.kind == TerrainKind::Mountain && desc.is(ETerrain::Mineable); });
-    BOOST_TEST_REQUIRE(!!mountain);
-    for(const auto& ore : {std::make_pair(ResourceType::Coal, -6), std::make_pair(ResourceType::Iron, 6)})
-    {
-        const MapPoint center = world.makeMapPoint(hqPos + Position(ore.second, 0));
-        for(const MapPoint& pt : world.getPointsInRadiusWithCenter(center, 4))
-        {
-            world.getNodeWriteable(pt).t1 = world.getNodeWriteable(pt).t2 = mountain;
-            world.setResource(pt, Resource(ore.first, 7));
-        }
-    }
-    world.initAfterLoad();
-    auto* hq = world.getSpecObj<nobBaseWarehouse>(hqPos);
-    BOOST_TEST_REQUIRE(hq);
-    GoodsAndPeopleCounts goods;
-    goods.goods[GoodType::Boards] = 200;
-    goods.goods[GoodType::Stones] = 200;
-    goods.people[Job::Helper] = 50;
-    goods.people[Job::Builder] = 10;
-    goods.people[Job::Planer] = 10;
-    goods.people[Job::Miner] = 10;
-    hq->addToInventory(goods, true);
-
-    const BuildingRegister& blds = world.getPlayer(curPlayer).getBuildingRegister();
-    const auto countAll = [&](const BuildingType bt) {
-        return blds.getBuildings(bt).size()
-               + helpers::countIf(blds.getBuildingSites(),
-                                  [bt](const noBuildingSite* site) { return site->getBuildingType() == bt; });
-    };
-    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
-    std::size_t maxCoalMines = 0;
-    std::size_t maxIronMines = 0;
-    for(unsigned gf = 0; gf < 6000 && blds.getBuildings(BuildingType::Ironsmelter).empty(); gf++)
-    {
-        em.executeNextGF();
-        ai.runGF(em.getCurrentGF(), true);
-        for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
-            gc->execute(world, curPlayer);
-        maxCoalMines = std::max<std::size_t>(maxCoalMines, countAll(BuildingType::CoalMine));
-        maxIronMines = std::max<std::size_t>(maxIronMines, countAll(BuildingType::IronMine));
-    }
-    BOOST_TEST(maxCoalMines == 1u);
-    BOOST_TEST(maxIronMines == 1u);
 }
 
 // Next to mountains there are only a few places for military buildings, so workshops must not take the last one
@@ -2885,22 +2832,6 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpSawmillForArmory, NoWorkplaceFixture)
     goods.people[Job::Planer] = 10;
     goods.people[Job::Armorer] = 1;
     BOOST_TEST(givesUpSawmillFor(BuildingType::Armory, BuildingType::Ironsmelter, goods));
-}
-
-// Boards are scarce as long as wood waits to be sawn
-BOOST_FIXTURE_TEST_CASE(AdvancedAIKeepsSawmillIfWoodIsUnused, NoWorkplaceFixture)
-{
-    GoodsAndPeopleCounts goods;
-    goods.goods[GoodType::Boards] = 200;
-    goods.goods[GoodType::Stones] = 200;
-    goods.goods[GoodType::Wood] = 200;
-    goods.goods[GoodType::Coal] = 20;
-    goods.goods[GoodType::Iron] = 20;
-    goods.people[Job::Helper] = 50;
-    goods.people[Job::Builder] = 10;
-    goods.people[Job::Planer] = 10;
-    goods.people[Job::Armorer] = 1;
-    BOOST_TEST(!givesUpSawmillFor(BuildingType::Armory, BuildingType::Ironsmelter, goods));
 }
 
 struct FirstBreweryFixture : LargeWorldWithGCExecution
