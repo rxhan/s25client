@@ -179,6 +179,10 @@ struct AIParams
     int fillMidGarrisons = 1;     // dann auch Gebäude in Angriffsreichweite des Gegners voll besetzen
     int connectFront = 1;      // auch eroberte Gebäude an der Front ans Wegenetz anschließen, 0 = nur im Hinterland
     int advanceToEnemy = 1;    // dann neue Militärgebäude in Richtung des Gegners bauen
+    int targetAccessGF = 2400; // ... und bis zu seinen Gebäuden, wenn sie so lange keiner erreicht, 0 = nur zur Grenze
+    int advanceOverHarborSpots = 1; // ... und dafür auch Plätze für weitere Häfen hergeben
+    int longRoadsToEnemy = 1;       // ... und dorthin auch lange Straßen
+    int openPassages = 1;      // Gebäude beseitigen, die der Armee den einzigen Weg zum Gegner versperren, 0 = aus
     int lookoutTowers = 1;     // Spähturm, wenn nahe Ziele nicht zu sehen sind
     int keepNetworkWhole = 1;  // kein Militärgebäude aufgeben, das die Wege zwischen zwei Lagern hält
     int spareTroopsForOre = 1; // überzählige Soldaten zu einem leeren Gebäude am fehlenden Erz schicken
@@ -592,6 +596,10 @@ private:
         getI("fillMidGarrisons", p.fillMidGarrisons);
         getI("connectFront", p.connectFront);
         getI("advanceToEnemy", p.advanceToEnemy);
+        getI("advanceOverHarborSpots", p.advanceOverHarborSpots);
+        getI("longRoadsToEnemy", p.longRoadsToEnemy);
+        getI("openPassages", p.openPassages);
+        getI("targetAccessGF", p.targetAccessGF);
         getI("lookoutTowers", p.lookoutTowers);
         getI("catapults", p.catapults);
         p.playerCatapults.fill(p.catapults);
