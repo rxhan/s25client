@@ -292,10 +292,9 @@ private:
     /// outTarget/outJunction (optional): Zielpunkt der Straße und ob dort eine
     /// neue Kreuzungsfahne (auf einer bestehenden Straße) gesetzt werden muss.
     /// newBuilding (optional): Das Gebäude steht noch nicht, die Straße muss aber um es herum passen.
-    /// allowShortRoads: Kurze Straßen brauchen keinen Platz für weitere Fahnen
     bool planConnection(MapPoint bldFlag, std::vector<Direction>& outRoute, MapPoint* outTarget = nullptr,
                         bool* outJunction = nullptr, unsigned radius = kConnectRadius,
-                        const BuildingType* newBuilding = nullptr, bool allowShortRoads = false) const;
+                        const BuildingType* newBuilding = nullptr) const;
     /// Baut die Straße, sofern sie lang genug ist
     bool buildRoad(MapPoint startFlag, const std::vector<Direction>& route);
     /// Setzt Zwischenfahnen entlang einer frisch gebauten Straße (Abstand ~2).
