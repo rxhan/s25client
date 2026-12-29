@@ -167,6 +167,80 @@ void AdvancedAIPlayer::openBlockedPassage()
     }
 }
 
+std::vector<char> AdvancedAIPlayer::landFrom(std::vector<MapPoint> queue, const noBaseBuilding* ignored) const
+{
+    std::vector<char> isReached(static_cast<std::size_t>(gwb.getWidth()) * gwb.getHeight(), 0);
+    for(const MapPoint pt : queue)
+        isReached[gwb.getIdx(pt)] = 1;
+    const PathConditionReachable condition(gwb);
+    for(std::size_t i = 0; i < queue.size(); ++i)
+    {
+        const MapPoint pt = queue[i];
+        for(const Direction dir : helpers::enumRange<Direction>())
+        {
+            const MapPoint next = gwb.getNeighbour(pt, dir);
+            if(isReached[gwb.getIdx(next)] || !aii.isOwnTerritory(next)
+               || gwb.getNode(next).boundary_stones[BorderStonePos::OnPoint] || !condition.isNodeOk(next)
+               || !condition.isEdgeOk(pt, dir))
+                continue;
+            const noBaseBuilding* building = buildingAt(next);
+            if(building && building != ignored)
+                continue;
+            isReached[gwb.getIdx(next)] = 1;
+            queue.push_back(next);
+        }
+    }
+    return isReached;
+}
+
+void AdvancedAIPlayer::openWayToOwnLand()
+{
+    constexpr unsigned kIntervalGF = 2400;
+    const int minLand = AIParams::get().ownPassageLand;
+    if(minLand <= 0 || !openingPlaced_ || currentGF_ < nextOwnPassageCheckGF_)
+        return;
+    nextOwnPassageCheckGF_ = currentGF_ + kIntervalGF;
+    std::vector<MapPoint> network;
+    for(const noRoadNode* node : connectedNodes({}))
+        network.push_back(node->getPos());
+    const std::vector<char> connected = landFrom(network);
+    const PathConditionReachable condition(gwb);
+    std::vector<const noBaseBuilding*> checked;
+    const noBaseBuilding* worst = nullptr;
+    int mostLand = minLand - 1;
+    RTTR_FOREACH_PT(MapPoint, gwb.getSize())
+    {
+        // Lager sind mehr wert als der Weg, und ohne Militärgebäude ginge das Land dahinter verloren
+        const noBaseBuilding* building = aii.isOwnTerritory(pt) ? buildingAt(pt) : nullptr;
+        if(!building || helpers::contains(checked, building)
+           || BuildingProperties::isWareHouse(building->getBuildingType())
+           || BuildingProperties::isMilitary(building->getBuildingType()))
+            continue;
+        // Nur neben abgeschnittenem Land kann es im Weg stehen
+        if(!helpers::containsIf(gwb.getNeighbours(pt), [&](const MapPoint n) {
+               return !connected[gwb.getIdx(n)] && !buildingAt(n) && aii.isOwnTerritory(n) && condition.isNodeOk(n);
+           }))
+            continue;
+        checked.push_back(building);
+        const std::vector<char> reached = landFrom(network, building);
+        int land = 0;
+        RTTR_FOREACH_PT(MapPoint, gwb.getSize())
+        {
+            if(reached[gwb.getIdx(pt)] && !connected[gwb.getIdx(pt)] && isBuildableWithoutObstacles(pt))
+                ++land;
+        }
+        if(land > mostLand)
+        {
+            mostLand = land;
+            worst = building;
+        }
+    }
+    if(!worst)
+        return;
+    ownPassages_.push_back(worst->getPos());
+    aii.DestroyBuilding(worst->getPos());
+}
+
 bool AdvancedAIPlayer::buildFordRoad(const std::vector<unsigned>& ownSide, const std::vector<unsigned>& enemySide)
 {
     constexpr std::size_t kMaxLength = 8;

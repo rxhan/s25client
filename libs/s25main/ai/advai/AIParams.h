@@ -182,6 +182,8 @@ struct AIParams
     int targetAccessGF = 2400; // ... und bis zu seinen Gebäuden, wenn sie so lange keiner erreicht, 0 = nur zur Grenze
     int advanceOverHarborSpots = 1; // ... und dafür auch Plätze für weitere Häfen hergeben
     int longRoadsToEnemy = 1;       // ... und dorthin auch lange Straßen
+    // Gebäude abreißen, das den einzigen Weg zu so vielen eigenen Bauplätzen versperrt, 0 = aus
+    int ownPassageLand = 20;
     int openPassages = 1;      // Gebäude beseitigen, die der Armee den einzigen Weg zum Gegner versperren, 0 = aus
     int lookoutTowers = 1;     // Spähturm, wenn nahe Ziele nicht zu sehen sind
     int keepNetworkWhole = 1;  // kein Militärgebäude aufgeben, das die Wege zwischen zwei Lagern hält
@@ -231,6 +233,9 @@ struct AIParams
     int openingHunter = 1;   // bei wenig Nahrung gleich ein Jäger, sonst stehen die ersten Bergwerke still, 0 = aus
     int openingSawmills = 2; // so viele Sägewerke gleich zu Beginn, auch bei wenigen Bäumen, 0 = nach Baumbestand
     int firstMinesFirst = 1; // Bretter zuerst für das erste Eisen- und das erste Kohlebergwerk, 0 = aus
+    // Reicht noch kein Militärgebäude an so viele Eisenfelder heran, sofort eins dort bauen und notfalls den Platz
+    // dafür freiräumen, 0 = aus
+    int ironSiteFields = 6;
     // Ohne Gold im eigenen Land zuerst dorthin ausbreiten: 1 = sobald es ein Kohle- und ein Eisenbergwerk gibt,
     // 2 = sobald es ein Kohlebergwerk gibt, 3 = sofort, 0 = aus
     int claimFirstIron = 1;         // mit knappen Soldaten zuerst zum Eisen, ohne Waffen kommt nie ein Soldat hinzu
@@ -603,6 +608,7 @@ private:
         getI("advanceOverHarborSpots", p.advanceOverHarborSpots);
         getI("longRoadsToEnemy", p.longRoadsToEnemy);
         getI("openPassages", p.openPassages);
+        getI("ownPassageLand", p.ownPassageLand);
         getI("targetAccessGF", p.targetAccessGF);
         getI("lookoutTowers", p.lookoutTowers);
         getI("catapults", p.catapults);
@@ -654,6 +660,7 @@ private:
         getI("nextGoldAfterMint", p.nextGoldAfterMint);
         getI("cruciblesForIron", p.cruciblesForIron);
         getI("crucibleForUnusedOre", p.crucibleForUnusedOre);
+        getI("ironSiteFields", p.ironSiteFields);
         getI("claimFirstIron", p.claimFirstIron);
         getI("ironDespiteFewSoldiers", p.ironDespiteFewSoldiers);
         getI("claimFirstGold", p.claimFirstGold);

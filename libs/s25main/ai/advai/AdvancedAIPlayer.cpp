@@ -2533,6 +2533,11 @@ bool AdvancedAIPlayer::placeAt(BuildingType bt, MapPoint pt, bool immediate, uns
     // Ein verbauter Hafenplatz ist nicht zu ersetzen
     if(isReservedForHarbor(bt, pt))
         return false;
+    constexpr unsigned kPassageRadius = 2;
+    if(!BuildingProperties::isMilitary(bt) && helpers::containsIf(ownPassages_, [&](const MapPoint passage) {
+           return gwb.calcDistance(pt, passage) <= kPassageRadius;
+       }))
+        return false;
 
     const MapPoint bldFlag = gwb.getNeighbour(pt, Direction::SouthEast);
 
@@ -3310,6 +3315,7 @@ void AdvancedAIPlayer::runExpansion()
     buildLookoutTower();
     manageCatapults();
     openBlockedPassage();
+    openWayToOwnLand();
     buildSiegeCatapults();
 
     // Bis zu N MilitÃ¤rgebÃ¤ude pro Tick (Territorium schneller ausdehnen) â€“ tunebar.
@@ -3322,6 +3328,7 @@ void AdvancedAIPlayer::runExpansion()
     wasHemmedIn_ = isHemmedIn() || (wasHemmedIn_ && totalMilitary() < kEnoughMilitary);
     clearForestAhead(numPlaced > 0);
     clearMilitarySites(numPlaced > 0);
+    clearSiteAtIron();
 }
 
 std::vector<unsigned> AdvancedAIPlayer::walkDistancesToCutOff() const
@@ -5844,7 +5851,7 @@ bool AdvancedAIPlayer::isKnownUnreachable(MapPoint pt) const
 
 bool AdvancedAIPlayer::isMilitaryAllowedAt(MapPoint pt) const
 {
-    return !gwb.isMilitaryBuildingNearNode(pt, playerId)
+    return !gwb.isMilitaryBuildingNearNode(pt, playerId) && !blocksSiteAtIron(pt)
            && std::none_of(pendingSites_.begin(), pendingSites_.end(), [&](const PendingSite& site) {
                   return BuildingProperties::isMilitary(site.type)
                          && gwb.calcDistance(pt, site.pos) <= kMinMilitarySpacing;
