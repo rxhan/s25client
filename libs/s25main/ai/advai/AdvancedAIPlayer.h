@@ -515,6 +515,8 @@ private:
     unsigned nextFrontCheckGF_ = 0;
     /// Fehlt einem Spähturm der Späher, gibt einer, der keinen Gegner mehr sieht, seinen ab
     void giveUpNeedlessLookoutTower();
+    /// Einen Spähturm abreißen, der einen fremden Hafenplatz sieht, aber keine Gebäude dahinter
+    void giveUpLookoutTowerHidingCoast();
 
     // ---- Katapulte (AdvancedAIPlayerCatapults.cpp) ----
     void manageCatapults();

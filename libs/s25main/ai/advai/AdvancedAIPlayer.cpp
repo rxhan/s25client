@@ -3364,6 +3364,7 @@ void AdvancedAIPlayer::runExpansion()
     relocateSoldiers();
     concentrateSoldiers();
     giveUpNeedlessLookoutTower();
+    giveUpLookoutTowerHidingCoast();
     buildLookoutTower();
     manageCatapults();
     openBlockedPassage();

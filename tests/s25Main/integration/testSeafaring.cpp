@@ -1492,6 +1492,38 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIRecallsShipsFromForeignCoast, SeaExplorationFi
     BOOST_TEST(!ship.isIdling());
 }
 
+// Same for a lookout tower which sees the harbor spot but not the enemy behind it
+BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpLookoutTowerHidingCoast, SeaExplorationFixture)
+{
+    const MapPoint enemyPos = world.getPlayer(curPlayer + 1).getHQPos();
+    MapPoint spot = world.getHarborPoint(HarborId(1));
+    for(const HarborId harborId : helpers::idRange<HarborId>(world.getNumHarborPoints()))
+    {
+        const MapPoint curSpot = world.getHarborPoint(harborId);
+        if(world.calcDistance(curSpot, enemyPos) < world.calcDistance(spot, enemyPos))
+            spot = curSpot;
+    }
+    MapPoint towerPos = MapPoint::invalid();
+    for(const MapPoint pt : world.getPointsInRadius(spot, 18))
+    {
+        if(world.calcDistance(pt, enemyPos) >= 23 && world.getNode(pt).bq >= BuildingQuality::Hut)
+            towerPos = pt;
+    }
+    BOOST_TEST_REQUIRE(towerPos.isValid());
+    BuildingFactory::createBuilding(world, BuildingType::LookoutTower, towerPos, curPlayer, Nation::Romans);
+    // Too strong for an attack when a ship passes by
+    GoodsAndPeopleCounts goods;
+    goods[Job::General] = 100;
+    world.getSpecObj<nobBaseWarehouse>(enemyPos)->addToInventory(goods, true);
+    // The whole map is visible at first
+    ggs.exploration = Exploration::FogOfWar;
+    world.getNodeWriteable(enemyPos).fow[curPlayer].visibility = Visibility::FogOfWar;
+    const auto isGivenUp = [&] { return !world.getSpecObj<nobUsual>(towerPos); };
+    BOOST_TEST_REQUIRE(!isGivenUp());
+    runUntil(9000, isGivenUp);
+    BOOST_TEST(isGivenUp());
+}
+
 // Only the ship at home gets the scouts, so they have to come back all at once
 BOOST_FIXTURE_TEST_CASE(AdvancedAIRecallsAllShipsFromForeignCoast, SeaExplorationFixture)
 {

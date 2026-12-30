@@ -1553,6 +1553,40 @@ int AdvancedAIPlayer::missingScoutsForShip() const
     return std::max(0, static_cast<int>(ggs.getNumScoutsExpedition()) - available);
 }
 
+void AdvancedAIPlayer::giveUpLookoutTowerHidingCoast()
+{
+    // So lange könnten noch Angriffe über See laufen
+    constexpr unsigned kMinCalmGF = 6000;
+    if(AIParams::get().lookoutsHidingCoast == 0 || aii.getNumShips() == 0 || currentGF_ < nextSeaAttackGF_ + kMinCalmGF
+       || !isDecidedAtSea())
+        return;
+    // Erkunder fahren nur zu Hafenplätzen, die nicht zu sehen sind. Angreifbar sind aber die Gebäude dahinter
+    const auto hidesEnemy = [&](const nobUsual* tower, const HarborId harborId) {
+        const MapPoint spot = gwb.getHarborPoint(harborId);
+        if(gwb.calcDistance(tower->getPos(), spot) > VISUALRANGE_LOOKOUTTOWER || aii.isOwnTerritory(spot))
+            return false;
+        bool hasHiddenEnemy = false;
+        for(const nobBaseMilitary* target : gwb.lookForMilitaryBuildings(spot, 2))
+        {
+            if(!aii.isPlayerAttackable(target->getPlayer())
+               || gwb.calcDistance(spot, target->getPos()) > SEAATTACK_DISTANCE)
+                continue;
+            if(aii.isVisible(target->getPos()))
+                return false;
+            hasHiddenEnemy = true;
+        }
+        return hasHiddenEnemy;
+    };
+    for(const nobUsual* tower : aii.getBuildings(BuildingType::LookoutTower))
+    {
+        if(helpers::containsIf(usefulHarbors_, [&](const HarborId harborId) { return hidesEnemy(tower, harborId); }))
+        {
+            aii.DestroyBuilding(tower->getPos());
+            return;
+        }
+    }
+}
+
 void AdvancedAIPlayer::scoutEnemyCoast()
 {
     // Entscheidet sich die Partie an Land, wird nur nebenbei gespäht
