@@ -9,7 +9,9 @@
 #include "AIParams.h"
 #include "AdvancedAIPlayer.h"
 
+#include "GlobalGameSettings.h"
 #include "RttrForeachPt.h"
+#include "addons/const_addons.h"
 #include "ai/AIInterface.h"
 #include "buildings/noBaseBuilding.h"
 #include "buildings/nobMilitary.h"
@@ -92,15 +94,20 @@ std::vector<const nobMilitary*> AdvancedAIPlayer::findFalseFronts() const
     }
     const std::vector<unsigned> distances = attackDistances(std::move(enemies));
     std::vector<const nobMilitary*> result;
+    // Von dort aus fahren sie zum Gegner, das ist dann auch eine Front
+    const bool usesHarbors = allowsSeaAttacks() && ggs.isEnabled(AddonId::SEA_ATTACK) && fightsFromHarbors();
     bool isFrontWeak = false;
     for(const nobMilitary* mb : aii.getMilitaryBuildings())
     {
         const FrontierDistance frontier = mb->getFrontierDistance();
         if(distances[gwb.getIdx(mb->getPos())] != UINT_MAX)
-            isFrontWeak |= frontier == FrontierDistance::Near && mb->getNumTroops() < mb->getMaxTroopsCt();
+            // Wohin keine Straße führt, kommt auch keine Verstärkung
+            isFrontWeak |= frontier == FrontierDistance::Near && mb->getNumTroops() < mb->getMaxTroopsCt()
+                           && isFlagConnected(mb->getFlagPos());
         else if((frontier == FrontierDistance::Near || frontier == FrontierDistance::Mid
                  || (frontier == FrontierDistance::Harbor && AIParams::get().thinFalseFronts > 1))
-                && !mb->isNewBuilt() && !mb->isUnderAttack() && !mb->isBeingCaptured() && !isNeededAtHarbor(*mb))
+                && !mb->isNewBuilt() && !mb->isUnderAttack() && !mb->isBeingCaptured()
+                && !(usesHarbors ? isGarrisonAtHarbor(mb->getPos()) : isNeededAtHarbor(*mb)))
             result.push_back(mb);
     }
     return isFrontWeak ? result : std::vector<const nobMilitary*>{};

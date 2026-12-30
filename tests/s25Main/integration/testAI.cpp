@@ -4199,9 +4199,9 @@ namespace {
 /// The enemy in the west can be reached and is too strong, while the own garrison there is not complete
 struct WeakFrontFixture : HinterlandAtSeaFixture
 {
-    WeakFrontFixture()
+    const MapPoint frontPos;
+    WeakFrontFixture() : frontPos(world.makeMapPoint(hqPos - Position(17, 0)))
     {
-        const MapPoint frontPos = world.makeMapPoint(hqPos - Position(17, 0));
         addMilitary(BuildingType::Fortress, world.makeMapPoint(frontPos - Position(17, 0)), curPlayer + 1, 9, 4);
         addMilitary(BuildingType::Fortress, frontPos, curPlayer, 3, 0);
     }
@@ -4228,6 +4228,7 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIThinsOutFrontWithoutWayToEnemy, WeakFrontFixtu
         world.setNO(pt, new noStaticObject(pt, 500));
     }
     addMilitary(BuildingType::Barracks, enemyPos, curPlayer + 1, 2, 4);
+    connectEastwards(frontPos, 17);
     const nobMilitary& tower = addFullTower(12);
     BOOST_TEST_REQUIRE(tower.getNumTroops() == 6u);
     BOOST_TEST_REQUIRE((tower.getFrontierDistance() == FrontierDistance::Near));
@@ -4239,10 +4240,47 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIThinsOutFrontWithoutWayToEnemy, WeakFrontFixtu
 // Without an own harbor the soldiers at the coast can't attack anyone
 BOOST_FIXTURE_TEST_CASE(AdvancedAIThinsOutCoast, WeakFrontFixture)
 {
+    connectEastwards(frontPos, 17);
     const nobMilitary& tower = addFullTower(7);
     BOOST_TEST_REQUIRE(tower.getNumTroops() == 6u);
     BOOST_TEST_REQUIRE((tower.getFrontierDistance() == FrontierDistance::Harbor));
     BOOST_TEST(runUntil(3000, [&] { return tower.getNumTroops() == 1u; }));
+}
+
+// Without a road, nobody can reinforce the front
+BOOST_FIXTURE_TEST_CASE(AdvancedAIKeepsCoastWhenFrontIsCutOff, WeakFrontFixture)
+{
+    const MapPoint frontFlagPos = world.getNeighbour(frontPos, Direction::SouthEast);
+    // Soldiers can walk through a forest, but there is no space for a road
+    for(const MapPoint pt : world.getPointsInRadius(frontFlagPos, 3))
+    {
+        if(!world.getNode(pt).obj)
+            world.setNO(pt, new noTree(pt, 0, 3));
+    }
+    const nobMilitary& tower = addFullTower(7);
+    BOOST_TEST_REQUIRE(tower.getNumTroops() == 6u);
+    BOOST_TEST(!runUntil(3000, [&] { return tower.getNumTroops() == 1u; }));
+}
+
+// Idle soldiers are to be shipped to the enemy, but can only board from there
+BOOST_FIXTURE_TEST_CASE(AdvancedAIKeepsGarrisonsAtHarborForLanding, WeakFrontFixture)
+{
+    BOOST_TEST_REQUIRE(
+      BuildingFactory::createBuilding(world, BuildingType::HarborBuilding, harborPos, curPlayer, Nation::Romans));
+    connectEastwards(frontPos, 17);
+    // More space than required for a landing
+    for(const int y : {-10, -5})
+    {
+        for(const int x : {-15, -10, -5, 0, 5, 10})
+            addMilitary(BuildingType::Fortress, world.makeMapPoint(hqPos + Position(x, y)), curPlayer, 0, 0);
+    }
+    GoodsAndPeopleCounts goods;
+    goods[Job::General] = 200;
+    world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
+    const nobMilitary& tower = addFullTower(7);
+    BOOST_TEST_REQUIRE(tower.getNumTroops() == 6u);
+    BOOST_TEST_REQUIRE(world.calcDistance(tower.getPos(), harborPos) <= BASE_ATTACKING_DISTANCE);
+    BOOST_TEST(!runUntil(1500, [&] { return tower.getNumTroops() < 6u; }));
 }
 
 // Single soldiers at the front are quickly overrun by a stronger enemy, so others must not sit alone far behind it
