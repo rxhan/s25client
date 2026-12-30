@@ -608,6 +608,9 @@ private:
     /// Münzen, Generäle verlassen das Gebäude und Gefreite rücken nach. Die übrigen Gebäude im
     /// Hinterland behalten je einen Soldaten.
     void managePromotionHub();
+    /// Eigene Gebäude an der Grenze oder Küste, von denen aus kein Angriff möglich ist und die auch niemand zu Fuß
+    /// angreifen kann. Leer, wenn an der echten Front niemand fehlt
+    std::vector<const nobMilitary*> findFalseFronts() const;
     /// Am besten geeignetes Gebäude für die Kaserne oder nullptr, wenn sich keine lohnt.
     const nobMilitary* findPromotionHub() const;
     /// Eignung als Kaserne (mehr ist besser) oder nullopt. isCurrent: Es ist schon eine.

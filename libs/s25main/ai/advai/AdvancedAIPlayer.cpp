@@ -5757,6 +5757,7 @@ void AdvancedAIPlayer::managePromotionHub()
         const bool canSwapBack = !supply.isNeeded[0] && supply.storedPrivates > 0 && supply.storedGenerals == 0;
         return mb.getTotalSoldiersByRank()[maxRank] > 0 && !canSwapBack;
     };
+    const std::vector<const nobMilitary*> falseFronts = findFalseFronts();
     for(const nobMilitary* mb : aii.getMilitaryBuildings())
     {
         const unsigned capacity = mb->getMaxTroopsCt();
@@ -5772,9 +5773,10 @@ void AdvancedAIPlayer::managePromotionHub()
         {
             const unsigned guardRank = isHeldByGeneral(*mb) ? maxRank : 0u;
             setLimits(*mb, [&](unsigned rank) { return rank == guardRank ? 1u : 0u; });
-        } else if(needsSoldiersForOre_ && !mb->isNewBuilt() && !mb->isUnderAttack() && !mb->isBeingCaptured())
+        } else if((needsSoldiersForOre_ && !mb->isNewBuilt() && !mb->isUnderAttack() && !mb->isBeingCaptured())
+                  || helpers::contains(falseFronts, mb))
         {
-            // Einer hält das Land, die übrigen besetzen das leere Gebäude am Erz
+            // Einer hält das Land, die übrigen besetzen das leere Gebäude am Erz oder verstärken die echte Front
             setLimits(*mb, [](unsigned rank) { return rank == 0 ? 1u : 0u; });
         } else
             setLimits(*mb, [&](unsigned rank) { return frontLimit(*mb, rank); });
