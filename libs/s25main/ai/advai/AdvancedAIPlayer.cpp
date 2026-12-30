@@ -233,6 +233,9 @@ void AdvancedAIPlayer::runGF(unsigned gf, bool gfisnwf)
     const AIParams& P = AIParams::get();
     const unsigned off = playerId; // pro Spieler versetzt
     bool ranEconomy = false;
+    constexpr unsigned kRetakeInterval = 50; // Nachschub ist oft in weniger als einer Minute da
+    if(gf % kRetakeInterval == 0)
+        retakeLostBuildings();
     if((gf + off) % P.econInterval == 0)
     {
         const int armySize = soldiersAvailable();
@@ -417,8 +420,10 @@ void AdvancedAIPlayer::handleEvent(const AIEvent::Base& ev)
             reactEconomy_ = true;
             break;
         }
-        case EventType::BuildingDestroyed:
         case EventType::BuildingLost:
+            lostBuildings_.push_back({static_cast<const Building&>(ev).getPos(), currentGF_});
+            [[fallthrough]];
+        case EventType::BuildingDestroyed:
         case EventType::LostLand:
             if(static_cast<const Building&>(ev).getBuildingType() == BuildingType::Woodcutter)
                 forgetDepletedWoodcutter(static_cast<const Building&>(ev).getPos());
@@ -4709,6 +4714,30 @@ AdvancedAIPlayer::LandAttack AdvancedAIPlayer::rateLandAttack(const nobBaseMilit
     } else if(target.defendersAvailable())
         defence = std::max(1u, strength / 2);
     return {strength * 100 / defence, attackers};
+}
+
+void AdvancedAIPlayer::retakeLostBuildings()
+{
+    const int minRatio = AIParams::get().retakePct;
+    if(minRatio <= 0 || !profile_.attack)
+    {
+        lostBuildings_.clear();
+        return;
+    }
+    constexpr unsigned kMaxGF = 1500; // danach ist es meist wieder voll besetzt
+    helpers::eraseIf(lostBuildings_, [&](const LostBuilding& lost) {
+        const auto* target = gwb.getSpecObj<nobMilitary>(lost.pos);
+        if(currentGF_ - lost.gf > kMaxGF || !target || target->getPlayer() == playerId)
+            return true;
+        if(target->isBeingCaptured() || !target->isAttackable(playerId) || !aii.isVisible(lost.pos))
+            return false;
+        const LandAttack attack = rateLandAttack(*target);
+        if(attack.attackers == 0 || attack.ratio < static_cast<unsigned>(minRatio))
+            return false;
+        if(aii.Attack(lost.pos, attack.attackers, true))
+            lastAttackGF_ = currentGF_;
+        return true;
+    });
 }
 
 bool AdvancedAIPlayer::attackBestTarget()

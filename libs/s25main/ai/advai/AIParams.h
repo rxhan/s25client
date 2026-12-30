@@ -314,6 +314,7 @@ struct AIParams
     unsigned hunterMaxIdleGF = 12000; // mit weniger Bäumen so lange auf Wild warten
     int graniteMines = 1;             // Granitbergwerke, wenn die Steinbrüche nicht mehr reichen
     int attackStrengthPct = 130;      // so stark müssen die Angreifer im Vergleich zu den Verteidigern sein
+    int retakePct = 60; // ... und so stark gegen ein gerade verlorenes Gebäude, 0 = nie gleich zurückerobern
 
     // Mit weniger unverplanten Brettern auf die Baustelle neben dem besten Platz warten, statt woanders zu bauen
     int boardsForMoreFronts = 12;
@@ -728,6 +729,7 @@ private:
         getI("ironPerExtraArmory", p.ironPerExtraArmory);
         getI("quarriesBeforeMines", p.quarriesBeforeMines);
         getI("attackStrengthPct", p.attackStrengthPct);
+        getI("retakePct", p.retakePct);
         getI("teamTrade", p.teamTrade);
         getI("teamSoldiersFrom", p.teamSoldiersFrom);
         getI("teamAttack", p.teamAttack);
