@@ -169,7 +169,9 @@ struct AIParams
     int coinSurplusLimit = 15;  // so viele Münzen oder Gold im Lager, mindestens eins je Gefreiten, 0 = surplusLimit
     int denseFrom = 10;         // ab so vielen Militärgebäuden braucht jedes weitere mehrere Soldaten, 0 = aus
     int denseSoldiers = 3;      // so viele sind es dann je weiterem Gebäude
-    int idleArmyGF = 6000;      // erreicht eine starke Armee so lange keinen Gegner, rückt sie trotzdem vor, 0 = aus
+    int denseFromNearEnemy = 6; // wie denseFrom, wenn vor Kurzem ein Gegner in Reichweite war
+    int denseSoldiersNearEnemy = 5;
+    int idleArmyGF = 6000; // erreicht eine starke Armee so lange keinen Gegner, rückt sie trotzdem vor, 0 = aus
     int stalledArmyGF =
       12000;                // wächst die Armee so lange nicht, nimmt sie ohne Gegner in Reichweite mehr Land, 0 = aus
     int siegeCatapults = 3; // Katapulte, wenn trotz Übermacht kein Weg zum nahen Gegner führt, 0 = aus
@@ -600,6 +602,8 @@ private:
         getI("roadsAroundSites", p.roadsAroundSites);
         getI("denseFrom", p.denseFrom);
         getI("denseSoldiers", p.denseSoldiers);
+        getI("denseFromNearEnemy", p.denseFromNearEnemy);
+        getI("denseSoldiersNearEnemy", p.denseSoldiersNearEnemy);
         getI("idleArmyGF", p.idleArmyGF);
         getI("stalledArmyGF", p.stalledArmyGF);
         getI("siegeCatapults", p.siegeCatapults);

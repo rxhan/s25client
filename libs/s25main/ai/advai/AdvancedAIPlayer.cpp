@@ -4043,8 +4043,12 @@ bool AdvancedAIPlayer::spreadsSoldiersTooThin() const
 {
     const AIParams& P = AIParams::get();
     const int numBuildings = totalMilitary();
-    if(P.denseFrom == 0 || numBuildings < P.denseFrom
-       || soldiersAvailable() >= P.denseFrom + P.denseSoldiers * (numBuildings - P.denseFrom))
+    // Mit einem Gegner in Reichweite fallen schwach besetzte Gebäude schnell
+    const bool isEnemyNear = lastContactGF_ > 0 && currentGF_ - lastContactGF_ <= static_cast<unsigned>(P.idleArmyGF);
+    const int denseFrom = isEnemyNear ? P.denseFromNearEnemy : P.denseFrom;
+    const int denseSoldiers = isEnemyNear ? P.denseSoldiersNearEnemy : P.denseSoldiers;
+    if(denseFrom == 0 || numBuildings < denseFrom
+       || soldiersAvailable() >= denseFrom + denseSoldiers * (numBuildings - denseFrom))
         return false;
     // Reicht kein Gebäude an den Gegner heran, braucht auch die stärkste Armee erst neue Gebäude
     const bool isIdle = P.idleArmyGF > 0 && currentGF_ - lastContactGF_ > static_cast<unsigned>(P.idleArmyGF);

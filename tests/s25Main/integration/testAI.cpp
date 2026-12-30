@@ -4773,6 +4773,48 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIExpandsWithStalledArmy, FrontFixture)
     BOOST_TEST(runUntil(5000, hasMilitarySite));
 }
 
+// Barely manned buildings are quickly lost to a close enemy, so new soldiers have to strengthen the existing ones first
+BOOST_FIXTURE_TEST_CASE(AdvancedAIStopsSpreadingItsSoldiersNearEnemy, FrontFixture)
+{
+    const MapPoint frontPos = world.makeMapPoint(hqPos + Position(12, 0));
+    // One of them could attack, but not successfully
+    addMilitary(BuildingType::Fortress, frontPos, curPlayer, 2, 0);
+    for(int x = -21; x <= 21; x += 10)
+        addMilitary(BuildingType::Barracks, world.makeMapPoint(hqPos + Position(x, 14)), curPlayer, 1, 0);
+    addMilitary(BuildingType::Barracks, world.makeMapPoint(frontPos + Position(12, 0)), curPlayer + 1, 2, 4);
+    // Ore would be worth another building even with few soldiers
+    RTTR_FOREACH_PT(MapPoint, world.getSize())
+        world.getNodeWriteable(pt).resources = Resource();
+    // Too strong to advance towards
+    GoodsAndPeopleCounts goods;
+    goods.people[Job::General] = 30;
+    world.getSpecObj<nobBaseWarehouse>(world.getPlayer(curPlayer + 1).getHQPos())->addToInventory(goods, true);
+    goods.people[Job::General] = 0;
+    goods.people[Job::Private] = 5;
+    world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
+    world.initAfterLoad();
+    const BuildingRegister& blds = world.getPlayer(curPlayer).getBuildingRegister();
+    const auto countMilitary = [&] {
+        return blds.getMilitaryBuildings().size()
+               + helpers::countIf(blds.getBuildingSites(), [](const noBuildingSite* site) {
+                     return BuildingProperties::isMilitary(site->getBuildingType());
+                 });
+    };
+    // Until the enemy is noticed every soldier gets a building
+    runUntil(1000, [] { return false; });
+    const auto numMilitary = countMilitary();
+    BOOST_TEST_REQUIRE(numMilitary >= 10u);
+    const auto addSoldiers = [&](unsigned count) {
+        GoodsAndPeopleCounts soldiers;
+        soldiers.people[Job::Private] = count;
+        world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(soldiers, true);
+    };
+    addSoldiers(12);
+    BOOST_TEST(!runUntil(3000, [&] { return countMilitary() > numMilitary; }));
+    addSoldiers(60);
+    BOOST_TEST(runUntil(3000, [&] { return countMilitary() > numMilitary; }));
+}
+
 // Gold is worthless without a mint, even a long way is better than none at all
 BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsFirstMintFarFromGoldMine, FrontFixture)
 {
