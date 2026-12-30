@@ -202,6 +202,9 @@ struct AIParams
     int ownPassageLand = 20;
     int openPassages = 1;        // Gebäude beseitigen, die der Armee den einzigen Weg zum Gegner versperren, 0 = aus
     int lookoutsHidingCoast = 1; // Spähtürme abreißen, die Erkundungsschiffe vom Gegner fernhalten, 0 = aus
+    int coloniesWhenTrapped = 1; // ohne Platz für Militär das eigene Land wie eine Insel behandeln, 0 = aus
+    int trappedLandGF = 12000;   // ... mit Militärgebäuden erst, wenn so lange keines mehr dazukam, 0 = nie
+    int colonyBoards = 25;       // ... und mit weniger Brettern im Lager keine weiteren Schiffe bauen, 0 = aus
     int strandedGarrisons = 1;   // abgeschnittene Gebäude jenseits des Meeres aufgeben, 0 = aus
     int lookoutTowers = 1;       // Spähturm, wenn nahe Ziele nicht zu sehen sind
     int keepNetworkWhole = 1;    // kein Militärgebäude aufgeben, das die Wege zwischen zwei Lagern hält
@@ -381,6 +384,7 @@ struct AIParams
     int shipSpotsAtYard = 3;    // so viele freie Uferplätze braucht eine Werft am Hafen in Reichweite, 0 = beliebig
     int harborSpotWeight = 80;  // Zuschlag für Militärgebäude, die den ersten Hafenplatz einnehmen
     int colonyWeight = 60;      // Zuschlag für Militärgebäude in Kolonien, sonst bleiben sie beim Hafen stehen
+    int homeReserve = 5;        // ohne Platz für Militär daheim so viele Soldaten in HQ und Hafen behalten, 0 = aus
     int colonyGuard = 30;       // so viele Soldaten hält jeder Hafen in Übersee zur Verteidigung bereit, 0 = aus
     int colonyGuardHome = 15;   // ... solange zu Hause mehr als so viele ohne Aufgabe sind
     int maxShips = 6;
@@ -642,6 +646,9 @@ private:
         getI("ownPassageLand", p.ownPassageLand);
         getI("targetAccessGF", p.targetAccessGF);
         getI("lookoutsHidingCoast", p.lookoutsHidingCoast);
+        getI("coloniesWhenTrapped", p.coloniesWhenTrapped);
+        getI("trappedLandGF", p.trappedLandGF);
+        getI("colonyBoards", p.colonyBoards);
         getI("strandedGarrisons", p.strandedGarrisons);
         getI("lookoutTowers", p.lookoutTowers);
         getI("catapults", p.catapults);
@@ -801,6 +808,7 @@ private:
         getI("shortHarborRoads", p.shortHarborRoads);
         getI("shipSpotsAtYard", p.shipSpotsAtYard);
         getI("harborSpotWeight", p.harborSpotWeight);
+        getI("homeReserve", p.homeReserve);
         getI("colonyGuard", p.colonyGuard);
         getI("colonyGuardHome", p.colonyGuardHome);
         getI("colonyWeight", p.colonyWeight);

@@ -1953,6 +1953,49 @@ struct SmallIslandFixture : SeaWorldWithGCExecution<2>
 struct SmallClearingFixture : SmallIslandFixture
 {
     SmallClearingFixture() : SmallIslandFixture(true) {}
+
+    noShip& createHarborWithShip()
+    {
+        // No place is left for another building
+        if(!world.getSpecObj<noBuilding>(workshopPos))
+            world.setNO(workshopPos, new noStaticObject(workshopPos, 500));
+        BOOST_TEST_REQUIRE(
+          BuildingFactory::createBuilding(world, BuildingType::HarborBuilding, harborPos, curPlayer, Nation::Romans));
+        const HarborId harborId = world.getHarborPointID(harborPos);
+        MapPoint shipPos = MapPoint::invalid();
+        for(const Direction dir : helpers::enumRange<Direction>())
+        {
+            if(const SeaId seaId = world.getSeaId(harborId, dir))
+                shipPos = world.getCoastalPoint(harborId, seaId);
+        }
+        BOOST_TEST_REQUIRE(shipPos.isValid());
+        auto& ship = world.addFigure(shipPos, std::make_unique<noShip>(shipPos, curPlayer));
+        world.getPlayer(curPlayer).registerShip(ship);
+        return ship;
+    }
+
+    void checkFoundsColony()
+    {
+        const noShip& ship = createHarborWithShip();
+        const auto* harbor = world.getSpecObj<nobHarborBuilding>(harborPos);
+        BOOST_TEST_REQUIRE(harbor);
+        // The place for a colony is on the other side of the same land
+        const MapPoint colonyPos = world.getHarborPoint(HarborId(7));
+        for(const MapPoint pt : world.getPointsInRadius(colonyPos, 8))
+            world.destroyNO(pt, false);
+        world.initAfterLoad();
+        BOOST_TEST_REQUIRE(world.getNode(colonyPos).owner == 0u);
+        addGoods(100);
+        advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+        for(unsigned gf = 0; gf < 25000 && !harbor->isExpeditionActive() && !ship.isOnExpedition(); gf++)
+        {
+            em.executeNextGF();
+            ai.runGF(em.getCurrentGF(), true);
+            for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+                gc->execute(world, curPlayer);
+        }
+        BOOST_TEST((harbor->isExpeditionActive() || ship.isOnExpedition()));
+    }
 };
 } // namespace
 
@@ -1998,6 +2041,14 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIConnectsHarborBeforeShipyard, SmallIslandFixtu
     }
 }
 
+// Ships are the only way out of a place without space for military buildings, even if the enemy is on the same land
+BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsHarborInSmallClearing, SmallClearingFixture)
+{
+    addGoods(100);
+    runUntilHasSiteOrBuilding(BuildingType::HarborBuilding);
+    BOOST_TEST(hasSiteOrBuilding(BuildingType::HarborBuilding));
+}
+
 // Once the harbor is finished there might be no iron left, so the bows for the scouts are made before
 BOOST_FIXTURE_TEST_CASE(AdvancedAIMakesBowsBeforeHarbor, SmallIslandFixture)
 {
@@ -2016,12 +2067,78 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIMakesBowsBeforeHarbor, SmallIslandFixture)
     BOOST_TEST(player.getToolsOrdered(Tool::Bow) > 0u);
 }
 
-// Ships are the only way out of a place without space for military buildings, even if the enemy is on the same land
-BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsHarborInSmallClearing, SmallClearingFixture)
+// There is no space for a military building at home, so ships are the only way to the rest of the own land
+BOOST_FIXTURE_TEST_CASE(AdvancedAIFoundsColonyFromSmallClearing, SmallClearingFixture)
 {
+    checkFoundsColony();
+}
+
+// The same goes for a place where the last military building is long finished
+BOOST_FIXTURE_TEST_CASE(AdvancedAIFoundsColonyFromFullClearing, SmallClearingFixture)
+{
+    auto* barracks = static_cast<nobMilitary*>(
+      BuildingFactory::createBuilding(world, BuildingType::Barracks, workshopPos, curPlayer, Nation::Romans));
+    auto soldier = std::make_unique<nofPassiveSoldier>(workshopPos, curPlayer, barracks, barracks, 0);
+    world.getPlayer(curPlayer).increaseInventoryJob(soldier->getJobType(), 1);
+    barracks->addPassiveSoldier(std::move(soldier));
+    checkFoundsColony();
+}
+
+// The colonies need the last boards for their first woodcutters
+BOOST_FIXTURE_TEST_CASE(AdvancedAISavesBoardsForColonies, SmallClearingFixture)
+{
+    const auto* shipyard = static_cast<const nobShipYard*>(
+      BuildingFactory::createBuilding(world, BuildingType::Shipyard, workshopPos, curPlayer, Nation::Romans));
+    const noShip& ship = createHarborWithShip();
+    auto& ship2 = world.addFigure(ship.getPos(), std::make_unique<noShip>(ship.getPos(), curPlayer));
+    world.getPlayer(curPlayer).registerShip(ship2);
+    world.initAfterLoad();
+    addGoods(10);
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    const auto runUntilShipyardIs = [&](const bool disabled) {
+        for(unsigned gf = 0; gf < 8000 && shipyard->isProductionDisabled() != disabled; gf++)
+        {
+            em.executeNextGF();
+            ai.runGF(em.getCurrentGF(), true);
+            for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+                gc->execute(world, curPlayer);
+        }
+    };
+    runUntilShipyardIs(true);
+    BOOST_TEST_REQUIRE(shipyard->isProductionDisabled());
     addGoods(100);
-    runUntilHasSiteOrBuilding(BuildingType::HarborBuilding);
-    BOOST_TEST(hasSiteOrBuilding(BuildingType::HarborBuilding));
+    runUntilShipyardIs(false);
+    BOOST_TEST(!shipyard->isProductionDisabled());
+}
+
+// Colonies call for all soldiers, but without some of them inside, the first attacker destroys the harbor
+BOOST_FIXTURE_TEST_CASE(AdvancedAIKeepsReserveInSmallClearing, SmallClearingFixture)
+{
+    const MapPoint hqPos = world.getPlayer(curPlayer).getHQPos();
+    createHarborWithShip();
+    const MapPoint enemyHarborPos = world.getHarborPoint(HarborId(4));
+    BOOST_TEST_REQUIRE(world.getNode(enemyHarborPos).owner == curPlayer + 2u);
+    world.destroyNO(enemyHarborPos, false);
+    BOOST_TEST_REQUIRE(BuildingFactory::createBuilding(world, BuildingType::HarborBuilding, enemyHarborPos,
+                                                       curPlayer + 1, Nation::Romans));
+    world.initAfterLoad();
+    addGoods(100);
+    GoodsAndPeopleCounts goods;
+    goods[Job::Private] = 20;
+    world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
+    const auto hasReserve = [&](const MapPoint pos) {
+        return *world.getSpecObj<nobBaseWarehouse>(pos)->getReserveAvailablePointer(0) >= 5;
+    };
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    for(unsigned gf = 0; gf < 5000 && !(hasReserve(hqPos) && hasReserve(harborPos)); gf++)
+    {
+        em.executeNextGF();
+        ai.runGF(em.getCurrentGF(), true);
+        for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+            gc->execute(world, curPlayer);
+    }
+    BOOST_TEST(hasReserve(hqPos));
+    BOOST_TEST(hasReserve(harborPos));
 }
 
 // With only a few boards left the emergency program delivers them to nothing but woodcutters and sawmills

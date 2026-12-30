@@ -860,6 +860,10 @@ private:
     bool hasShipToTarget(HarborId harborId, MapPoint target) const;
     /// Ist der Gegner nur mit Schiffen zu erreichen oder zu Fuß kein einziges Militärgebäude möglich?
     bool needsShipsToExpand() const;
+    /// Passt daheim kein weiteres Militärgebäude hin, ist alles jenseits der Grenze nur per Schiff zu haben: Ab dann
+    /// gilt das eigene Land als Insel, wenn Schiffe dorthin fahren, von wo es zum Gegner geht
+    void separateHomeIfTrapped();
+    bool isHomeSeparated_ = false;
     /// Der Schiffsbauer braucht Küste an einem Meer mit Häfen in Laufweite
     bool isShipyardAtHarbor(MapPoint pt) const;
     bool isShipyardAtHarbor(MapPoint pt, HarborId harborId) const;
@@ -879,6 +883,9 @@ private:
     unsigned clearedShipyardSpotUntil_ = 0;
     /// Verschifft Soldaten ohne Aufgabe zu den Häfen in Übersee, sonst nimmt der Gegner die Kolonien fast kampflos ein
     void guardColonies();
+    /// Hält Soldaten als Reserve zurück, die weder in Militärgebäude noch in Kolonien gehen.
+    /// Liefert den Rang, von dem dort noch welche fehlen
+    std::optional<unsigned> missingReserve(const nobBaseWarehouse& wh, unsigned wanted);
     /// Werften auf Schiffe stellen und anhalten, sobald genug Schiffe fahren
     void manageShipyards();
     /// Große Militärgebäude am Hafen: Nur aus ihrem Umkreis fahren Soldaten mit
