@@ -313,6 +313,9 @@ private:
     bool planConnection(MapPoint bldFlag, std::vector<Direction>& outRoute, MapPoint* outTarget = nullptr,
                         bool* outJunction = nullptr, unsigned radius = kConnectRadius,
                         const BuildingType* newBuilding = nullptr, bool mayLackFlags = false) const;
+    /// Wie planConnection, notfalls quer über den für die Werft reservierten Platz. Der wird dann aufgegeben
+    bool planConnectionOverShipyardSpot(MapPoint bldFlag, std::vector<Direction>& outRoute, MapPoint* outTarget,
+                                        bool* outJunction, unsigned radius, const BuildingType* newBuilding);
     /// Baut die Straße, sofern sie lang genug ist
     bool buildRoad(MapPoint startFlag, const std::vector<Direction>& route);
     /// Setzt Zwischenfahnen entlang einer frisch gebauten Straße (Abstand ~2).
@@ -770,8 +773,14 @@ private:
     /// Hafenplätze der eigenen Insel, die noch niemandem gehören. Leer, sobald ein Hafen steht
     /// oder wenn der Gegner auch zu Fuß erreichbar ist.
     std::vector<MapPoint> harborSpotsToClaim() const;
+    /// Bringt dieses Militärgebäude genug Land, um an einem Hafenplatz bauen zu können?
+    bool claimsHarborSpot(BuildingType bt, MapPoint pt) const;
     /// Räumt Steine und Bäume weg, die auf einem eigenen Hafenplatz den ersten Hafen verhindern
     void clearObstaclesAtHarborSpot();
+    /// Bäume, die gefällt werden müssen, damit eine Straße zum freien Hafenplatz passt
+    std::vector<MapPoint> treesAroundHarborFlag(MapPoint spot) const;
+    /// Reißt einen Holzfäller auf einem Hafenplatz ab, sobald er den Weg dorthin freigeschlagen hat
+    void removeHutsOnHarborSpots();
     /// Räumt ein Steinbruch hier bald Granit weg, der den ersten Hafen verhindert?
     bool quarryClearsHarborSpot(MapPoint pt) const;
     /// So viele Hämmer fehlen noch, bis nach allen Baustellen auch ein Schiffsbauer einen bekommt
@@ -852,6 +861,7 @@ private:
     void clearForestForShipyard();
     MapPoint forestShipyardSpot_ = MapPoint::invalid();
     unsigned nextShipyardForestGF_ = 0;
+    MapPoint harborHutSpot_ = MapPoint::invalid(); ///< Hafenplatz, auf dem vorerst ein Holzfäller stehen darf
     /// Hier wurde ein Betrieb für die Werft abgerissen, bis zu diesem GF bleibt der Platz für sie frei
     MapPoint clearedShipyardSpot_ = MapPoint::invalid();
     unsigned clearedShipyardSpotUntil_ = 0;
@@ -916,6 +926,8 @@ private:
     unsigned lastMilitarySiteGF_ = 0; // zuletzt ein Militärgebäude in Auftrag gegeben
     /// Soldaten, die in Lagern statt in Militärgebäuden sitzen
     unsigned numStoredSoldiers() const;
+    /// Ob Angreifer von einem Schiff aus zu diesem Gebäude kommen und nicht im Hafen hängen bleiben
+    bool canLandNear(const nobBaseMilitary& target) const;
     bool trySeaAttack();
 
     bool placeNear(BuildingType bt, const std::vector<MapPoint>& centers, unsigned radius,

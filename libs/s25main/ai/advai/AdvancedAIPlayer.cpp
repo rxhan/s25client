@@ -2551,9 +2551,12 @@ bool AdvancedAIPlayer::placeAt(BuildingType bt, MapPoint pt, bool immediate, uns
     std::vector<Direction> probe;
     const BuildingType* newBuilding = AIParams::get().roadsAroundSites != 0 ? &bt : nullptr;
     constexpr unsigned kMaxWaitGF = 1000; // Meist findet sich bis dahin ein besserer Platz
-    const bool roadOk = planConnection(bldFlag, probe, nullptr, nullptr, roadRadius, newBuilding)
-                        || (currentGF_ >= kMaxWaitGF && needsSlowRoad(bldFlag)
-                            && planConnection(bldFlag, probe, nullptr, nullptr, roadRadius, newBuilding, true));
+    const bool roadOk =
+      planConnection(bldFlag, probe, nullptr, nullptr, roadRadius, newBuilding)
+      || (currentGF_ >= kMaxWaitGF && needsSlowRoad(bldFlag)
+          && planConnection(bldFlag, probe, nullptr, nullptr, roadRadius, newBuilding, true))
+      || (claimsHarborSpot(bt, pt)
+          && planConnectionOverShipyardSpot(bldFlag, probe, nullptr, nullptr, roadRadius, newBuilding));
     // Eine Fahne an einer eigenen Straße braucht keinen neuen Weg, in engem Gelände wäre für einen zweiten kein Platz
     if(!roadOk && (AIParams::get().useConnectedFlags == 0 || !wasHemmedIn_ || !isFlagConnected(bldFlag)))
         return false; // nicht anbindbar -> Aufrufer probiert nÃ¤chsten Kandidaten
@@ -2676,8 +2679,11 @@ void AdvancedAIPlayer::runConnect()
         const unsigned radius = tryFar ? kLongConnectRadius : e.radius;
         constexpr int kFailsBeforeSlowRoad = 3;
         const bool mayLackFlags = issued == 0 && e.fails >= kFailsBeforeSlowRoad && needsSlowRoad(e.flag);
+        const auto* site = gwb.getSpecObj<noBuildingSite>(gwb.getNeighbour(e.flag, Direction::NorthWest));
         if((planConnection(e.flag, route, &target, &junction, radius)
-            || (mayLackFlags && planConnection(e.flag, route, &target, &junction, radius, nullptr, true)))
+            || (mayLackFlags && planConnection(e.flag, route, &target, &junction, radius, nullptr, true))
+            || (site && claimsHarborSpot(site->getBuildingType(), site->getPos())
+                && planConnectionOverShipyardSpot(e.flag, route, &target, &junction, radius, nullptr)))
            && !route.empty())
         {
             // Kreuzungsfahne (Steiner-Punkt) auf der bestehenden StraÃŸe zuerst
@@ -3144,7 +3150,11 @@ bool AdvancedAIPlayer::planConnection(MapPoint bldFlag, std::vector<Direction>& 
     // Landbrücken alles jenseits des letzten Außenpostens. Dann muss es weitergehen, wenn eine Armee wartet oder
     // die KI schon nach wenigen Militärgebäuden nirgends mehr Platz für eines findet
     constexpr int kFewMilitary = 8;
+    const auto* site = gwb.getSpecObj<noBuildingSite>(buildingPos);
+    const bool leadsToHarborSpot = newBuilding ? claimsHarborSpot(*newBuilding, buildingPos) :
+                                                 site && claimsHarborSpot(site->getBuildingType(), buildingPos);
     const bool mayUseMilitaryFlag = isHarborOrShipyard
+                                    || (AIParams::get().roadOverShipyardSpot != 0 && leadsToHarborSpot)
                                     || (AIParams::get().roadsViaOutposts != 0
                                         && (hasIdleArmy() || (!hasRoomForMilitary_ && totalMilitary() < kFewMilitary)));
 
@@ -3276,6 +3286,20 @@ bool AdvancedAIPlayer::planConnection(MapPoint bldFlag, std::vector<Direction>& 
         }
     }
     return bestCost != UINT_MAX;
+}
+
+bool AdvancedAIPlayer::planConnectionOverShipyardSpot(MapPoint bldFlag, std::vector<Direction>& outRoute,
+                                                      MapPoint* outTarget, bool* outJunction, unsigned radius,
+                                                      const BuildingType* newBuilding)
+{
+    if(AIParams::get().roadOverShipyardSpot == 0 || !shipyardSpot_.isValid() || hasHarborOrSite())
+        return false;
+    // Ohne Hafen nützt auch der Platz für die Werft nichts. Der nächste Durchlauf sucht einen neuen
+    const MapPoint reservedSpot = std::exchange(shipyardSpot_, MapPoint::invalid());
+    if(planConnection(bldFlag, outRoute, outTarget, outJunction, radius, newBuilding))
+        return true;
+    shipyardSpot_ = reservedSpot;
+    return false;
 }
 
 bool AdvancedAIPlayer::buildRoad(MapPoint startFlag, const std::vector<Direction>& route)
@@ -4095,6 +4119,13 @@ static unsigned milClaimRadius(const BuildingType bt)
     }
 }
 
+bool AdvancedAIPlayer::claimsHarborSpot(BuildingType bt, MapPoint pt) const
+{
+    return BuildingProperties::isMilitary(bt) && helpers::containsIf(harborSpotsToClaim(), [&](const MapPoint spot) {
+               return gwb.calcDistance(pt, spot) + 1 < milClaimRadius(bt);
+           });
+}
+
 bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
 {
     // GebÃ¤udewahl nach verfÃ¼gbarem Stein: stark bauen, aber auf kleinere
@@ -4416,6 +4447,12 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
                 const bool claimsHarborSpot =
                   std::any_of(wantedHarborSpots.begin(), wantedHarborSpots.end(),
                               [&](MapPoint spot) { return gwb.calcDistance(pt, spot) + 1 < claimR; });
+                // Etwas zu weit weg verhindert es nur durch den Mindestabstand das Gebäude, auf das es ankommt
+                constexpr unsigned kHarborSpotMargin = 4;
+                if(!claimsHarborSpot && AIParams::get().clearHarborRoad != 0 && !hasHarborOrSite()
+                   && wantedHarborSpots.size() == 1 && aii.isOwnTerritory(wantedHarborSpots.front())
+                   && gwb.calcDistance(pt, wantedHarborSpots.front()) + 1 < claimR + kHarborSpotMargin)
+                    continue;
                 constexpr unsigned kMinHarborApproach = 7;
                 constexpr unsigned kMaxHarborApproach = 16;
                 const unsigned harborSpotDistance = approachHarborSpots ? distanceToHarborSpot(pt) : UINT_MAX;

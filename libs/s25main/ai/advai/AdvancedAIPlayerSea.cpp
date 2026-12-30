@@ -297,12 +297,21 @@ std::vector<MapPoint> AdvancedAIPlayer::harborSpotsToClaim() const
 
 bool AdvancedAIPlayer::isReservedForHarbor(BuildingType bt, MapPoint pt) const
 {
-    if(bt == BuildingType::HarborBuilding)
+    if(bt == BuildingType::HarborBuilding || pt == harborHutSpot_)
         return false;
     // Förster und Höfe stellen auch ihre Umgebung mit Bäumen und Feldern zu
     const unsigned radius = bt == BuildingType::Forester ? 8 : bt == BuildingType::Farm ? 5 : 2;
     if(bt != BuildingType::Shipyard && shipyardSpot_.isValid() && gwb.calcDistance(pt, shipyardSpot_) <= radius)
         return true;
+    // Führt nur ein Platz zum Gegner, gehört das Land bis dorthin Militärgebäuden und Holzfällern
+    constexpr unsigned kHarborAccessRadius = 7;
+    if(AIParams::get().clearHarborRoad != 0 && !BuildingProperties::isMilitary(bt) && bt != BuildingType::Woodcutter
+       && !hasHarborOrSite())
+    {
+        const std::vector<MapPoint> spots = harborSpotsToClaim();
+        if(spots.size() == 1 && gwb.calcDistance(pt, spots.front()) <= kHarborAccessRadius)
+            return true;
+    }
     return std::any_of(usefulHarbors_.begin(), usefulHarbors_.end(), [&](const HarborId harborId) {
         const MapPoint spot = gwb.getHarborPoint(harborId);
         return (gwb.calcDistance(pt, spot) <= radius || ruinsHarborGround(gwb, bt, pt, spot))
@@ -440,6 +449,7 @@ void AdvancedAIPlayer::runSea()
     updateEnemyPositions();
     updateCutOffGarrisons();
     clearHarborSpots();
+    removeHutsOnHarborSpots();
     clearObstaclesAtHarborSpot();
     prioritizeFirstShip();
     // Auf kleinen Inseln geht es ohne Hafen nicht weiter, in engen Tälern manchmal auch nicht
@@ -505,7 +515,8 @@ void AdvancedAIPlayer::clearHarborSpots()
     {
         const MapPoint spot = gwb.getHarborPoint(harborId);
         if(!aii.isOwnTerritory(spot) || !isFreeHarborSpot(harborId)
-           || aii.getBuildingQuality(spot) == BuildingQuality::Harbor || isGivenUpForAdvance(harborId))
+           || aii.getBuildingQuality(spot) == BuildingQuality::Harbor || isGivenUpForAdvance(harborId)
+           || aii.isBuildingOnNode(spot, BuildingType::Woodcutter))
             continue;
         // Bis dorthin reicht auch die Umgebung der Hafenflagge
         for(const MapPoint pt : collectPoints(spot, 2))
@@ -520,6 +531,37 @@ void AdvancedAIPlayer::clearHarborSpots()
     }
 }
 
+void AdvancedAIPlayer::removeHutsOnHarborSpots()
+{
+    const BuildingType harbor = BuildingType::HarborBuilding;
+    for(const HarborId harborId : usefulHarbors_)
+    {
+        const MapPoint spot = gwb.getHarborPoint(harborId);
+        const auto* hut = gwb.getSpecObj<nobUsual>(spot);
+        std::vector<Direction> route;
+        if(hut && hut->getPlayer() == playerId && hut->getBuildingType() == BuildingType::Woodcutter
+           && planConnection(hut->getFlagPos(), route, nullptr, nullptr, kLongConnectRadius, &harbor))
+            aii.DestroyBuilding(spot);
+    }
+}
+
+std::vector<MapPoint> AdvancedAIPlayer::treesAroundHarborFlag(MapPoint spot) const
+{
+    const MapPoint flagPos = gwb.getNeighbour(spot, Direction::SouthEast);
+    const BuildingType harbor = BuildingType::HarborBuilding;
+    std::vector<Direction> route;
+    if(AIParams::get().clearHarborRoad == 0
+       || planConnection(flagPos, route, nullptr, nullptr, kLongConnectRadius, &harbor))
+        return {};
+    // Der Wald steht oft so dicht um den Platz, dass nur ein Weg quer durch das Gebäude selbst frei bliebe
+    std::vector<MapPoint> trees;
+    constexpr unsigned kAccessRadius = 5;
+    for(const MapPoint pt : collectPoints(flagPos, kAccessRadius))
+        if(isWoodTree(pt))
+            trees.push_back(pt);
+    return trees;
+}
+
 void AdvancedAIPlayer::clearObstaclesAtHarborSpot()
 {
     const int minMilitary = AIParams::get().harborSpotClearing;
@@ -528,17 +570,22 @@ void AdvancedAIPlayer::clearObstaclesAtHarborSpot()
     const std::size_t numNodes = static_cast<std::size_t>(gwb.getWidth()) * gwb.getHeight();
     std::vector<int> blockedByTree(numNodes, 0), blockedByGranite(numNodes, 0);
     std::vector<MapPoint> trees, granite;
+    std::optional<MapPoint> lockedSpot;
     for(const HarborId harborId : usefulHarbors_)
     {
         const MapPoint spot = gwb.getHarborPoint(harborId);
         if(!aii.isOwnTerritory(spot) || !onSameLand(spot, startPositions_[playerId]))
             continue;
+        std::vector<MapPoint> obstacles;
         if(aii.getBuildingQuality(spot) == BuildingQuality::Harbor)
-            return; // einer reicht für den Anfang
-        const auto obstacles = obstaclesToHouse(spot);
-        if(!obstacles)
-            continue;
-        for(const MapPoint pt : *obstacles)
+        {
+            obstacles = treesAroundHarborFlag(spot);
+            if(obstacles.empty())
+                return; // einer reicht für den Anfang
+            lockedSpot = spot;
+        } else if(const auto houseObstacles = obstaclesToHouse(spot))
+            obstacles = *houseObstacles;
+        for(const MapPoint pt : obstacles)
         {
             const bool isGranite = gwb.getNO(pt)->getType() == NodalObjectType::Granite;
             int& value = (isGranite ? blockedByGranite : blockedByTree)[gwb.getIdx(pt)];
@@ -549,6 +596,19 @@ void AdvancedAIPlayer::clearObstaclesAtHarborSpot()
         }
     }
     clearObstacles(BuildingType::Woodcutter, trees, blockedByTree, 1);
+    if(lockedSpot)
+    {
+        // Daneben ist oft kein Platz. Auf dem Hafenplatz selbst fällt der Holzfäller zuerst, was den Weg versperrt
+        if(total(BuildingType::Woodcutter) >= staffableCount(BuildingType::Woodcutter))
+        {
+            if(currentGF_ >= nextGiveUpGF_)
+                giveUpHutExcept(BuildingType::Woodcutter, {});
+            return;
+        }
+        harborHutSpot_ = *lockedSpot;
+        placeAt(BuildingType::Woodcutter, *lockedSpot, false, kLongConnectRadius);
+        harborHutSpot_ = MapPoint::invalid();
+    }
     if(hasSparePickaxe())
         clearObstacles(BuildingType::Quarry, granite, blockedByGranite, 1);
 }
@@ -1567,6 +1627,13 @@ bool AdvancedAIPlayer::sendScoutsAway(const nobHarborBuilding& harbor)
     return true;
 }
 
+bool AdvancedAIPlayer::canLandNear(const nobBaseMilitary& target) const
+{
+    // Das Spiel zählt Angreifer schon, wenn die Flagge des Ziels nah genug an der Küste liegt. Den Landeplatz sucht es
+    // erst, wenn sie am Hafen ankommen, und zwar vom Gebäude zum Hafenplatz. Ist dieser Weg zu weit, bleiben sie dort
+    return !gwb.getHarborPointsAroundMilitaryBuilding(target.getPos()).empty();
+}
+
 bool AdvancedAIPlayer::trySeaAttack()
 {
     const AIParams& P = AIParams::get();
@@ -1600,7 +1667,7 @@ bool AdvancedAIPlayer::trySeaAttack()
         {
             if(aii.isPlayerAttackable(target->getPlayer()) && target->isAttackable(playerId)
                && aii.isVisible(target->getPos()) && gwb.calcDistance(landing, target->getPos()) <= SEAATTACK_DISTANCE
-               && !helpers::contains(targets, target))
+               && !helpers::contains(targets, target) && canLandNear(*target))
                 targets.push_back(target);
         }
     }

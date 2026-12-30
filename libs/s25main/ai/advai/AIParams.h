@@ -85,10 +85,12 @@ struct AIParams
     int firstHarborFirst = 2;
     int seaProbeAfterGF =
       12000; // Kam so lange kein Seeangriff zustande, Lager mit halb so vielen Soldaten angreifen, 0 = nie
-    int keepHarborGarrison = 1; // Militärgebäude, aus denen Schiffe Angreifer holen, nicht für andere aufgeben
-    int roadsViaOutposts = 1;   // Wartet eine Armee, Straßen notfalls an der Fahne eines Militärgebäudes beginnen
-    int scoutsForShips = 1;     // Sobald ein Hafen steht, gehen die Erkunder für ein Schiff vor Jägern
-    int clearBridgehead = 1;    // Eroberte Militärgebäude abreißen, die am Brückenkopf den Hafenplatz verbauen
+    int keepHarborGarrison = 1;   // Militärgebäude, aus denen Schiffe Angreifer holen, nicht für andere aufgeben
+    int roadsViaOutposts = 1;     // Wartet eine Armee, Straßen notfalls an der Fahne eines Militärgebäudes beginnen
+    int roadOverShipyardSpot = 1; // Der Weg zum ersten Hafenplatz darf über den Platz für die Werft führen
+    int clearHarborRoad = 1;      // Bäume fällen, die dem ersten Hafen jeden Weg versperren
+    int scoutsForShips = 1;       // Sobald ein Hafen steht, gehen die Erkunder für ein Schiff vor Jägern
+    int clearBridgehead = 1;      // Eroberte Militärgebäude abreißen, die am Brückenkopf den Hafenplatz verbauen
     int recallShips = 2; // Schiffe zurückholen, die vor einer fremden Küste liegen und dort die Erkundung verhindern
     // Ohne Goldmine auch an Meeren, hinter denen freies Gold liegt, Hafen und Werft bauen, 2 = Platz dafür erobern
     int goldSeaHarbor = 2;
@@ -523,6 +525,8 @@ private:
         getI("seaProbeAfterGF", p.seaProbeAfterGF);
         getI("keepHarborGarrison", p.keepHarborGarrison);
         getI("roadsViaOutposts", p.roadsViaOutposts);
+        getI("roadOverShipyardSpot", p.roadOverShipyardSpot);
+        getI("clearHarborRoad", p.clearHarborRoad);
         getI("scoutsForShips", p.scoutsForShips);
         getI("clearBridgehead", p.clearBridgehead);
         getI("recallShips", p.recallShips);
