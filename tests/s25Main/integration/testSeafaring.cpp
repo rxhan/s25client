@@ -3019,6 +3019,51 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIClearsGraniteFromHarborSpot, SeaWorldWithGCExe
     BOOST_TEST(numNearer <= 8u);
 }
 
+// Between the trees there is only a way across the building itself, so somebody has to fell them first
+BOOST_FIXTURE_TEST_CASE(AdvancedAIClearsForestAroundHarborSpot, FewMilitaryBuildingsFixture)
+{
+    const MapPoint harborPos = world.getHarborPoint(HarborId(2));
+    // The enemy is only reachable by sea
+    const auto water = world.getNode(MapPoint(0, 0)).t1;
+    for(const MapCoord y : {hqPos.y + 10, hqPos.y + 11, hqPos.y + 12})
+    {
+        for(MapPoint pt(0, y); pt.x < world.getWidth(); ++pt.x)
+            world.getNodeWriteable(pt).t1 = world.getNodeWriteable(pt).t2 = water;
+    }
+    // The other harbor spot is blocked for good
+    const MapPoint otherHarborPos = world.getHarborPoint(HarborId(1));
+    world.setNO(otherHarborPos, new noStaticObject(otherHarborPos, 500));
+    const MapPoint gap = world.getNeighbour(world.getNeighbour(harborPos, Direction::West), Direction::NorthWest);
+    for(const MapPoint pt : world.getPointsInRadius(harborPos, 2))
+    {
+        if(world.calcDistance(harborPos, pt) == 2 && pt != gap)
+        {
+            world.destroyNO(pt, false);
+            world.setNO(pt, new noTree(pt, 0, 3));
+        }
+    }
+    world.initAfterLoad();
+    // Only a lane leads there, so no woodcutter fits next to it
+    std::vector<MapPoint> lane = {world.getNeighbour(hqPos, Direction::SouthEast)};
+    for(const Direction dir : findRoadPath(lane.front(), gap, world))
+        lane.push_back(world.getNeighbour(lane.back(), dir));
+    BOOST_TEST_REQUIRE(lane.back() == gap);
+    for(const MapPoint pt : world.getPointsInRadius(harborPos, 9))
+    {
+        if(world.calcDistance(pt, harborPos) > 2 && !helpers::contains(lane, pt)
+           && canUseBq(world.getNode(pt).bq, BuildingQuality::Flag))
+        {
+            world.setNO(pt, new noStaticObject(pt, 500));
+            world.recalcBQAroundPointBig(pt);
+        }
+    }
+    BOOST_TEST_REQUIRE(world.getBQ(harborPos, curPlayer) == BuildingQuality::Harbor);
+    GoodsAndPeopleCounts goods;
+    goods[Job::Woodcutter] = 2;
+    world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
+    BOOST_TEST(runUntilSite(30000, BuildingType::HarborBuilding));
+}
+
 // The harbor would wait forever for the missing scout, and without a target the whole army stays at home
 BOOST_FIXTURE_TEST_CASE(AdvancedAIExploresForIdleArmyWithTooFewScouts, HomeHarborFixture)
 {
