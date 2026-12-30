@@ -1046,10 +1046,12 @@ struct BridgeheadFixture : ShipAndHarborsReadyFixture<2>
     nobMilitary* bridgehead;
     advai::AdvancedAIPlayer ai;
 
-    BridgeheadFixture()
-        : islandPos(world.getPlayer(1).getHQPos()), bridgehead(nullptr), ai(curPlayer, world, AI::Level::Hard)
+    explicit BridgeheadFixture(const bool isSplitByWater = false, const bool knowsEnemy = false)
+        : islandPos(prepareIsland(isSplitByWater)), bridgehead(nullptr), ai(curPlayer, world, AI::Level::Hard)
     {
         initGameRNG();
+        if(knowsEnemy)
+            runUntil(50, [] { return false; });
         // Split the island: West is conquered, East belongs to the enemy
         occupy(world.makeMapPoint(islandPos + Position(5, 0)), BuildingType::Barracks, 1);
         destroyBldAndFire(world, islandPos);
@@ -1068,6 +1070,26 @@ struct BridgeheadFixture : ShipAndHarborsReadyFixture<2>
             harbor->addToInventory(goods, true);
             world.recalcBQAroundPointBig(harbor->getPos());
         }
+    }
+
+    MapPoint prepareIsland(const bool isSplitByWater)
+    {
+        const MapPoint hqPos = world.getPlayer(1).getHQPos();
+        if(isSplitByWater)
+        {
+            const auto water = world.getNode(MapPoint(0, 0)).t1;
+            for(const int x : {1, 2, 3})
+            {
+                for(int y = -10; y <= 10; ++y)
+                {
+                    MapNode& node = world.getNodeWriteable(world.makeMapPoint(hqPos + Position(x, y)));
+                    node.t1 = node.t2 = water;
+                }
+            }
+            BOOST_TEST_REQUIRE(MapLoader::initSeasAndHarbors(world));
+            world.initAfterLoad();
+        }
+        return hqPos;
     }
 
     const std::list<nobHarborBuilding*>& getHarbors() const
@@ -1160,6 +1182,47 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAISendsSoldiersFromCoastToFrontOverseas, Bridgeh
     runUntil(8000, [&] { return false; });
     BOOST_TEST_REQUIRE((bridgehead->getFrontierDistance() == FrontierDistance::Near));
     BOOST_TEST(player.getMilitarySetting(coastSetting) == 0u);
+}
+
+// But not if nobody can walk from there to the enemy
+struct SplitIslandFixture : BridgeheadFixture
+{
+    SplitIslandFixture() : BridgeheadFixture(true) {}
+};
+BOOST_FIXTURE_TEST_CASE(AdvancedAIKeepsSoldiersAtCoastWithoutTargetOverseas, SplitIslandFixture)
+{
+    runUntil(30000, [&] { return hasHarborOnIsland(); });
+    BOOST_TEST_REQUIRE(hasHarborOnIsland());
+    runUntil(8000, [&] { return false; });
+    BOOST_TEST_REQUIRE((bridgehead->getFrontierDistance() == FrontierDistance::Near));
+    constexpr unsigned coastSetting = 6;
+    BOOST_TEST(world.getPlayer(curPlayer).getMilitarySetting(coastSetting) > 0u);
+}
+
+// Without a harbor nobody can help a single soldier overseas. If the building is gone, the enemy returns to the coast
+struct KnownEnemyFixture : BridgeheadFixture
+{
+    KnownEnemyFixture() : BridgeheadFixture(false, true) {}
+};
+BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpStrandedGarrison, KnownEnemyFixture)
+{
+    ggs.setSelection(AddonId::SEA_ATTACK, 0);
+    for(const HarborId harborId : helpers::idRange<HarborId>(world.getNumHarborPoints()))
+    {
+        const MapPoint spot = world.getHarborPoint(harborId);
+        if(world.calcDistance(spot, islandPos) > 15)
+            continue;
+        // Too steep for a harbor
+        world.getNodeWriteable(world.getNeighbour(spot, Direction::SouthEast)).altitude += 3;
+        world.recalcBQAroundPointBig(spot);
+        BOOST_TEST_REQUIRE((world.getBQ(spot, curPlayer) != BuildingQuality::Harbor));
+    }
+    const MapPoint pos = bridgehead->getPos();
+    const auto isGivenUp = [&] { return !world.getSpecObj<nobMilitary>(pos); };
+    runUntil(11000, isGivenUp);
+    BOOST_TEST(!isGivenUp());
+    runUntil(8000, isGivenUp);
+    BOOST_TEST(isGivenUp());
 }
 
 // The harbors at the outer sea can't supply conquered land at the inner sea, so their expedition must not block the
@@ -1279,9 +1342,23 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpHinterlandForFrontOverseas, ShipAndHarb
     goods[GoodType::Stones] = 200;
     goods[Job::Builder] = 5;
     goods[Job::Helper] = 50;
-    goods[Job::Private] = 10;
+    goods[Job::Private] = 300;
     for(nobHarborBuilding* harbor : buildings.getHarbors())
         harbor->addToInventory(goods, true);
+    // With so few soldiers the enemy won't land although there is a harbor
+    MapPoint enemyHarbor = MapPoint::invalid();
+    for(const HarborId harborId : helpers::idRange<HarborId>(world.getNumHarborPoints()))
+    {
+        const MapPoint spot = world.getHarborPoint(harborId);
+        if(world.getNode(spot).owner == 2)
+            enemyHarbor = spot;
+    }
+    BOOST_TEST_REQUIRE(enemyHarbor.isValid());
+    auto* harborOfEnemy = static_cast<nobHarborBuilding*>(
+      BuildingFactory::createBuilding(world, BuildingType::HarborBuilding, enemyHarbor, 1, Nation::Romans));
+    GoodsAndPeopleCounts defenders;
+    defenders[Job::General] = 5;
+    harborOfEnemy->addToInventory(defenders, true);
 
     const auto isGivenUp = [&] {
         return !helpers::containsIf(buildings.getMilitaryBuildings(),
@@ -1289,6 +1366,7 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpHinterlandForFrontOverseas, ShipAndHarb
     };
     runUntil(30000, isGivenUp);
     BOOST_TEST_REQUIRE(!world.getPlayer(1).isDefeated());
+    BOOST_TEST(world.getSpecObj<nobHarborBuilding>(enemyHarbor));
     BOOST_TEST(isGivenUp());
 }
 

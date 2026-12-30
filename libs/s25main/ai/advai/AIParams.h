@@ -98,12 +98,13 @@ struct AIParams
       1;                 // Ohne Seeziele die Soldaten von den Häfen an die Front jenseits des Meeres holen, 0 = aus
     int keepHammers = 2; // so viele Hämmer vor dem ersten Schiffsbauer nicht für Geologen verbrauchen, 0 = aus
     int shipsPerSea = 2; // so viele Schiffe auf jedem Meer zum Gegner, Angriffe nur mit Schiff dort, 0 = aus
-    int concentrateOverseas = 1; // Hinterland auch dann räumen, wenn die Front jenseits des Meeres liegt
-    int reserveStock = 8;        // so viele Bretter und Steine auch in einem zweiten Lager halten, 0 = aus
-    int replaceLastSawmill = 1;  // Bretter zuerst in ein neues Sägewerk, wenn fast alle verloren sind
-    int woodScarce = 10;         // bei weniger Holz in Aussicht zählt für Holzfäller und Förster nicht mehr der Weg
-    int woodReserve = 6;         // so viele Bretter müssen nach einem anderen Bau noch in Aussicht sein
-    int foresterMinSpots = 8;    // so viele Pflanzplätze braucht ein neuer Förster wirklich
+    int concentrateOverseas = 1;   // Hinterland auch dann räumen, wenn die Front jenseits des Meeres liegt
+    int harmlessStrengthPct = 400; // ab dieser Übermacht hält kein fremder Hafen mehr Soldaten daheim fest, 0 = aus
+    int reserveStock = 8;          // so viele Bretter und Steine auch in einem zweiten Lager halten, 0 = aus
+    int replaceLastSawmill = 1;    // Bretter zuerst in ein neues Sägewerk, wenn fast alle verloren sind
+    int woodScarce = 10;      // bei weniger Holz in Aussicht zählt für Holzfäller und Förster nicht mehr der Weg
+    int woodReserve = 6;      // so viele Bretter müssen nach einem anderen Bau noch in Aussicht sein
+    int foresterMinSpots = 8; // so viele Pflanzplätze braucht ein neuer Förster wirklich
     int woodcuttersPerForester = 2;    // Holzfäller je Förster auf der ganzen Karte. Mit 3 fehlt bald Holz
     int foresterMinWoodcutters = 2;    // so viele Holzfäller braucht jeder Förster in seinem Umkreis, 0 = egal
     int foresterWoodcutterShare = 100; // ... und dieser Anteil daran in Prozent, wenn andere Förster sie mitversorgen
@@ -199,6 +200,7 @@ struct AIParams
     int ownPassageLand = 20;
     int openPassages = 1;        // Gebäude beseitigen, die der Armee den einzigen Weg zum Gegner versperren, 0 = aus
     int lookoutsHidingCoast = 1; // Spähtürme abreißen, die Erkundungsschiffe vom Gegner fernhalten, 0 = aus
+    int strandedGarrisons = 1;   // abgeschnittene Gebäude jenseits des Meeres aufgeben, 0 = aus
     int lookoutTowers = 1;       // Spähturm, wenn nahe Ziele nicht zu sehen sind
     int keepNetworkWhole = 1;    // kein Militärgebäude aufgeben, das die Wege zwischen zwei Lagern hält
     int spareTroopsForOre = 1;   // überzählige Soldaten zu einem leeren Gebäude am fehlenden Erz schicken
@@ -538,6 +540,7 @@ private:
         getI("fillFrontOverseas", p.fillFrontOverseas);
         getI("keepHammers", p.keepHammers);
         getI("shipsPerSea", p.shipsPerSea);
+        getI("harmlessStrengthPct", p.harmlessStrengthPct);
         getI("concentrateOverseas", p.concentrateOverseas);
         getI("reserveStock", p.reserveStock);
         getI("woodScarce", p.woodScarce);
@@ -635,6 +638,7 @@ private:
         getI("ownPassageLand", p.ownPassageLand);
         getI("targetAccessGF", p.targetAccessGF);
         getI("lookoutsHidingCoast", p.lookoutsHidingCoast);
+        getI("strandedGarrisons", p.strandedGarrisons);
         getI("lookoutTowers", p.lookoutTowers);
         getI("catapults", p.catapults);
         p.playerCatapults.fill(p.catapults);

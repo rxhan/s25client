@@ -249,6 +249,11 @@ bool AdvancedAIPlayer::enemyCanLand() const
 {
     if(!ggs.isEnabled(AddonId::SEA_ATTACK))
         return false;
+    // Wer kaum noch Soldaten hat, landet damit nicht mehr. Dafür fehlen sie sonst beim letzten Angriff
+    const int harmlessPct = AIParams::get().harmlessStrengthPct;
+    const std::optional<unsigned> strength = strengthPercent();
+    if(harmlessPct > 0 && strength && *strength >= static_cast<unsigned>(harmlessPct))
+        return false;
     return helpers::containsIf(helpers::idRange<HarborId>(gwb.getNumHarborPoints()), [&](const HarborId harborId) {
         const MapPoint pt = gwb.getHarborPoint(harborId);
         const unsigned owner = gwb.getNode(pt).owner;
@@ -1461,9 +1466,17 @@ bool AdvancedAIPlayer::hasBridgeheadHarbor() const
 
 bool AdvancedAIPlayer::hasSuppliedFrontOverseas() const
 {
+    // Steht der Gegner nur jenseits einer Meerenge nahe, greift von dort niemand an
+    const auto hasTarget = [&](const nobMilitary* building) {
+        return helpers::containsIf(
+          gwb.lookForMilitaryBuildings(building->getPos(), 2), [&](const nobBaseMilitary* target) {
+              return aii.isPlayerAttackable(target->getPlayer()) && onSameLand(target->getPos(), building->getPos())
+                     && gwb.calcDistance(target->getPos(), building->getPos()) < BASE_ATTACKING_DISTANCE;
+          });
+    };
     return helpers::containsIf(aii.getMilitaryBuildings(), [&](const nobMilitary* building) {
         return building->getFrontierDistance() == FrontierDistance::Near
-               && !onSameLand(building->getPos(), startPositions_[playerId])
+               && !onSameLand(building->getPos(), startPositions_[playerId]) && hasTarget(building)
                && helpers::containsIf(aii.getHarbors(), [&](const nobHarborBuilding* harbor) {
                       return onSameLand(harbor->getPos(), building->getPos())
                              && bridgeheadBuildings(harbor->getHarborPosID()) > 0;
@@ -1557,8 +1570,8 @@ void AdvancedAIPlayer::giveUpLookoutTowerHidingCoast()
 {
     // So lange könnten noch Angriffe über See laufen
     constexpr unsigned kMinCalmGF = 6000;
-    if(AIParams::get().lookoutsHidingCoast == 0 || aii.getNumShips() == 0 || currentGF_ < nextSeaAttackGF_ + kMinCalmGF
-       || !isDecidedAtSea())
+    if(AIParams::get().lookoutsHidingCoast == 0 || !ggs.isEnabled(AddonId::SEA_ATTACK) || aii.getNumShips() == 0
+       || currentGF_ < nextSeaAttackGF_ + kMinCalmGF || !isDecidedAtSea())
         return;
     // Erkunder fahren nur zu Hafenplätzen, die nicht zu sehen sind. Angreifbar sind aber die Gebäude dahinter
     const auto hidesEnemy = [&](const nobUsual* tower, const HarborId harborId) {
@@ -1582,6 +1595,32 @@ void AdvancedAIPlayer::giveUpLookoutTowerHidingCoast()
         if(helpers::containsIf(usefulHarbors_, [&](const HarborId harborId) { return hidesEnemy(tower, harborId); }))
         {
             aii.DestroyBuilding(tower->getPos());
+            return;
+        }
+    }
+}
+
+void AdvancedAIPlayer::giveUpStrandedGarrison()
+{
+    // So lange könnten noch Angriffe laufen oder ein Hafen zum Nachschub entstehen
+    constexpr unsigned kMinCalmGF = 12000;
+    if(AIParams::get().strandedGarrisons == 0 || !ggs.isEnabled(AddonId::SEA_ATTACK) || aii.getNumShips() == 0
+       || currentGF_ < std::max(nextSeaAttackGF_, lastAttackGF_) + kMinCalmGF || !isDecidedAtSea())
+        return;
+    for(const nobMilitary* building : aii.getMilitaryBuildings())
+    {
+        const MapPoint pos = building->getPos();
+        const auto isOnSameLand = [&](const noBaseBuilding* other) { return onSameLand(other->getPos(), pos); };
+        if(building->getFrontierDistance() != FrontierDistance::Near || building->getNumTroops() != 1
+           || onSameLand(pos, startPositions_[playerId]) || helpers::containsIf(aii.getStorehouses(), isOnSameLand)
+           || helpers::containsIf(aii.getBuildingSites(), isOnSameLand))
+            continue;
+        // Weiter im Land kommt auch danach niemand hin
+        if(helpers::containsIf(usefulHarbors_, [&](const HarborId harborId) {
+               return gwb.calcDistance(gwb.getHarborPoint(harborId), pos) <= SEAATTACK_DISTANCE;
+           }))
+        {
+            aii.DestroyBuilding(pos);
             return;
         }
     }

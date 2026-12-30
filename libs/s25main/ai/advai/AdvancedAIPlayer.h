@@ -517,6 +517,9 @@ private:
     void giveUpNeedlessLookoutTower();
     /// Einen Spähturm abreißen, der einen fremden Hafenplatz sieht, aber keine Gebäude dahinter
     void giveUpLookoutTowerHidingCoast();
+    /// Ein erobertes Gebäude jenseits des Meeres abreißen, das niemand mehr verstärken kann. Dort kann der Gegner
+    /// wieder bauen und wird damit über See angreifbar
+    void giveUpStrandedGarrison();
 
     // ---- Katapulte (AdvancedAIPlayerCatapults.cpp) ----
     void manageCatapults();
