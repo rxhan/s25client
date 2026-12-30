@@ -150,6 +150,15 @@ void nofBuilder::handleDerivedEvent(const unsigned id)
                 deletePtr(building_site);
 
                 noBuilding* bld = BuildingFactory::createBuilding(*world, buildingType, pos, player, buildingNation);
+                // Someone walking across the building site didn't open a door but will close it now that there is one
+                const auto openDoorFor = [bld](const noBase& figure, const Direction dir) {
+                    if(figure.isMoving() && static_cast<const noMovable&>(figure).getCurMoveDir() == dir)
+                        bld->openDoor();
+                };
+                for(const noBase& figure : world->getFigures(pos))
+                    openDoorFor(figure, Direction::SouthEast);
+                for(const noBase& figure : world->getFigures(world->getNeighbour(pos, Direction::SouthEast)))
+                    openDoorFor(figure, Direction::NorthWest);
                 world->getNotifications().publish(BuildingNote(BuildingNote::Constructed, player, pos, buildingType));
 
                 // Special handling for warehouses
