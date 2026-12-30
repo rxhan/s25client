@@ -99,6 +99,11 @@ private:
     void updateRoadLand() const;
     /// Je Feld das vorige auf dem Weg vom eigenen Wegenetz, der durch die wenigsten Bäume führt
     std::vector<MapPoint> waysThroughForest() const;
+    /// Je Feld das vorige auf dem kürzesten Weg von der nächsten eigenen Straße, notfalls durch Wald. Der erste Baum
+    /// muss dabei in firstTrees markiert sein, danach rücken die Holzfäller nach
+    std::vector<MapPoint> shortestWaysWithFelling(const std::vector<char>& firstTrees) const;
+    /// Felder, auf denen ein vorhandener oder am Wegenetz baubarer Holzfäller Bäume fällt
+    std::vector<char> treesInReach() const;
     /// Schritte zum nächsten eroberten Gebäude ohne Landverbindung, leer wenn es keines gibt
     std::vector<unsigned> walkDistancesToCutOff() const;
     /// Wald auf dem Weg nach vorn lässt weder Straßen noch Militärgebäude zu
@@ -515,6 +520,11 @@ private:
     unsigned nextFrontCheckGF_ = 0;
     /// Fehlt einem Spähturm der Späher, gibt einer, der keinen Gegner mehr sieht, seinen ab
     void giveUpNeedlessLookoutTower();
+    /// Einen Spähturm abreißen, der einen fremden Hafenplatz sieht, aber keine Gebäude dahinter
+    void giveUpLookoutTowerHidingCoast();
+    /// Ein erobertes Gebäude jenseits des Meeres abreißen, das niemand mehr verstärken kann. Dort kann der Gegner
+    /// wieder bauen und wird damit über See angreifbar
+    void giveUpStrandedGarrison();
 
     // ---- Katapulte (AdvancedAIPlayerCatapults.cpp) ----
     void manageCatapults();
@@ -777,6 +787,8 @@ private:
     bool claimsHarborSpot(BuildingType bt, MapPoint pt) const;
     /// Räumt Steine und Bäume weg, die auf einem eigenen Hafenplatz den ersten Hafen verhindern
     void clearObstaclesAtHarborSpot();
+    /// Bäume fällen, die den Bauplatz eines Militärgebäudes neben dem ersten Hafenplatz versperren
+    void clearWayToHarborSpot();
     /// Bäume, die gefällt werden müssen, damit eine Straße zum freien Hafenplatz passt
     std::vector<MapPoint> treesAroundHarborFlag(MapPoint spot) const;
     /// Reißt einen Holzfäller auf einem Hafenplatz ab, sobald er den Weg dorthin freigeschlagen hat
@@ -914,6 +926,8 @@ private:
     unsigned nextGarrisonNetworksGF_ = 0;
     /// Ob ein eigener Hafen auf Land steht, wo mit Nachschub von zu Hause gekämpft wird
     bool hasBridgeheadHarbor() const;
+    /// Ob jenseits des Meeres ein Gebäude am Gegner steht, zu dem ein eigener Hafen Soldaten bringen kann
+    bool hasSuppliedFrontOverseas() const;
     /// Reißt eigene Flaggen ab, die einen Hafenplatz blockieren
     void clearHarborSpots();
     /// Reißt ein Militärgebäude ab, das am Brückenkopf den Bau eines Hafens verhindert
@@ -1010,6 +1024,7 @@ private:
     unsigned nextRelocationGF_ = 0;
     bool needsSoldiersForOre_ = false; // ein leeres Gebäude am fehlenden Erz wartet auf einen Soldaten
     unsigned lastAttackGF_ = 0;
+    unsigned nextHarborWayGF_ = 0;
     int lastArmySize_ = 0;
     unsigned lastArmyGrowthGF_ = 0; // zuletzt ein Soldat dazugekommen
     unsigned lastContactGF_ = 0;    // zuletzt ein Angriffsziel in Reichweite eigener Soldaten, auch per Schiff

@@ -249,6 +249,11 @@ bool AdvancedAIPlayer::enemyCanLand() const
 {
     if(!ggs.isEnabled(AddonId::SEA_ATTACK))
         return false;
+    // Wer kaum noch Soldaten hat, landet damit nicht mehr. Dafür fehlen sie sonst beim letzten Angriff
+    const int harmlessPct = AIParams::get().harmlessStrengthPct;
+    const std::optional<unsigned> strength = strengthPercent();
+    if(harmlessPct > 0 && strength && *strength >= static_cast<unsigned>(harmlessPct))
+        return false;
     return helpers::containsIf(helpers::idRange<HarborId>(gwb.getNumHarborPoints()), [&](const HarborId harborId) {
         const MapPoint pt = gwb.getHarborPoint(harborId);
         const unsigned owner = gwb.getNode(pt).owner;
@@ -451,6 +456,7 @@ void AdvancedAIPlayer::runSea()
     clearHarborSpots();
     removeHutsOnHarborSpots();
     clearObstaclesAtHarborSpot();
+    clearWayToHarborSpot();
     prioritizeFirstShip();
     // Auf kleinen Inseln geht es ohne Hafen nicht weiter, in engen Tälern manchmal auch nicht
     const bool isIslandFull =
@@ -611,6 +617,97 @@ void AdvancedAIPlayer::clearObstaclesAtHarborSpot()
     }
     if(hasSparePickaxe())
         clearObstacles(BuildingType::Quarry, granite, blockedByGranite, 1);
+}
+
+void AdvancedAIPlayer::clearWayToHarborSpot()
+{
+    constexpr unsigned kInterval = 500;
+    if(AIParams::get().clearWayToHarbor == 0 || !openingPlaced_ || currentGF_ < nextHarborWayGF_ || hasHarborOrSite()
+       || !needsShipsToExpand())
+        return;
+    nextHarborWayGF_ = currentGF_ + kInterval;
+    std::vector<MapPoint> spots;
+    for(const HarborId harborId : usefulHarbors_)
+    {
+        const MapPoint spot = gwb.getHarborPoint(harborId);
+        if(!onSameLand(spot, startPositions_[playerId]))
+            continue;
+        if(aii.isOwnTerritory(spot))
+            return;
+        spots.push_back(spot);
+    }
+    const bool isBeingClaimed =
+      helpers::containsIf(
+        aii.getBuildingSites(),
+        [&](const noBuildingSite* site) { return claimsHarborSpot(site->getBuildingType(), site->getPos()); })
+      || helpers::containsIf(pendingSites_,
+                             [&](const PendingSite& site) { return claimsHarborSpot(site.type, site.pos); });
+    if(isBeingClaimed)
+        return;
+    // Von diesen Plätzen aus gehört der Hafenplatz auch einem kleinen Militärgebäude
+    std::vector<MapPoint> sites;
+    constexpr unsigned kMaxDistance = 7;
+    for(const MapPoint spot : spots)
+    {
+        for(const MapPoint pt : collectPoints(spot, kMaxDistance))
+        {
+            const NodalObjectType type = gwb.getNO(pt)->getType();
+            if(aii.isOwnTerritory(pt) && !gwb.getNode(pt).boundary_stones[BorderStonePos::OnPoint]
+               && (type == NodalObjectType::Nothing || type == NodalObjectType::Environment || isWoodTree(pt))
+               && isBuildableWithoutObstacles(pt) && isMilitaryAllowedAt(pt))
+                sites.push_back(pt);
+        }
+    }
+    if(sites.empty())
+        return;
+    // Sobald dort etwas passt, geht das jedem anderen Militärgebäude vor
+    constexpr int kMaxTries = 8;
+    int tries = 0;
+    for(const MapPoint site : sites)
+    {
+        if(!canUseBq(aii.getBuildingQuality(site), BuildingQuality::Hut)
+           || isCutOff(gwb.getNeighbour(site, Direction::SouthEast)))
+            continue;
+        for(const BuildingType bt : {BuildingType::Barracks, BuildingType::Guardhouse})
+        {
+            if(!aii.canBuildBuildingtype(bt) || !claimsHarborSpot(bt, site))
+                continue;
+            if(!canAfford(bt))
+                return;
+            if(placeAt(bt, site, false, kLongConnectRadius))
+            {
+                lastMilitarySiteGF_ = currentGF_;
+                return;
+            }
+            if(++tries >= kMaxTries)
+                break;
+        }
+        if(tries >= kMaxTries)
+            break;
+    }
+    const std::vector<char> inReach = treesInReach();
+    const std::vector<MapPoint> previousOnWay = shortestWaysWithFelling(inReach);
+    std::vector<MapPoint> fewestTrees;
+    for(const MapPoint site : sites)
+    {
+        const MapPoint flag = gwb.getNeighbour(site, Direction::SouthEast);
+        if(!previousOnWay[gwb.getIdx(flag)].isValid())
+            continue;
+        std::vector<MapPoint> trees;
+        for(MapPoint pt = flag; pt.isValid(); pt = previousOnWay[gwb.getIdx(pt)])
+            if(isWoodTree(pt))
+                trees.push_back(pt);
+        if(isWoodTree(site))
+        {
+            if(trees.empty() && !inReach[gwb.getIdx(site)])
+                continue;
+            trees.push_back(site);
+        }
+        if(!trees.empty() && (fewestTrees.empty() || trees.size() < fewestTrees.size()))
+            fewestTrees = trees;
+    }
+    keepWayClear(fewestTrees);
+    fellTrees(fewestTrees);
 }
 
 bool AdvancedAIPlayer::quarryClearsHarborSpot(MapPoint pt) const
@@ -852,7 +949,10 @@ bool AdvancedAIPlayer::needsOwnShipyard(HarborId harborId) const
 bool AdvancedAIPlayer::hasHarborForShipyardSpot() const
 {
     return helpers::containsIf(positionsOf(BuildingType::HarborBuilding), [&](const MapPoint pos) {
-        return isShipyardAtHarbor(shipyardSpot_, gwb.getHarborPointID(pos));
+        // Sonst nimmt die Straße der Werft dem Hafen den einzigen Anschluss, und ohne ihn nützt sie nichts
+        return isShipyardAtHarbor(shipyardSpot_, gwb.getHarborPointID(pos))
+               && (AIParams::get().harborRoadFirst == 0
+                   || isFlagConnected(gwb.getNeighbour(pos, Direction::SouthEast)));
     });
 }
 
@@ -1459,6 +1559,26 @@ bool AdvancedAIPlayer::hasBridgeheadHarbor() const
     });
 }
 
+bool AdvancedAIPlayer::hasSuppliedFrontOverseas() const
+{
+    // Steht der Gegner nur jenseits einer Meerenge nahe, greift von dort niemand an
+    const auto hasTarget = [&](const nobMilitary* building) {
+        return helpers::containsIf(
+          gwb.lookForMilitaryBuildings(building->getPos(), 2), [&](const nobBaseMilitary* target) {
+              return aii.isPlayerAttackable(target->getPlayer()) && onSameLand(target->getPos(), building->getPos())
+                     && gwb.calcDistance(target->getPos(), building->getPos()) < BASE_ATTACKING_DISTANCE;
+          });
+    };
+    return helpers::containsIf(aii.getMilitaryBuildings(), [&](const nobMilitary* building) {
+        return building->getFrontierDistance() == FrontierDistance::Near
+               && !onSameLand(building->getPos(), startPositions_[playerId]) && hasTarget(building)
+               && helpers::containsIf(aii.getHarbors(), [&](const nobHarborBuilding* harbor) {
+                      return onSameLand(harbor->getPos(), building->getPos())
+                             && bridgeheadBuildings(harbor->getHarborPosID()) > 0;
+                  });
+    });
+}
+
 void AdvancedAIPlayer::connectHarborGarrisons()
 {
     if(AIParams::get().bridgeheadHarbor == 0)
@@ -1539,6 +1659,66 @@ int AdvancedAIPlayer::missingScoutsForShip() const
         return 0;
     const int available = stock(Job::Scout) - countBuildings(BuildingType::LookoutTower);
     return std::max(0, static_cast<int>(ggs.getNumScoutsExpedition()) - available);
+}
+
+void AdvancedAIPlayer::giveUpLookoutTowerHidingCoast()
+{
+    // So lange könnten noch Angriffe über See laufen
+    constexpr unsigned kMinCalmGF = 6000;
+    if(AIParams::get().lookoutsHidingCoast == 0 || !ggs.isEnabled(AddonId::SEA_ATTACK) || aii.getNumShips() == 0
+       || currentGF_ < nextSeaAttackGF_ + kMinCalmGF || !isDecidedAtSea())
+        return;
+    // Erkunder fahren nur zu Hafenplätzen, die nicht zu sehen sind. Angreifbar sind aber die Gebäude dahinter
+    const auto hidesEnemy = [&](const nobUsual* tower, const HarborId harborId) {
+        const MapPoint spot = gwb.getHarborPoint(harborId);
+        if(gwb.calcDistance(tower->getPos(), spot) > VISUALRANGE_LOOKOUTTOWER || aii.isOwnTerritory(spot))
+            return false;
+        bool hasHiddenEnemy = false;
+        for(const nobBaseMilitary* target : gwb.lookForMilitaryBuildings(spot, 2))
+        {
+            if(!aii.isPlayerAttackable(target->getPlayer())
+               || gwb.calcDistance(spot, target->getPos()) > SEAATTACK_DISTANCE)
+                continue;
+            if(aii.isVisible(target->getPos()))
+                return false;
+            hasHiddenEnemy = true;
+        }
+        return hasHiddenEnemy;
+    };
+    for(const nobUsual* tower : aii.getBuildings(BuildingType::LookoutTower))
+    {
+        if(helpers::containsIf(usefulHarbors_, [&](const HarborId harborId) { return hidesEnemy(tower, harborId); }))
+        {
+            aii.DestroyBuilding(tower->getPos());
+            return;
+        }
+    }
+}
+
+void AdvancedAIPlayer::giveUpStrandedGarrison()
+{
+    // So lange könnten noch Angriffe laufen oder ein Hafen zum Nachschub entstehen
+    constexpr unsigned kMinCalmGF = 12000;
+    if(AIParams::get().strandedGarrisons == 0 || !ggs.isEnabled(AddonId::SEA_ATTACK) || aii.getNumShips() == 0
+       || currentGF_ < std::max(nextSeaAttackGF_, lastAttackGF_) + kMinCalmGF || !isDecidedAtSea())
+        return;
+    for(const nobMilitary* building : aii.getMilitaryBuildings())
+    {
+        const MapPoint pos = building->getPos();
+        const auto isOnSameLand = [&](const noBaseBuilding* other) { return onSameLand(other->getPos(), pos); };
+        if(building->getFrontierDistance() != FrontierDistance::Near || building->getNumTroops() != 1
+           || onSameLand(pos, startPositions_[playerId]) || helpers::containsIf(aii.getStorehouses(), isOnSameLand)
+           || helpers::containsIf(aii.getBuildingSites(), isOnSameLand))
+            continue;
+        // Weiter im Land kommt auch danach niemand hin
+        if(helpers::containsIf(usefulHarbors_, [&](const HarborId harborId) {
+               return gwb.calcDistance(gwb.getHarborPoint(harborId), pos) <= SEAATTACK_DISTANCE;
+           }))
+        {
+            aii.DestroyBuilding(pos);
+            return;
+        }
+    }
 }
 
 void AdvancedAIPlayer::scoutEnemyCoast()

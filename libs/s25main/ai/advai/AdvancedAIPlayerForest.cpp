@@ -36,6 +36,8 @@
 #include <cstdlib>
 #include <deque>
 #include <numeric>
+#include <queue>
+#include <tuple>
 #include <unordered_map>
 
 namespace advai {
@@ -120,6 +122,25 @@ bool AdvancedAIPlayer::isHemmedIn() const
     return !hasRoomForMilitary_ && totalMilitary() < kFewMilitary;
 }
 
+constexpr unsigned kWoodcutterRadius = 6;
+
+std::vector<char> AdvancedAIPlayer::treesInReach() const
+{
+    std::vector<MapPoint> huts = positionsOf(BuildingType::Woodcutter);
+    updateRoadLand();
+    RTTR_FOREACH_PT(MapPoint, gwb.getSize())
+    {
+        if(aii.isOwnTerritory(pt) && canUseBq(aii.getBuildingQuality(pt), BuildingQuality::Hut)
+           && !isKnownUnreachable(pt) && !isCutOff(gwb.getNeighbour(pt, Direction::SouthEast)))
+            huts.push_back(pt);
+    }
+    std::vector<char> result(static_cast<std::size_t>(gwb.getWidth()) * gwb.getHeight(), 0);
+    for(const MapPoint hut : huts)
+        for(const MapPoint pt : collectPoints(hut, kWoodcutterRadius))
+            result[gwb.getIdx(pt)] = 1;
+    return result;
+}
+
 std::vector<MapPoint> AdvancedAIPlayer::waysThroughForest() const
 {
     const std::size_t numNodes = static_cast<std::size_t>(gwb.getWidth()) * gwb.getHeight();
@@ -157,6 +178,52 @@ std::vector<MapPoint> AdvancedAIPlayer::waysThroughForest() const
                 queue.push_back(next);
             else
                 queue.push_front(next);
+        }
+    }
+    return previous;
+}
+
+std::vector<MapPoint> AdvancedAIPlayer::shortestWaysWithFelling(const std::vector<char>& firstTrees) const
+{
+    constexpr unsigned kTreeCost = 3;
+    struct Node
+    {
+        unsigned cost;
+        unsigned idx;
+        MapPoint pt;
+        bool isBehindTree;
+        bool operator>(const Node& other) const { return std::tie(cost, idx) > std::tie(other.cost, other.idx); }
+    };
+    const std::size_t numNodes = static_cast<std::size_t>(gwb.getWidth()) * gwb.getHeight();
+    std::vector<MapPoint> previous(numNodes, MapPoint::invalid());
+    std::vector<unsigned> costs(numNodes, UINT_MAX);
+    std::priority_queue<Node, std::vector<Node>, std::greater<>> queue;
+    for(const noRoadNode* node : connectedNodes({}))
+    {
+        const unsigned idx = gwb.getIdx(node->getPos());
+        costs[idx] = 0;
+        queue.push({0, idx, node->getPos(), false});
+    }
+    const PathConditionReachable condition(gwb);
+    while(!queue.empty())
+    {
+        const Node cur = queue.top();
+        queue.pop();
+        if(cur.cost > costs[cur.idx])
+            continue;
+        for(const Direction dir : helpers::enumRange<Direction>())
+        {
+            const MapPoint next = gwb.getNeighbour(cur.pt, dir);
+            const unsigned nextIdx = gwb.getIdx(next);
+            const bool isTree = gwb.getNO(next)->getType() == NodalObjectType::Tree;
+            const unsigned cost = cur.cost + 1 + (isTree ? kTreeCost : 0);
+            if(cost >= costs[nextIdx] || !aii.isOwnTerritory(next)
+               || gwb.getNode(next).boundary_stones[BorderStonePos::OnPoint] || !condition.isNodeOk(next)
+               || !condition.isEdgeOk(cur.pt, dir) || (isTree && !cur.isBehindTree && !firstTrees[nextIdx]))
+                continue;
+            costs[nextIdx] = cost;
+            previous[nextIdx] = cur.pt;
+            queue.push({cost, nextIdx, next, cur.isBehindTree || isTree});
         }
     }
     return previous;
@@ -424,7 +491,6 @@ void AdvancedAIPlayer::clearSiteAtIron()
 
 /// Mindestens so viele versperrte Plätze muss eine Hütte erreichen, damit sie sich dort lohnt
 constexpr int kMinValue = 3;
-constexpr unsigned kWoodcutterRadius = 6;
 
 void AdvancedAIPlayer::clearOnlyWay(const std::vector<MapPoint>& treesOnWay)
 {

@@ -3364,6 +3364,8 @@ void AdvancedAIPlayer::runExpansion()
     relocateSoldiers();
     concentrateSoldiers();
     giveUpNeedlessLookoutTower();
+    giveUpLookoutTowerHidingCoast();
+    giveUpStrandedGarrison();
     buildLookoutTower();
     manageCatapults();
     openBlockedPassage();
@@ -4865,6 +4867,18 @@ void AdvancedAIPlayer::runScouting()
     for(const nobMilitary* mb : aii.getMilitaryBuildings())
         origins.push_back(mb->getPos());
 
+    int maxDispatched = 4;
+    if(AIParams::get().keepHammers > 0 && !usefulHarbors_.empty() && stock(Job::Shipwright) == 0)
+    {
+        // Sind alle unterwegs, macht das Lager aus jedem Hammer einen neuen. Fehlt der letzte dem Schiffsbauer und gibt
+        // es keine Kohle, kommt nie ein Schiff
+        int available = std::max(0, stock(GoodType::Hammer) - AIParams::get().keepHammers);
+        for(const nobBaseWarehouse* wh : aii.getStorehouses())
+            available += static_cast<int>(wh->getNumRealFigures(Job::Geologist));
+        maxDispatched = std::min(maxDispatched, available);
+    }
+    if(maxDispatched <= 0)
+        return;
     int dispatched = 0;
     for(MapPoint o : origins)
     {
@@ -4881,7 +4895,7 @@ void AdvancedAIPlayer::runScouting()
         if(!unsurveyedMountain)
             continue;
         aii.CallSpecialist(gwb.getNeighbour(o, Direction::SouthEast), Job::Geologist);
-        if(++dispatched >= 4)
+        if(++dispatched >= maxDispatched)
             break;
     }
 }
@@ -4948,6 +4962,13 @@ void AdvancedAIPlayer::adjustMilitarySettings()
         ms[5] = MILITARY_SETTINGS_SCALE[5];
         if(numStoredSoldiers() < kEnoughStoredSoldiers)
             ms[6] = 0;
+    }
+    // Der letzte Gegner ist oft näher, als die schwach besetzten Gebäude sehen. Ohne Ziele an anderen Küsten sitzen die
+    // Soldaten an den Häfen nur herum
+    if(P.fillFrontOverseas != 0 && currentGF_ >= nextSeaAttackGF_ + kLandFrontGF && hasSuppliedFrontOverseas())
+    {
+        ms[5] = MILITARY_SETTINGS_SCALE[5];
+        ms[6] = 0;
     }
     // Besatzung nach Frontentfernung (mil4=Inland .. mil7=Grenze) kommt jetzt aus
     // AIParams und ist damit OPTIMIERBAR. Default {â€¦,4,6,8,8}: Inland klein, Front

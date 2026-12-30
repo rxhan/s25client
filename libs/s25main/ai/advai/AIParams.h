@@ -88,19 +88,25 @@ struct AIParams
     int keepHarborGarrison = 1;   // Militärgebäude, aus denen Schiffe Angreifer holen, nicht für andere aufgeben
     int roadsViaOutposts = 1;     // Wartet eine Armee, Straßen notfalls an der Fahne eines Militärgebäudes beginnen
     int roadOverShipyardSpot = 1; // Der Weg zum ersten Hafenplatz darf über den Platz für die Werft führen
+    int harborRoadFirst = 1;      // Die Werft erst bauen, wenn der erste Hafen angeschlossen ist, 0 = aus
+    int clearWayToHarbor = 1;     // Bäume auf dem Weg zum ersten Hafenplatz früh fällen, 0 = aus
     int clearHarborRoad = 1;      // Bäume fällen, die dem ersten Hafen jeden Weg versperren
     int scoutsForShips = 1;       // Sobald ein Hafen steht, gehen die Erkunder für ein Schiff vor Jägern
     int clearBridgehead = 1;      // Eroberte Militärgebäude abreißen, die am Brückenkopf den Hafenplatz verbauen
     int recallShips = 2; // Schiffe zurückholen, die vor einer fremden Küste liegen und dort die Erkundung verhindern
     // Ohne Goldmine auch an Meeren, hinter denen freies Gold liegt, Hafen und Werft bauen, 2 = Platz dafür erobern
     int goldSeaHarbor = 2;
-    int shipsPerSea = 2;         // so viele Schiffe auf jedem Meer zum Gegner, Angriffe nur mit Schiff dort, 0 = aus
-    int concentrateOverseas = 1; // Hinterland auch dann räumen, wenn die Front jenseits des Meeres liegt
-    int reserveStock = 8;        // so viele Bretter und Steine auch in einem zweiten Lager halten, 0 = aus
-    int replaceLastSawmill = 1;  // Bretter zuerst in ein neues Sägewerk, wenn fast alle verloren sind
-    int woodScarce = 10;         // bei weniger Holz in Aussicht zählt für Holzfäller und Förster nicht mehr der Weg
-    int woodReserve = 6;         // so viele Bretter müssen nach einem anderen Bau noch in Aussicht sein
-    int foresterMinSpots = 8;    // so viele Pflanzplätze braucht ein neuer Förster wirklich
+    int fillFrontOverseas =
+      1;                 // Ohne Seeziele die Soldaten von den Häfen an die Front jenseits des Meeres holen, 0 = aus
+    int keepHammers = 2; // so viele Hämmer vor dem ersten Schiffsbauer nicht für Geologen verbrauchen, 0 = aus
+    int shipsPerSea = 2; // so viele Schiffe auf jedem Meer zum Gegner, Angriffe nur mit Schiff dort, 0 = aus
+    int concentrateOverseas = 1;   // Hinterland auch dann räumen, wenn die Front jenseits des Meeres liegt
+    int harmlessStrengthPct = 400; // ab dieser Übermacht hält kein fremder Hafen mehr Soldaten daheim fest, 0 = aus
+    int reserveStock = 8;          // so viele Bretter und Steine auch in einem zweiten Lager halten, 0 = aus
+    int replaceLastSawmill = 1;    // Bretter zuerst in ein neues Sägewerk, wenn fast alle verloren sind
+    int woodScarce = 10;      // bei weniger Holz in Aussicht zählt für Holzfäller und Förster nicht mehr der Weg
+    int woodReserve = 6;      // so viele Bretter müssen nach einem anderen Bau noch in Aussicht sein
+    int foresterMinSpots = 8; // so viele Pflanzplätze braucht ein neuer Förster wirklich
     int woodcuttersPerForester = 2;    // Holzfäller je Förster auf der ganzen Karte. Mit 3 fehlt bald Holz
     int foresterMinWoodcutters = 2;    // so viele Holzfäller braucht jeder Förster in seinem Umkreis, 0 = egal
     int foresterWoodcutterShare = 100; // ... und dieser Anteil daran in Prozent, wenn andere Förster sie mitversorgen
@@ -194,22 +200,24 @@ struct AIParams
     int longRoadsToEnemy = 1;       // ... und dorthin auch lange Straßen
     // Gebäude abreißen, das den einzigen Weg zu so vielen eigenen Bauplätzen versperrt, 0 = aus
     int ownPassageLand = 20;
-    int openPassages = 1;      // Gebäude beseitigen, die der Armee den einzigen Weg zum Gegner versperren, 0 = aus
-    int lookoutTowers = 1;     // Spähturm, wenn nahe Ziele nicht zu sehen sind
-    int keepNetworkWhole = 1;  // kein Militärgebäude aufgeben, das die Wege zwischen zwei Lagern hält
-    int spareTroopsForOre = 1; // überzählige Soldaten zu einem leeren Gebäude am fehlenden Erz schicken
-    int ignorePoorOre = 1;     // Erz, das kein Bergwerk lohnt, zählt nicht als eigenes Vorkommen
-    int reconnectSites = 1;    // abgeschnittene Baustellen wieder anschließen oder aufgeben
-    int joinRoadNetworks = 1;  // getrennte Wegenetze der Lager wieder verbinden
-    int farmlandRoadCost = 2;  // so viele Punkte Umweg je vermiedenem Punkt auf Feldern, 0 = aus
-    int smallMilitaryPct = 85; // kleineres Militärgebäude, wenn es so viel Prozent des Landes bringt, 0 = aus
-    int bigMilitaryFirst = 2;  // erst ab so vielen großen dieser Art
-    int toolsPerJob = 1;       // freie Arbeiter besetzen nur Betriebe ihres eigenen Berufs, 0 = aus
-    int clearNeedsAxe = 1;     // Holzfäller zum Roden vor der Front nur mit freier Axt, 0 = aus
-    int moveAxesToFront = 500; // ab so vielen übrigen Brettern gibt das Hinterland dafür Äxte ab, 0 = aus
-    int farmsBesideRoads = 1;  // Felder eines Bauernhofs zählen nur, wenn keine Straße darauf liegt, 0 = aus
-    int reliefRoads = 1;       // Wege an vollen Fahnen vorbei bauen
-    int surplusLimit = 250;    // ab so vielen ungenutzten Waren im Lager halten ihre Erzeuger an, 0 = aus
+    int openPassages = 1;        // Gebäude beseitigen, die der Armee den einzigen Weg zum Gegner versperren, 0 = aus
+    int lookoutsHidingCoast = 1; // Spähtürme abreißen, die Erkundungsschiffe vom Gegner fernhalten, 0 = aus
+    int strandedGarrisons = 1;   // abgeschnittene Gebäude jenseits des Meeres aufgeben, 0 = aus
+    int lookoutTowers = 1;       // Spähturm, wenn nahe Ziele nicht zu sehen sind
+    int keepNetworkWhole = 1;    // kein Militärgebäude aufgeben, das die Wege zwischen zwei Lagern hält
+    int spareTroopsForOre = 1;   // überzählige Soldaten zu einem leeren Gebäude am fehlenden Erz schicken
+    int ignorePoorOre = 1;       // Erz, das kein Bergwerk lohnt, zählt nicht als eigenes Vorkommen
+    int reconnectSites = 1;      // abgeschnittene Baustellen wieder anschließen oder aufgeben
+    int joinRoadNetworks = 1;    // getrennte Wegenetze der Lager wieder verbinden
+    int farmlandRoadCost = 2;    // so viele Punkte Umweg je vermiedenem Punkt auf Feldern, 0 = aus
+    int smallMilitaryPct = 85;   // kleineres Militärgebäude, wenn es so viel Prozent des Landes bringt, 0 = aus
+    int bigMilitaryFirst = 2;    // erst ab so vielen großen dieser Art
+    int toolsPerJob = 1;         // freie Arbeiter besetzen nur Betriebe ihres eigenen Berufs, 0 = aus
+    int clearNeedsAxe = 1;       // Holzfäller zum Roden vor der Front nur mit freier Axt, 0 = aus
+    int moveAxesToFront = 500;   // ab so vielen übrigen Brettern gibt das Hinterland dafür Äxte ab, 0 = aus
+    int farmsBesideRoads = 1;    // Felder eines Bauernhofs zählen nur, wenn keine Straße darauf liegt, 0 = aus
+    int reliefRoads = 1;         // Wege an vollen Fahnen vorbei bauen
+    int surplusLimit = 250;      // ab so vielen ungenutzten Waren im Lager halten ihre Erzeuger an, 0 = aus
     int buildingsPerStorehouse = 35; // ein Lager je so viele Gebäude, 0 = höchstens drei zusätzliche
     int mainRoadMinLoad = 10;        // Straße ab so vielen Betrieben dahinter für freie Esel ausbauen, 0 = aus
     int donkeysPerBreeder = 15;      // eine Eselzucht je so viele Straßen, denen ein Esel fehlt, 0 = aus
@@ -526,12 +534,17 @@ private:
         getI("keepHarborGarrison", p.keepHarborGarrison);
         getI("roadsViaOutposts", p.roadsViaOutposts);
         getI("roadOverShipyardSpot", p.roadOverShipyardSpot);
+        getI("harborRoadFirst", p.harborRoadFirst);
+        getI("clearWayToHarbor", p.clearWayToHarbor);
         getI("clearHarborRoad", p.clearHarborRoad);
         getI("scoutsForShips", p.scoutsForShips);
         getI("clearBridgehead", p.clearBridgehead);
         getI("recallShips", p.recallShips);
         getI("goldSeaHarbor", p.goldSeaHarbor);
+        getI("fillFrontOverseas", p.fillFrontOverseas);
+        getI("keepHammers", p.keepHammers);
         getI("shipsPerSea", p.shipsPerSea);
+        getI("harmlessStrengthPct", p.harmlessStrengthPct);
         getI("concentrateOverseas", p.concentrateOverseas);
         getI("reserveStock", p.reserveStock);
         getI("woodScarce", p.woodScarce);
@@ -628,6 +641,8 @@ private:
         getI("openPassages", p.openPassages);
         getI("ownPassageLand", p.ownPassageLand);
         getI("targetAccessGF", p.targetAccessGF);
+        getI("lookoutsHidingCoast", p.lookoutsHidingCoast);
+        getI("strandedGarrisons", p.strandedGarrisons);
         getI("lookoutTowers", p.lookoutTowers);
         getI("catapults", p.catapults);
         p.playerCatapults.fill(p.catapults);
