@@ -4093,6 +4093,34 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAICarriesToolsFirst, FrontFixture)
     BOOST_TEST(player.getTransportPriority(GoodType::Sword) < player.getTransportPriority(GoodType::PickAxe));
 }
 
+// Without any road from the headquarters nothing can be built, so a slow one is better than none
+BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsFirstRoadWithoutSpaceForFlags, FrontFixture)
+{
+    const MapPoint hqFlagPos = world.getNeighbour(hqPos, Direction::SouthEast);
+    // Only a lane leads through the forest and flags next to it prevent further ones
+    constexpr int kLaneLength = 5;
+    for(const MapPoint pt : world.getPointsInRadius(hqPos, 15))
+    {
+        const Position diff = Position(pt) - Position(hqFlagPos);
+        const bool isOpen = diff.x > kLaneLength || (diff.y == 0 && diff.x >= 0);
+        if(!isOpen && !world.getNode(pt).obj)
+            world.setNO(pt, new noTree(pt, 0, 3));
+    }
+    for(const int x : {2, 4})
+    {
+        const MapPoint pt = world.getNeighbour(world.makeMapPoint(hqFlagPos + Position(x, 0)), Direction::NorthEast);
+        world.destroyNO(pt, false);
+        world.setNO(pt, new noFlag(pt, curPlayer + 1));
+    }
+    world.initAfterLoad();
+    for(int x = 1; x < kLaneLength; ++x)
+        BOOST_TEST(
+          (world.getBQ(world.makeMapPoint(hqFlagPos + Position(x, 0)), curPlayer) == BuildingQuality::Nothing));
+    const auto* hqFlag = world.getSpecObj<noFlag>(hqFlagPos);
+    BOOST_TEST_REQUIRE(hqFlag);
+    BOOST_TEST(runUntil(10000, [&] { return hqFlag->getRoute(Direction::East) != nullptr; }));
+}
+
 // Without new land there is no ore either, even when all free spots are far from the existing roads
 BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsLongRoadsForNewLand, FrontFixture)
 {

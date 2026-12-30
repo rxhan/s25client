@@ -4,7 +4,11 @@
 
 #include "RTTR_AssertError.h"
 #include "helpers/IdRange.h"
+#include "worldFixtures/CreateEmptyWorld.h"
 #include "worldFixtures/SeaWorldWithGCExecution.h"
+#include "worldFixtures/WorldFixture.h"
+#include "worldFixtures/terrainHelpers.h"
+#include "world/MapLoader.h"
 #include "gameTypes/GameTypesOutput.h"
 #include "gameTypes/ShipDirection.h"
 #include <rttr/test/LogAccessor.hpp>
@@ -16,6 +20,8 @@ static std::ostream& operator<<(std::ostream& out, const ShipDirection& dir)
     return out << static_cast<int>(rttr::enumCast(dir));
 }
 // LCOV_EXCL_STOP
+
+using EmptyWorldFixture = WorldFixture<CreateEmptyWorld, 0, 34, 30>;
 
 BOOST_AUTO_TEST_SUITE(SeaWorldCreationSuite)
 
@@ -174,6 +180,44 @@ BOOST_FIXTURE_TEST_CASE(HarborNeighbors, SeaWorldWithGCExecution<>)
     BOOST_TEST_REQUIRE(world.getHarborNeighbors(hbId, ShipDirection::South).size() == 0u);
     BOOST_TEST_REQUIRE(world.getHarborNeighbors(hbId, ShipDirection::SouthEast).size() == 0u);
     BOOST_TEST_REQUIRE(world.getHarborNeighbors(hbId, ShipDirection::SouthWest).size() == 0u);
+}
+
+// Harbors on a narrow strip of land between two seas can be reached from each other on both of them
+BOOST_FIXTURE_TEST_CASE(HarborsConnectedByTwoSeas, EmptyWorldFixture)
+{
+    const std::vector<MapPoint> harborPts{MapPoint(16, 8), MapPoint(16, 20)};
+    const DescIdx<TerrainDesc> water = getWaterTerrain(world.getDescription());
+    for(MapPoint pt(0, 4); pt.y < 25; ++pt.y)
+    {
+        for(pt.x = 4; pt.x < 29; ++pt.x)
+        {
+            if(pt.x < 15 || pt.x > 16)
+                world.getNodeWriteable(pt).t1 = world.getNodeWriteable(pt).t2 = water;
+        }
+    }
+    BOOST_TEST_REQUIRE(MapLoader::initSeasAndHarbors(world, harborPts));
+    BOOST_TEST_REQUIRE(world.getNumHarborPoints() == 2u);
+    BOOST_TEST_REQUIRE(world.getNumSeas() == 2u);
+    for(const auto seaId : helpers::idRange<SeaId>(world.getNumSeas()))
+    {
+        for(const auto& [start, dest] :
+            {std::make_pair(HarborId(1), HarborId(2)), std::make_pair(HarborId(2), HarborId(1))})
+        {
+            const MapPoint startPt = world.getCoastalPoint(start, seaId);
+            const MapPoint destPt = world.getCoastalPoint(dest, seaId);
+            BOOST_TEST_REQUIRE(startPt.isValid());
+            BOOST_TEST_REQUIRE(destPt.isValid());
+            std::vector<Direction> route;
+            unsigned length = 0;
+            BOOST_TEST_REQUIRE(world.findShipPathToHarbor(startPt, dest, seaId, &route, &length));
+            BOOST_TEST(length == route.size());
+            BOOST_TEST(length >= 12u);
+            MapPoint pt = startPt;
+            for(const Direction dir : route)
+                pt = world.getNeighbour(pt, dir);
+            BOOST_TEST((pt == destPt));
+        }
+    }
 }
 
 BOOST_AUTO_TEST_SUITE_END()

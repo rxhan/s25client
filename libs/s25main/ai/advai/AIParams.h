@@ -155,7 +155,8 @@ struct AIParams
     // 1 = an (Default), 0 = nur ab hubMinPrivates (für A/B-Messung). "steadyHub0", "steadyHub1", ... legen es
     // für einen einzelnen Spieler fest.
     int steadyHub = 1;
-    int roadsAroundSites = 1; // nur Bauplätze, deren Straße auch neben dem fertigen Gebäude noch Platz hat, 0 = aus
+    int roadsWithoutFlags = 1; // die erste Straße am Lager notfalls ohne Platz für Zwischenfahnen, 0 = aus
+    int roadsAroundSites = 1;  // nur Bauplätze, deren Straße auch neben dem fertigen Gebäude noch Platz hat, 0 = aus
     std::array<int, MAX_PLAYERS> playerSteadyHub = make_filled(1);
     int extraHubs = 3;     // so viele weitere Kasernen, wenn die eine mit dem Befördern nicht nachkommt, 0 = aus
     int extraHubFrom = 20; // ... je so vielen Münzen und Gefreiten, die warten
@@ -594,6 +595,7 @@ private:
         p.playerSteadyHub.fill(p.steadyHub);
         for(unsigned i = 0; i < p.playerSteadyHub.size(); ++i)
             getI(("steadyHub" + std::to_string(i)).c_str(), p.playerSteadyHub[i]);
+        getI("roadsWithoutFlags", p.roadsWithoutFlags);
         getI("roadsAroundSites", p.roadsAroundSites);
         getI("denseFrom", p.denseFrom);
         getI("denseSoldiers", p.denseSoldiers);
