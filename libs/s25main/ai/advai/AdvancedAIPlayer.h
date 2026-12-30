@@ -802,7 +802,9 @@ private:
     bool buildShipyardNearHarbor();
     /// Reißt für eine Werft einen Betrieb an einem dieser Häfen ab, von dem es noch andere gibt
     void makeRoomForShipyard(const std::vector<HarborId>& harborIds);
-    /// Führt der Hafenplatz zum Gegner, aber über ein Meer, auf dem noch kein eigenes Schiff fährt?
+    /// Führt der Hafenplatz über ein noch ungenutztes Meer zu freiem Gold, das uns fehlt?
+    bool leadsToNeededGold(HarborId harborId) const;
+    /// Führt der Hafenplatz zum Gegner oder zu Gold, aber über ein Meer, auf dem noch kein eigenes Schiff fährt?
     bool needsOwnShipyard(HarborId harborId) const;
     /// Steht oder entsteht schon der Hafen, für den der Platz der Werft freigehalten wird?
     bool hasHarborForShipyardSpot() const;

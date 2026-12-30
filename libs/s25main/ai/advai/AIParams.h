@@ -90,7 +90,9 @@ struct AIParams
     int scoutsForShips = 1;     // Sobald ein Hafen steht, gehen die Erkunder für ein Schiff vor Jägern
     int clearBridgehead = 1;    // Eroberte Militärgebäude abreißen, die am Brückenkopf den Hafenplatz verbauen
     int recallShips = 2; // Schiffe zurückholen, die vor einer fremden Küste liegen und dort die Erkundung verhindern
-    int shipsPerSea = 2; // so viele Schiffe auf jedem Meer zum Gegner, Angriffe nur mit Schiff dort, 0 = aus
+    // Ohne Goldmine auch an Meeren, hinter denen freies Gold liegt, Hafen und Werft bauen, 2 = Platz dafür erobern
+    int goldSeaHarbor = 2;
+    int shipsPerSea = 2;         // so viele Schiffe auf jedem Meer zum Gegner, Angriffe nur mit Schiff dort, 0 = aus
     int concentrateOverseas = 1; // Hinterland auch dann räumen, wenn die Front jenseits des Meeres liegt
     int reserveStock = 8;        // so viele Bretter und Steine auch in einem zweiten Lager halten, 0 = aus
     int replaceLastSawmill = 1;  // Bretter zuerst in ein neues Sägewerk, wenn fast alle verloren sind
@@ -517,6 +519,7 @@ private:
         getI("scoutsForShips", p.scoutsForShips);
         getI("clearBridgehead", p.clearBridgehead);
         getI("recallShips", p.recallShips);
+        getI("goldSeaHarbor", p.goldSeaHarbor);
         getI("shipsPerSea", p.shipsPerSea);
         getI("concentrateOverseas", p.concentrateOverseas);
         getI("reserveStock", p.reserveStock);

@@ -2119,6 +2119,86 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsShipyardAtEachSea, FewMilitaryBuildingsF
     BOOST_TEST(runUntilSite(5000, BuildingType::Shipyard));
 }
 
+namespace {
+/// The only gold is on an island in the inner sea, while the enemy can be reached by land and over the outer sea
+struct GoldInInnerSeaFixture : FewMilitaryBuildingsFixture
+{
+    const MapPoint outerPos = world.getHarborPoint(HarborId(1));
+    const MapPoint innerPos = world.getHarborPoint(HarborId(2));
+
+    GoldInInnerSeaFixture()
+    {
+        // No other land at the inner sea has a harbor spot
+        for(const HarborId harborId : {HarborId(4), HarborId(5)})
+        {
+            for(const MapPoint pt : world.getPointsInRadiusWithCenter(world.getHarborPoint(harborId), 3))
+                world.getNodeWriteable(pt).t1 = world.getNodeWriteable(pt).t2 = getLandTerrain(world.getDescription());
+        }
+        const MapPoint islandPos = world.getHarborPoint(HarborId(7));
+        const auto water =
+          world.getDescription().terrain.find([](const TerrainDesc& t) { return t.kind == TerrainKind::Water; });
+        for(const MapPoint pt : world.getPointsInRadius(islandPos, 10))
+        {
+            if(world.calcDistance(pt, islandPos) > 7)
+                world.getNodeWriteable(pt).t1 = world.getNodeWriteable(pt).t2 = water;
+        }
+        const auto mountain =
+          world.getDescription().terrain.find([](const TerrainDesc& t) { return t.is(ETerrain::Mineable); });
+        const MapPoint mountainPos = world.makeMapPoint(islandPos + Position(0, 5));
+        for(const MapPoint pt : world.getPointsInRadiusWithCenter(mountainPos, 2))
+        {
+            world.getNodeWriteable(pt).t1 = world.getNodeWriteable(pt).t2 = mountain;
+            world.getNodeWriteable(pt).resources = Resource(ResourceType::Gold, 7);
+        }
+        BOOST_TEST_REQUIRE(MapLoader::initSeasAndHarbors(world));
+        BOOST_TEST_REQUIRE(world.getNumHarborPoints() == 6u);
+        BOOST_TEST_REQUIRE(world.getHarborPoint(HarborId(5)) == islandPos);
+        // Enough for a harbor although the enemy can be reached by land
+        for(const int x : {-16, -13, -10, 10, 13, 16})
+        {
+            for(const int y : {-4, 4})
+            {
+                const MapPoint pos = world.makeMapPoint(hqPos + Position(x, y));
+                auto* bld = static_cast<nobMilitary*>(
+                  BuildingFactory::createBuilding(world, BuildingType::Barracks, pos, curPlayer, Nation::Romans));
+                auto& soldier = world.addFigure(pos, std::make_unique<nofPassiveSoldier>(pos, curPlayer, bld, bld, 0));
+                world.getPlayer(curPlayer).increaseInventoryJob(soldier.getJobType(), 1);
+                soldier.walkToGoal();
+            }
+        }
+        addHarbor(outerPos);
+        const MapPoint shipPos = world.makeMapPoint(outerPos - Position(0, 4));
+        BOOST_TEST_REQUIRE(world.isSeaPoint(shipPos));
+        world.getPlayer(curPlayer).registerShip(world.addFigure(shipPos, std::make_unique<noShip>(shipPos, curPlayer)));
+        const MapPoint yardPos = world.makeMapPoint(outerPos + Position(-8, 2));
+        BOOST_TEST_REQUIRE(
+          BuildingFactory::createBuilding(world, BuildingType::Shipyard, yardPos, curPlayer, Nation::Romans));
+        world.initAfterLoad();
+    }
+
+    void addHarbor(const MapPoint pos)
+    {
+        BOOST_TEST_REQUIRE(
+          BuildingFactory::createBuilding(world, BuildingType::HarborBuilding, pos, curPlayer, Nation::Romans));
+    }
+};
+} // namespace
+
+// Usually one harbor is enough for the same land
+BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsHarborAtSeaWithGold, GoldInInnerSeaFixture)
+{
+    BOOST_TEST(runUntilSite(5000, BuildingType::HarborBuilding));
+    BOOST_TEST(world.getSpecObj<noBuildingSite>(innerPos));
+}
+
+// The existing ship can't get there
+BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsShipyardAtSeaWithGold, GoldInInnerSeaFixture)
+{
+    addHarbor(innerPos);
+    world.initAfterLoad();
+    BOOST_TEST(runUntilSite(5000, BuildingType::Shipyard));
+}
+
 // Nobody can walk to the enemy, but a catapult can reach the building
 BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsCatapultAgainstUnreachableEnemy, FewMilitaryBuildingsFixture)
 {
