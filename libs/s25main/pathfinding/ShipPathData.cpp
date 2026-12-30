@@ -10,6 +10,7 @@
 #include "pathfinding/PathConditionShip.h"
 #include "world/GameWorldBase.h"
 #include <algorithm>
+#include <limits>
 #include <set>
 
 struct ShipPathData::HarborConnection::Matcher
@@ -27,8 +28,16 @@ std::vector<Direction> ShipPathData::getHarborConnection(HarborId startHarbor, H
     if(harborConnections_.empty())
         initHarborConnections();
     const auto it = helpers::findIf(harborConnections_[startHarbor], HarborConnection::Matcher{destHarbor, seaId});
-    RTTR_Assert(it != harborConnections_[startHarbor].end());
-    return it->route;
+    if(it != harborConnections_[startHarbor].end())
+        return it->route;
+
+    // Harbors connected by multiple seas are neighbors at only one of them
+    std::vector<Direction> route;
+    const bool found =
+      world_.findShipPath(world_.getCoastalPoint(startHarbor, seaId), world_.getCoastalPoint(destHarbor, seaId),
+                          std::numeric_limits<unsigned>::max(), &route, nullptr);
+    RTTR_Assert(found);
+    return route;
 }
 
 const std::vector<Direction>* ShipPathData::findCachedPath(MapPoint start, MapPoint dest, bool& reversed) const
