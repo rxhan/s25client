@@ -687,6 +687,11 @@ void AdvancedAIPlayer::clearWayToHarborSpot()
         if(tries >= kMaxTries)
             break;
     }
+    clearWayToOneOf(sites);
+}
+
+bool AdvancedAIPlayer::clearWayToOneOf(const std::vector<MapPoint>& sites)
+{
     const std::vector<char> inReach = treesInReach();
     const std::vector<MapPoint> previousOnWay = shortestWaysWithFelling(inReach);
     std::vector<MapPoint> fewestTrees;
@@ -709,7 +714,7 @@ void AdvancedAIPlayer::clearWayToHarborSpot()
             fewestTrees = trees;
     }
     keepWayClear(fewestTrees);
-    fellTrees(fewestTrees);
+    return fellTrees(fewestTrees);
 }
 
 bool AdvancedAIPlayer::quarryClearsHarborSpot(MapPoint pt) const

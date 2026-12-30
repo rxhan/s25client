@@ -379,14 +379,15 @@ struct AIParams
     int shipwrightFirst = 1;    // 1 = Hammer für den ersten Schiffsbauer vor anderem Werkzeug, 0 = der Reihe nach
     int shipyardClearing =
       1; // 1 = ist am Hafen alles verbaut, weicht ein mehrfach vorhandener Betrieb der Werft, 0 = aus
-    int shipyardForestHuts = 2; // so viele Holzfäller roden, wenn nur Wald die erste Werft verhindert, 0 = aus
-    int shortHarborRoads = 4;   // so lang darf die Straße zu Hafen und Werft ohne Platz für eine weitere Fahne sein
-    int shipSpotsAtYard = 3;    // so viele freie Uferplätze braucht eine Werft am Hafen in Reichweite, 0 = beliebig
-    int harborSpotWeight = 80;  // Zuschlag für Militärgebäude, die den ersten Hafenplatz einnehmen
-    int colonyWeight = 60;      // Zuschlag für Militärgebäude in Kolonien, sonst bleiben sie beim Hafen stehen
-    int homeReserve = 5;        // ohne Platz für Militär daheim so viele Soldaten in HQ und Hafen behalten, 0 = aus
-    int colonyGuard = 30;       // so viele Soldaten hält jeder Hafen in Übersee zur Verteidigung bereit, 0 = aus
-    int colonyGuardHome = 15;   // ... solange zu Hause mehr als so viele ohne Aufgabe sind
+    int shipyardForestHuts = 2;  // so viele Holzfäller roden, wenn nur Wald die erste Werft verhindert, 0 = aus
+    int shortHarborRoads = 4;    // so lang darf die Straße zu Hafen und Werft ohne Platz für eine weitere Fahne sein
+    int shipSpotsAtYard = 3;     // so viele freie Uferplätze braucht eine Werft am Hafen in Reichweite, 0 = beliebig
+    int harborSpotWeight = 80;   // Zuschlag für Militärgebäude, die den ersten Hafenplatz einnehmen
+    int colonyWeight = 60;       // Zuschlag für Militärgebäude in Kolonien, sonst bleiben sie beim Hafen stehen
+    int fellAtFullLandGF = 6000; // so lange kein neues Militärgebäude: auch Betriebe weichen dem Holzfäller, 0 = aus
+    int homeReserve = 5;         // ohne Platz für Militär daheim so viele Soldaten in HQ und Hafen behalten, 0 = aus
+    int colonyGuard = 30;        // so viele Soldaten hält jeder Hafen in Übersee zur Verteidigung bereit, 0 = aus
+    int colonyGuardHome = 15;    // ... solange zu Hause mehr als so viele ohne Aufgabe sind
     int maxShips = 6;
     int maxShipsBySea = 12;  // ... wenn der Gegner nur per Schiff erreichbar ist
     int harborGarrison = 24; // so viele Soldaten sollen am Hafen für Seeangriffe Platz haben
@@ -809,6 +810,7 @@ private:
         getI("shipSpotsAtYard", p.shipSpotsAtYard);
         getI("harborSpotWeight", p.harborSpotWeight);
         getI("homeReserve", p.homeReserve);
+        getI("fellAtFullLandGF", p.fellAtFullLandGF);
         getI("colonyGuard", p.colonyGuard);
         getI("colonyGuardHome", p.colonyGuardHome);
         getI("colonyWeight", p.colonyWeight);

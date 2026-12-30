@@ -363,6 +363,18 @@ void AdvancedAIPlayer::clearMilitarySites(bool foundMilitarySite)
         clearOnlyWay(treesOnWay);
         return;
     }
+    // Bleibt für die Hütten selbst kein Platz, steht alles still, bis der Wald ihnen einen freigibt
+    const int fullGF = AIParams::get().fellAtFullLandGF;
+    if(fullGF > 0 && !hasRoomForMilitary_ && !trees.empty()
+       && currentGF_ >= lastMilitarySiteGF_ + static_cast<unsigned>(fullGF))
+    {
+        helpers::eraseIf(sites,
+                         [&](const MapPoint pt) { return helpers::containsIf(collectPoints(pt, 1), isGranite); });
+        // Erreicht keine Hütte den Rand des Waldes, muss erst Platz für eine her
+        if(!clearWayToOneOf(sites))
+            fellTrees(trees);
+        return;
+    }
     clearObstacles(BuildingType::Woodcutter, trees, blockedByTree, maxHuts);
     clearObstacles(BuildingType::Quarry, granite, blockedByGranite, maxHuts);
     giveUpBlockingBuilding(sites);

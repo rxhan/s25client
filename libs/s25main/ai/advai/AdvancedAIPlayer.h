@@ -789,6 +789,8 @@ private:
     void clearObstaclesAtHarborSpot();
     /// Bäume fällen, die den Bauplatz eines Militärgebäudes neben dem ersten Hafenplatz versperren
     void clearWayToHarborSpot();
+    /// Fällt die Bäume auf dem Weg zu dem Platz, vor dem die wenigsten stehen
+    bool clearWayToOneOf(const std::vector<MapPoint>& sites);
     /// Bäume, die gefällt werden müssen, damit eine Straße zum freien Hafenplatz passt
     std::vector<MapPoint> treesAroundHarborFlag(MapPoint spot) const;
     /// Reißt einen Holzfäller auf einem Hafenplatz ab, sobald er den Weg dorthin freigeschlagen hat
