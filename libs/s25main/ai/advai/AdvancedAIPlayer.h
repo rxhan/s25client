@@ -558,6 +558,8 @@ private:
     bool tryAttack();
     /// Greift das Ziel mit dem besten Kräfteverhältnis an, falls es eines gibt.
     bool attackBestTarget();
+    /// Greift gerade verlorene Militärgebäude an, solange dort meist nur ein Gegner sitzt
+    void retakeLostBuildings();
     struct LandAttack
     {
         unsigned ratio = 0; ///< Stärke der Angreifer in Prozent der Verteidiger
@@ -1041,6 +1043,12 @@ private:
     /// Orte erschöpfter Fischgründe (Fische regenerieren sich nicht!). Hier bzw. in
     /// Arbeitsradius-Nähe wird KEINE neue Fischerhütte mehr gebaut.
     std::vector<MapPoint> depletedFishSpots_;
+    struct LostBuilding
+    {
+        MapPoint pos;
+        unsigned gf;
+    };
+    std::vector<LostBuilding> lostBuildings_;
     struct DepletedWoodcutter
     {
         MapPoint pos;

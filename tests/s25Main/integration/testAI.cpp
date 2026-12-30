@@ -4195,6 +4195,20 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIKeepsNeedlessBuildingsAtHarbor, HinterlandAtSe
     BOOST_TEST(!runUntil(30000, [&] { return world.getSpecObj<nobMilitary>(needlessPos) == nullptr; }));
 }
 
+// Right after a building was captured there is often only one soldier in it, so it is worth a less promising attack
+BOOST_FIXTURE_TEST_CASE(AdvancedAIRetakesLostBuilding, FrontFixture)
+{
+    const MapPoint frontPos = world.makeMapPoint(hqPos + Position(12, 0));
+    const MapPoint lostPos = world.makeMapPoint(frontPos + Position(12, 0));
+    addMilitary(BuildingType::Fortress, frontPos, curPlayer, 2, 4);
+    addMilitary(BuildingType::Barracks, lostPos, curPlayer + 1, 1, 4);
+    const auto isAttacked = [&] { return world.getSpecObj<nobMilitary>(lostPos)->isUnderAttack(); };
+    // Both sides are equally strong, that is not enough for any other target
+    BOOST_TEST_REQUIRE(!runUntil(2000, isAttacked));
+    world.getNotifications().publish(BuildingNote(BuildingNote::Lost, curPlayer, lostPos, BuildingType::Barracks));
+    BOOST_TEST(runUntil(500, isAttacked));
+}
+
 // Single soldiers at the front are quickly overrun by a stronger enemy, so others must not sit alone far behind it
 BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpHinterlandForThinFront, FrontFixture)
 {
