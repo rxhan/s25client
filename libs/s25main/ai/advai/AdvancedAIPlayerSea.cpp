@@ -274,6 +274,22 @@ bool AdvancedAIPlayer::isFreeHarborSpot(HarborId harborId) const
     return !aii.isBuildingOnNode(gwb.getHarborPoint(harborId), BuildingType::HarborBuilding);
 }
 
+bool AdvancedAIPlayer::isSparedForHarbor(HarborId harborId) const
+{
+    if(!isFreeHarborSpot(harborId) || isGivenUpForAdvance(harborId))
+        return false;
+    const int minDistance = AIParams::get().spareHarborSpots;
+    if(minDistance <= 0)
+        return true;
+    // Neben einem anderen Hafen am selben Ufer bringt ein zweiter nichts. Dort gehört das Land den Straßen und
+    // Gebäuden, sonst bekommt der erste womöglich nie einen Anschluss
+    const MapPoint spot = gwb.getHarborPoint(harborId);
+    return !helpers::containsIf(positionsOf(BuildingType::HarborBuilding), [&](const MapPoint harborPos) {
+        return gwb.calcDistance(harborPos, spot) <= static_cast<unsigned>(minDistance)
+               && helpers::contains(harborsAcrossSea(gwb.getHarborPointID(harborPos)), harborId);
+    });
+}
+
 std::vector<MapPoint> AdvancedAIPlayer::harborSpotsToClaim() const
 {
     std::vector<MapPoint> spots;
@@ -321,8 +337,7 @@ bool AdvancedAIPlayer::isReservedForHarbor(BuildingType bt, MapPoint pt) const
     return std::any_of(usefulHarbors_.begin(), usefulHarbors_.end(), [&](const HarborId harborId) {
         const MapPoint spot = gwb.getHarborPoint(harborId);
         return (gwb.calcDistance(pt, spot) <= radius || ruinsHarborGround(gwb, bt, pt, spot))
-               && isFreeHarborSpot(harborId) && !isGivenUpForAdvance(harborId)
-               && !(BuildingProperties::isMilitary(bt) && yieldsToAdvance(harborId));
+               && isSparedForHarbor(harborId) && !(BuildingProperties::isMilitary(bt) && yieldsToAdvance(harborId));
     });
 }
 
@@ -372,7 +387,7 @@ bool AdvancedAIPlayer::isNeededForHarbor(MapPoint pt) const
         return true;
     return std::any_of(usefulHarbors_.begin(), usefulHarbors_.end(), [&](const HarborId harborId) {
         const MapPoint spot = gwb.getHarborPoint(harborId);
-        if(gwb.calcDistance(pt, spot) > 1 || !isFreeHarborSpot(harborId) || isGivenUpForAdvance(harborId))
+        if(gwb.calcDistance(pt, spot) > 1 || !isSparedForHarbor(harborId))
             return false;
         // Große Gebäude belegen auch die drei Punkte links und oben. Rechts und links unten verhindern
         // Flaggen jedes Gebäude, dort darf deshalb kein Weg entlang. Frei bleibt nur die Hafenflagge
@@ -386,7 +401,7 @@ bool AdvancedAIPlayer::isNextToHarborFlag(MapPoint pt) const
         return true;
     return std::any_of(usefulHarbors_.begin(), usefulHarbors_.end(), [&](const HarborId harborId) {
         const MapPoint flagPos = gwb.getNeighbour(gwb.getHarborPoint(harborId), Direction::SouthEast);
-        return gwb.calcDistance(pt, flagPos) == 1 && isFreeHarborSpot(harborId) && !isGivenUpForAdvance(harborId);
+        return gwb.calcDistance(pt, flagPos) == 1 && isSparedForHarbor(harborId);
     });
 }
 
@@ -522,8 +537,8 @@ void AdvancedAIPlayer::clearHarborSpots()
     for(const HarborId harborId : usefulHarbors_)
     {
         const MapPoint spot = gwb.getHarborPoint(harborId);
-        if(!aii.isOwnTerritory(spot) || !isFreeHarborSpot(harborId)
-           || aii.getBuildingQuality(spot) == BuildingQuality::Harbor || isGivenUpForAdvance(harborId)
+        if(!aii.isOwnTerritory(spot) || !isSparedForHarbor(harborId)
+           || aii.getBuildingQuality(spot) == BuildingQuality::Harbor
            || aii.isBuildingOnNode(spot, BuildingType::Woodcutter))
             continue;
         // Bis dorthin reicht auch die Umgebung der Hafenflagge
@@ -883,16 +898,19 @@ void AdvancedAIPlayer::separateHomeIfTrapped()
        && (P.trappedLandGF == 0 || numLandTargets_ > 0
            || currentGF_ < lastMilitarySiteGF_ + static_cast<unsigned>(P.trappedLandGF)))
         return;
-    // Fahren die Schiffe nirgendwohin, von wo es zum Gegner geht, bleibt nur der Landweg
+    // Fahren die Schiffe nirgendwohin, von wo es zum Gegner geht, bleibt nur der Landweg. Führen sie ans andere Ufer
+    // des eigenen Landes, geht es dort auch ohne Seeangriff weiter
+    const bool canAttackBySea = ggs.isEnabled(AddonId::SEA_ATTACK) && P.seaAttack != 0;
     const bool hasWayToEnemy = helpers::containsIf(aii.getHarbors(), [&](const nobHarborBuilding* harbor) {
         return helpers::containsIf(harborsAcrossSea(harbor->getHarborPosID()), [&](const HarborId harborId) {
             const MapPoint pt = gwb.getHarborPoint(harborId);
-            return !aii.isOwnTerritory(pt) && helpers::containsIf(enemyPositions_, [&](const MapPoint enemyPos) {
-                return enemyPos.isValid() && onSameLand(pt, enemyPos);
-            });
+            return !aii.isOwnTerritory(pt) && (canAttackBySea || onSameLand(pt, startPositions_[playerId]))
+                   && helpers::containsIf(enemyPositions_, [&](const MapPoint enemyPos) {
+                          return enemyPos.isValid() && onSameLand(pt, enemyPos);
+                      });
         });
     });
-    if(!hasWayToEnemy || !ggs.isEnabled(AddonId::SEA_ATTACK) || P.seaAttack == 0)
+    if(!hasWayToEnemy)
         return;
     isHomeSeparated_ = true;
     const unsigned home = landRegions_[gwb.getIdx(startPositions_[playerId])];
@@ -1493,11 +1511,10 @@ int AdvancedAIPlayer::colonyValue(HarborId harborId) const
             distance = std::min(distance, gwb.calcDistance(garrison, spot));
         return kBridgeheadValue + static_cast<int>(numOwn + 2 * BASE_ATTACKING_DISTANCE - distance);
     }
-    // Wo schon ein Hafen in der Nähe steht oder das Land zu Fuß zu haben ist, lohnt sich keine Kolonie
+    // Wo schon ein Hafen in der Nähe steht oder entsteht oder das Land zu Fuß zu haben ist, lohnt sich keine Kolonie
     if(onSameLand(spot, startPositions_[playerId])
-       || std::any_of(aii.getHarbors().begin(), aii.getHarbors().end(), [&](const nobHarborBuilding* harbor) {
-              return onSameLand(harbor->getPos(), spot)
-                     && gwb.calcDistance(harbor->getPos(), spot) < 2 * BASE_ATTACKING_DISTANCE;
+       || helpers::containsIf(positionsOf(BuildingType::HarborBuilding), [&](const MapPoint harborPos) {
+              return onSameLand(harborPos, spot) && gwb.calcDistance(harborPos, spot) < 2 * BASE_ATTACKING_DISTANCE;
           }))
         return 0;
     if(numOwn > 0)

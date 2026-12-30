@@ -829,6 +829,8 @@ private:
     bool isFrontOverseas() const;
     /// Steht an diesem Hafenplatz weder ein Hafen noch dessen Baustelle?
     bool isFreeHarborSpot(HarborId harborId) const;
+    /// Soll dieser Hafenplatz für einen späteren Hafen frei bleiben?
+    bool isSparedForHarbor(HarborId harborId) const;
     bool buildOnHarborSpot();
     bool buildShipyardNearHarbor();
     /// Reißt für eine Werft einen Betrieb an einem dieser Häfen ab, von dem es noch andere gibt
