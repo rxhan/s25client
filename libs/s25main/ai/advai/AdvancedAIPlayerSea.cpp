@@ -1654,8 +1654,11 @@ unsigned AdvancedAIPlayer::numShipsHidingCoast() const
 
 int AdvancedAIPlayer::missingScoutsForShip() const
 {
-    if(AIParams::get().scoutsForShips == 0 || aii.getHarbors().empty() || !allowsSeaAttacks()
-       || !ggs.isEnabled(AddonId::SEA_ATTACK))
+    const int scoutsForShips = AIParams::get().scoutsForShips;
+    if(scoutsForShips == 0 || !allowsSeaAttacks() || !ggs.isEnabled(AddonId::SEA_ATTACK))
+        return 0;
+    // Steht der Hafen erst, wenn Kohle und Eisen aufgebraucht sind, kommt kein Bogen mehr dazu
+    if(aii.getHarbors().empty() && (scoutsForShips < 2 || !hasEnemyOnlyBySea()))
         return 0;
     const int available = stock(Job::Scout) - countBuildings(BuildingType::LookoutTower);
     return std::max(0, static_cast<int>(ggs.getNumScoutsExpedition()) - available);

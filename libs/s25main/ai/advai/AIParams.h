@@ -91,8 +91,8 @@ struct AIParams
     int harborRoadFirst = 1;      // Die Werft erst bauen, wenn der erste Hafen angeschlossen ist, 0 = aus
     int clearWayToHarbor = 1;     // Bäume auf dem Weg zum ersten Hafenplatz früh fällen, 0 = aus
     int clearHarborRoad = 1;      // Bäume fällen, die dem ersten Hafen jeden Weg versperren
-    int scoutsForShips = 1;       // Sobald ein Hafen steht, gehen die Erkunder für ein Schiff vor Jägern
-    int clearBridgehead = 1;      // Eroberte Militärgebäude abreißen, die am Brückenkopf den Hafenplatz verbauen
+    int scoutsForShips = 2;  // Erkunder für ein Schiff vor Jägern, 1 = erst mit Hafen, 2 = auf Inseln schon vorher
+    int clearBridgehead = 1; // Eroberte Militärgebäude abreißen, die am Brückenkopf den Hafenplatz verbauen
     int recallShips = 2; // Schiffe zurückholen, die vor einer fremden Küste liegen und dort die Erkundung verhindern
     // Ohne Goldmine auch an Meeren, hinter denen freies Gold liegt, Hafen und Werft bauen, 2 = Platz dafür erobern
     int goldSeaHarbor = 2;

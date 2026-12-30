@@ -1998,6 +1998,24 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIConnectsHarborBeforeShipyard, SmallIslandFixtu
     }
 }
 
+// Once the harbor is finished there might be no iron left, so the bows for the scouts are made before
+BOOST_FIXTURE_TEST_CASE(AdvancedAIMakesBowsBeforeHarbor, SmallIslandFixture)
+{
+    addGoods(5);
+    ggs.setSelection(AddonId::TOOL_ORDERING, 1);
+    const GamePlayer& player = world.getPlayer(curPlayer);
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    for(unsigned gf = 0; gf < 2000; gf++)
+    {
+        em.executeNextGF();
+        ai.runGF(em.getCurrentGF(), true);
+        for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+            gc->execute(world, curPlayer);
+    }
+    BOOST_TEST_REQUIRE(player.getBuildingRegister().getHarbors().empty());
+    BOOST_TEST(player.getToolsOrdered(Tool::Bow) > 0u);
+}
+
 // Ships are the only way out of a place without space for military buildings, even if the enemy is on the same land
 BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsHarborInSmallClearing, SmallClearingFixture)
 {
