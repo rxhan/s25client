@@ -4961,6 +4961,13 @@ void AdvancedAIPlayer::adjustMilitarySettings()
         if(numStoredSoldiers() < kEnoughStoredSoldiers)
             ms[6] = 0;
     }
+    // Der letzte Gegner ist oft näher, als die schwach besetzten Gebäude sehen. Ohne Ziele an anderen Küsten sitzen die
+    // Soldaten an den Häfen nur herum
+    if(P.fillFrontOverseas != 0 && currentGF_ >= nextSeaAttackGF_ + kLandFrontGF && hasSuppliedFrontOverseas())
+    {
+        ms[5] = MILITARY_SETTINGS_SCALE[5];
+        ms[6] = 0;
+    }
     // Besatzung nach Frontentfernung (mil4=Inland .. mil7=Grenze) kommt jetzt aus
     // AIParams und ist damit OPTIMIERBAR. Default {â€¦,4,6,8,8}: Inland klein, Front
     // voll -> die Engine schiebt Ã¼berzÃ¤hlige Inland-Soldaten fortlaufend an die

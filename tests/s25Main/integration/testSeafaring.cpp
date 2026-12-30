@@ -1140,6 +1140,28 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIRemovesGarrisonBlockingHarborOfBridgehead, Bri
     BOOST_TEST(hasHarborOnIsland());
 }
 
+// Soldiers waiting at the harbors for a target at the coast are needed next to the last enemy
+BOOST_FIXTURE_TEST_CASE(AdvancedAISendsSoldiersFromCoastToFrontOverseas, BridgeheadFixture)
+{
+    runUntil(30000, [&] { return hasHarborOnIsland(); });
+    BOOST_TEST_REQUIRE(hasHarborOnIsland());
+    MapPoint enemyPos = MapPoint::invalid();
+    for(const MapPoint pt : world.getPointsInRadius(bridgehead->getPos(), 17))
+    {
+        if(world.calcDistance(pt, bridgehead->getPos()) >= 11 && world.getNode(pt).bq >= BuildingQuality::Hut
+           && world.findHumanPath(pt, bridgehead->getPos(), 25))
+            enemyPos = pt;
+    }
+    BOOST_TEST_REQUIRE(enemyPos.isValid());
+    occupy(enemyPos, BuildingType::Barracks, curPlayer + 1);
+    BOOST_TEST_REQUIRE((bridgehead->getFrontierDistance() == FrontierDistance::Near));
+    constexpr unsigned coastSetting = 6;
+    const GamePlayer& player = world.getPlayer(curPlayer);
+    runUntil(8000, [&] { return false; });
+    BOOST_TEST_REQUIRE((bridgehead->getFrontierDistance() == FrontierDistance::Near));
+    BOOST_TEST(player.getMilitarySetting(coastSetting) == 0u);
+}
+
 // The harbors at the outer sea can't supply conquered land at the inner sea, so their expedition must not block the
 // other
 using TwoSeasFixture = SeaWorldWithGCExecution<3, 120, 120>;

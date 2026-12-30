@@ -914,6 +914,8 @@ private:
     unsigned nextGarrisonNetworksGF_ = 0;
     /// Ob ein eigener Hafen auf Land steht, wo mit Nachschub von zu Hause gekämpft wird
     bool hasBridgeheadHarbor() const;
+    /// Ob jenseits des Meeres ein Gebäude am Gegner steht, zu dem ein eigener Hafen Soldaten bringen kann
+    bool hasSuppliedFrontOverseas() const;
     /// Reißt eigene Flaggen ab, die einen Hafenplatz blockieren
     void clearHarborSpots();
     /// Reißt ein Militärgebäude ab, das am Brückenkopf den Bau eines Hafens verhindert

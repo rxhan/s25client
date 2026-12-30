@@ -1459,6 +1459,18 @@ bool AdvancedAIPlayer::hasBridgeheadHarbor() const
     });
 }
 
+bool AdvancedAIPlayer::hasSuppliedFrontOverseas() const
+{
+    return helpers::containsIf(aii.getMilitaryBuildings(), [&](const nobMilitary* building) {
+        return building->getFrontierDistance() == FrontierDistance::Near
+               && !onSameLand(building->getPos(), startPositions_[playerId])
+               && helpers::containsIf(aii.getHarbors(), [&](const nobHarborBuilding* harbor) {
+                      return onSameLand(harbor->getPos(), building->getPos())
+                             && bridgeheadBuildings(harbor->getHarborPosID()) > 0;
+                  });
+    });
+}
+
 void AdvancedAIPlayer::connectHarborGarrisons()
 {
     if(AIParams::get().bridgeheadHarbor == 0)
