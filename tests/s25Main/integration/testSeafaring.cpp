@@ -2326,8 +2326,6 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIKeepsHammersForShipwright, SeaWorldWithGCExecu
     BOOST_TEST_REQUIRE(!!mountain);
     for(const MapPoint& pt : world.getPointsInRadius(world.makeMapPoint(hqPos + Position(9, 0)), 5))
     {
-        if(world.isWaterPoint(pt))
-            continue;
         world.getNodeWriteable(pt).t1 = world.getNodeWriteable(pt).t2 = mountain;
         world.setResource(pt, Resource(ResourceType::Coal, 7));
     }
