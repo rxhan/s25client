@@ -857,7 +857,10 @@ bool AdvancedAIPlayer::needsOwnShipyard(HarborId harborId) const
 bool AdvancedAIPlayer::hasHarborForShipyardSpot() const
 {
     return helpers::containsIf(positionsOf(BuildingType::HarborBuilding), [&](const MapPoint pos) {
-        return isShipyardAtHarbor(shipyardSpot_, gwb.getHarborPointID(pos));
+        // Sonst nimmt die Straße der Werft dem Hafen den einzigen Anschluss, und ohne ihn nützt sie nichts
+        return isShipyardAtHarbor(shipyardSpot_, gwb.getHarborPointID(pos))
+               && (AIParams::get().harborRoadFirst == 0
+                   || isFlagConnected(gwb.getNeighbour(pos, Direction::SouthEast)));
     });
 }
 

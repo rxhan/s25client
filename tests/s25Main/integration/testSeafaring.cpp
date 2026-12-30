@@ -1965,6 +1965,39 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsHarborAndShipyardOnSmallIsland, SmallIsl
     BOOST_TEST(hasSiteOrBuilding(BuildingType::Shipyard));
 }
 
+// The road of the shipyard could take away the only connection of the harbor
+BOOST_FIXTURE_TEST_CASE(AdvancedAIConnectsHarborBeforeShipyard, SmallIslandFixture)
+{
+    const MapPoint flagPos = world.getNeighbour(harborPos, Direction::SouthEast);
+    world.DestroyFlag(flagPos, curPlayer);
+    world.SetBuildingSite(BuildingType::HarborBuilding, harborPos, curPlayer);
+    BOOST_TEST_REQUIRE(hasSiteOrBuilding(BuildingType::HarborBuilding));
+    for(const MapPoint pt : world.getPointsInRadius(flagPos, 1))
+    {
+        if(pt != harborPos)
+        {
+            world.destroyNO(pt, false);
+            world.setNO(pt, new noStaticObject(pt, 500));
+            world.recalcBQAroundPointBig(pt);
+        }
+    }
+    // The AI wouldn't use the only place for another one
+    const MapPoint sawmillPos = world.makeMapPoint(world.getPlayer(curPlayer).getHQPos() - Position(5, 0));
+    for(const MapPoint pt : {sawmillPos, world.getNeighbour(sawmillPos, Direction::SouthEast)})
+        world.destroyNO(pt, false);
+    BuildingFactory::createBuilding(world, BuildingType::Sawmill, sawmillPos, curPlayer, Nation::Romans);
+    addGoods(100);
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    for(unsigned gf = 0; gf < 3000; gf++)
+    {
+        em.executeNextGF();
+        ai.runGF(em.getCurrentGF(), true);
+        for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+            gc->execute(world, curPlayer);
+        BOOST_TEST_REQUIRE(!hasSiteOrBuilding(BuildingType::Shipyard));
+    }
+}
+
 // Ships are the only way out of a place without space for military buildings, even if the enemy is on the same land
 BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsHarborInSmallClearing, SmallClearingFixture)
 {
