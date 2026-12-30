@@ -2788,26 +2788,40 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIRemovesFlagNextToHarborFlag, SeaWorldWithGCExe
 
 namespace {
 /// There is a flag at a harbor spot next to another harbor
-struct HarborNeighborsFixture : ShipAndHarborsReadyFixture<2>
+struct HarborNeighborsFixture : SeaWorldWithGCExecution<2>
 {
+    const MapPoint harborPos;
+    MapPoint neighborPos;
+
+    HarborNeighborsFixture() : harborPos(world.getHarborPoint(HarborId(2)))
+    {
+        initGameRNG();
+        ggs.setSelection(AddonId::SEA_ATTACK, 0);
+        const std::vector<MapPoint> spots = world.getMatchingPointsInRadius(harborPos, 6, [&](const MapPoint pt) {
+            return pt.x < harborPos.x && world.calcDistance(pt, harborPos) >= 5
+                   && world.getBQ(pt, curPlayer) == BuildingQuality::Castle
+                   && helpers::containsIf(world.getPointsInRadius(pt, 2),
+                                          [&](const MapPoint curPt) { return world.isSeaPoint(curPt); });
+        });
+        BOOST_TEST_REQUIRE(!spots.empty());
+        neighborPos = spots.front();
+        BOOST_TEST_REQUIRE(MapLoader::initSeasAndHarbors(world, {neighborPos}));
+        BOOST_TEST_REQUIRE(world.getHarborPoint(HarborId(2)) == harborPos);
+        world.recalcBQAroundPointBig(neighborPos);
+        BOOST_TEST_REQUIRE(world.getBQ(neighborPos, curPlayer) == BuildingQuality::Harbor);
+    }
+
     void checkKeepsFlag()
     {
-        const MapPoint harborPos = world.getHarborPoint(HarborId(2));
-        destroyBldAndFire(world, harborPos);
-        this->DestroyFlag(world.getNeighbour(harborPos, Direction::SouthEast));
-        world.recalcBQAroundPointBig(harborPos);
         BOOST_TEST_REQUIRE(world.getBQ(harborPos, curPlayer) == BuildingQuality::Harbor);
         const MapPoint flagPos =
-          world.getNeighbour(world.getNeighbour(harborPos, Direction::SouthEast), Direction::SouthEast);
+          world.getNeighbour(world.getNeighbour(harborPos, Direction::SouthEast), Direction::East);
         // It belongs to the road of a building, so it is in use
         const MapPoint hqFlagPos = world.getNeighbour(world.getPlayer(curPlayer).getHQPos(), Direction::SouthEast);
         this->SetFlag(flagPos);
-        const std::vector<MapPoint> spots = world.getMatchingPointsInRadius(harborPos, 7, [&](const MapPoint pt) {
-            return world.calcDistance(pt, harborPos) >= 4 && canUseBq(world.getBQ(pt, curPlayer), BuildingQuality::Hut);
-        });
-        BOOST_TEST_REQUIRE(!spots.empty());
-        BuildingFactory::createBuilding(world, BuildingType::Woodcutter, spots.front(), curPlayer, Nation::Romans);
-        for(const MapPoint& target : {hqFlagPos, world.getNeighbour(spots.front(), Direction::SouthEast)})
+        const MapPoint bldPos = world.makeMapPoint(harborPos + Position(5, -4));
+        BuildingFactory::createBuilding(world, BuildingType::Woodcutter, bldPos, curPlayer, Nation::Romans);
+        for(const MapPoint& target : {hqFlagPos, world.getNeighbour(bldPos, Direction::SouthEast)})
         {
             const std::vector<Direction> road = findRoadPath(flagPos, target, world);
             BOOST_TEST_REQUIRE(!road.empty(), "No road to " << target);
@@ -2832,19 +2846,16 @@ struct HarborNeighborsFixture : ShipAndHarborsReadyFixture<2>
 // Another harbor next to a finished one would be of no use, so roads and buildings may use the land
 BOOST_FIXTURE_TEST_CASE(AdvancedAIKeepsFlagAtHarborSpotNextToHarbor, HarborNeighborsFixture)
 {
-    initGameRNG();
+    BuildingFactory::createBuilding(world, BuildingType::HarborBuilding, neighborPos, curPlayer, Nation::Romans);
+    world.recalcBQAroundPointBig(neighborPos);
     checkKeepsFlag();
 }
 
 // Without the land around it, the first harbor might never get a road and stay a building site
 BOOST_FIXTURE_TEST_CASE(AdvancedAIKeepsFlagAtHarborSpotNextToHarborSite, HarborNeighborsFixture)
 {
-    initGameRNG();
-    const MapPoint sitePos = world.getHarborPoint(HarborId(1));
-    destroyBldAndFire(world, sitePos);
-    world.recalcBQAroundPointBig(sitePos);
-    world.SetBuildingSite(BuildingType::HarborBuilding, sitePos, curPlayer);
-    BOOST_TEST_REQUIRE(world.getSpecObj<noBuildingSite>(sitePos));
+    world.SetBuildingSite(BuildingType::HarborBuilding, neighborPos, curPlayer);
+    BOOST_TEST_REQUIRE(world.getSpecObj<noBuildingSite>(neighborPos));
     checkKeepsFlag();
 }
 

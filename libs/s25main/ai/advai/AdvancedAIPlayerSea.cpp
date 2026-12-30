@@ -1511,10 +1511,14 @@ int AdvancedAIPlayer::colonyValue(HarborId harborId) const
             distance = std::min(distance, gwb.calcDistance(garrison, spot));
         return kBridgeheadValue + static_cast<int>(numOwn + 2 * BASE_ATTACKING_DISTANCE - distance);
     }
-    // Wo schon ein Hafen in der Nähe steht oder entsteht oder das Land zu Fuß zu haben ist, lohnt sich keine Kolonie
+    // Wo schon ein Hafen in der Nähe steht oder das Land zu Fuß zu haben ist, lohnt sich keine Kolonie. Ein Hafen im
+    // Bau geht vielleicht noch verloren, deshalb zählt er nur direkt nebenan
+    constexpr unsigned kSiteRadius = 2 * HARBOR_RADIUS;
     if(onSameLand(spot, startPositions_[playerId])
        || helpers::containsIf(positionsOf(BuildingType::HarborBuilding), [&](const MapPoint harborPos) {
-              return onSameLand(harborPos, spot) && gwb.calcDistance(harborPos, spot) < 2 * BASE_ATTACKING_DISTANCE;
+              const unsigned minDistance =
+                gwb.getSpecObj<nobHarborBuilding>(harborPos) ? 2 * BASE_ATTACKING_DISTANCE : kSiteRadius;
+              return onSameLand(harborPos, spot) && gwb.calcDistance(harborPos, spot) < minDistance;
           }))
         return 0;
     if(numOwn > 0)

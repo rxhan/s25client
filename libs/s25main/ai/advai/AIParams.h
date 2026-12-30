@@ -203,7 +203,7 @@ struct AIParams
     int openPassages = 1;        // Gebäude beseitigen, die der Armee den einzigen Weg zum Gegner versperren, 0 = aus
     int lookoutsHidingCoast = 1; // Spähtürme abreißen, die Erkundungsschiffe vom Gegner fernhalten, 0 = aus
     int coloniesWhenTrapped = 1; // ohne Platz für Militär das eigene Land wie eine Insel behandeln, 0 = aus
-    int spareHarborSpots = 12; // so weit um einen Hafen keine Plätze am selben Ufer für weitere freihalten, 0 = immer
+    int spareHarborSpots = 6;  // so weit um einen Hafen keine Plätze am selben Ufer für weitere freihalten, 0 = immer
     int trappedLandGF = 12000; // ... mit Militärgebäuden erst, wenn so lange keines mehr dazukam, 0 = nie
     int colonyBoards = 25;     // ... und mit weniger Brettern im Lager keine weiteren Schiffe bauen, 0 = aus
     int strandedGarrisons = 1; // abgeschnittene Gebäude jenseits des Meeres aufgeben, 0 = aus
