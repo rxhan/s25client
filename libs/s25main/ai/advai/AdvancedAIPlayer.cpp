@@ -4865,6 +4865,18 @@ void AdvancedAIPlayer::runScouting()
     for(const nobMilitary* mb : aii.getMilitaryBuildings())
         origins.push_back(mb->getPos());
 
+    int maxDispatched = 4;
+    if(AIParams::get().keepHammers > 0 && !usefulHarbors_.empty() && stock(Job::Shipwright) == 0)
+    {
+        // Sind alle unterwegs, macht das Lager aus jedem Hammer einen neuen. Fehlt der letzte dem Schiffsbauer und gibt
+        // es keine Kohle, kommt nie ein Schiff
+        int available = std::max(0, stock(GoodType::Hammer) - AIParams::get().keepHammers);
+        for(const nobBaseWarehouse* wh : aii.getStorehouses())
+            available += static_cast<int>(wh->getNumRealFigures(Job::Geologist));
+        maxDispatched = std::min(maxDispatched, available);
+    }
+    if(maxDispatched <= 0)
+        return;
     int dispatched = 0;
     for(MapPoint o : origins)
     {
@@ -4881,7 +4893,7 @@ void AdvancedAIPlayer::runScouting()
         if(!unsurveyedMountain)
             continue;
         aii.CallSpecialist(gwb.getNeighbour(o, Direction::SouthEast), Job::Geologist);
-        if(++dispatched >= 4)
+        if(++dispatched >= maxDispatched)
             break;
     }
 }

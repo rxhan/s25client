@@ -94,7 +94,8 @@ struct AIParams
     int recallShips = 2; // Schiffe zurückholen, die vor einer fremden Küste liegen und dort die Erkundung verhindern
     // Ohne Goldmine auch an Meeren, hinter denen freies Gold liegt, Hafen und Werft bauen, 2 = Platz dafür erobern
     int goldSeaHarbor = 2;
-    int shipsPerSea = 2;         // so viele Schiffe auf jedem Meer zum Gegner, Angriffe nur mit Schiff dort, 0 = aus
+    int keepHammers = 2; // so viele Hämmer vor dem ersten Schiffsbauer nicht für Geologen verbrauchen, 0 = aus
+    int shipsPerSea = 2; // so viele Schiffe auf jedem Meer zum Gegner, Angriffe nur mit Schiff dort, 0 = aus
     int concentrateOverseas = 1; // Hinterland auch dann räumen, wenn die Front jenseits des Meeres liegt
     int reserveStock = 8;        // so viele Bretter und Steine auch in einem zweiten Lager halten, 0 = aus
     int replaceLastSawmill = 1;  // Bretter zuerst in ein neues Sägewerk, wenn fast alle verloren sind
@@ -531,6 +532,7 @@ private:
         getI("clearBridgehead", p.clearBridgehead);
         getI("recallShips", p.recallShips);
         getI("goldSeaHarbor", p.goldSeaHarbor);
+        getI("keepHammers", p.keepHammers);
         getI("shipsPerSea", p.shipsPerSea);
         getI("concentrateOverseas", p.concentrateOverseas);
         getI("reserveStock", p.reserveStock);

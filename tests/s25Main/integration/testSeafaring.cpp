@@ -2151,6 +2151,44 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIAttacksOnlyWithLandingSpot, AttackersAtHarborF
     BOOST_TEST(runUntilAttacking());
 }
 
+// Every geologist sent out while the others are busy costs a hammer, but there are no ships without a shipwright
+BOOST_FIXTURE_TEST_CASE(AdvancedAIKeepsHammersForShipwright, SeaWorldWithGCExecution<2>)
+{
+    const MapPoint hqPos = world.getPlayer(curPlayer).getHQPos();
+    initGameRNG();
+    const auto mountain = world.getDescription().terrain.find(
+      [](const TerrainDesc& desc) { return desc.kind == TerrainKind::Mountain && desc.is(ETerrain::Mineable); });
+    BOOST_TEST_REQUIRE(!!mountain);
+    for(const MapPoint& pt : world.getPointsInRadius(world.makeMapPoint(hqPos + Position(9, 0)), 5))
+    {
+        if(world.isWaterPoint(pt))
+            continue;
+        world.getNodeWriteable(pt).t1 = world.getNodeWriteable(pt).t2 = mountain;
+        world.setResource(pt, Resource(ResourceType::Coal, 7));
+    }
+    world.initAfterLoad();
+    auto* hq = world.getSpecObj<nobBaseWarehouse>(hqPos);
+    BOOST_TEST_REQUIRE(hq);
+    GoodsAndPeopleCounts goods;
+    goods.goods[GoodType::Hammer] = 4;
+    goods.people[Job::Helper] = 50;
+    goods.people[Job::Miner] = 8;
+    goods.people[Job::Geologist] = 1;
+    hq->addToInventory(goods, true);
+
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    for(unsigned gf = 0; gf < 4000; gf++)
+    {
+        em.executeNextGF();
+        ai.runGF(em.getCurrentGF(), true);
+        for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+            gc->execute(world, curPlayer);
+    }
+    const Inventory& inventory = world.getPlayer(curPlayer).getInventory();
+    BOOST_TEST(inventory[GoodType::Hammer] == 2u);
+    BOOST_TEST(inventory[Job::Geologist] == 3u);
+}
+
 // All ships sail on the inner sea, but the enemy can be reached via the outer one, too
 BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsShipyardAtEachSea, FewMilitaryBuildingsFixture)
 {
