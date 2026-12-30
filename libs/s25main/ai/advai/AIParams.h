@@ -91,8 +91,8 @@ struct AIParams
     int harborRoadFirst = 1;      // Die Werft erst bauen, wenn der erste Hafen angeschlossen ist, 0 = aus
     int clearWayToHarbor = 1;     // Bäume auf dem Weg zum ersten Hafenplatz früh fällen, 0 = aus
     int clearHarborRoad = 1;      // Bäume fällen, die dem ersten Hafen jeden Weg versperren
-    int scoutsForShips = 1;       // Sobald ein Hafen steht, gehen die Erkunder für ein Schiff vor Jägern
-    int clearBridgehead = 1;      // Eroberte Militärgebäude abreißen, die am Brückenkopf den Hafenplatz verbauen
+    int scoutsForShips = 2;  // Erkunder für ein Schiff vor Jägern, 1 = erst mit Hafen, 2 = auf Inseln schon vorher
+    int clearBridgehead = 1; // Eroberte Militärgebäude abreißen, die am Brückenkopf den Hafenplatz verbauen
     int recallShips = 2; // Schiffe zurückholen, die vor einer fremden Küste liegen und dort die Erkundung verhindern
     // Ohne Goldmine auch an Meeren, hinter denen freies Gold liegt, Hafen und Werft bauen, 2 = Platz dafür erobern
     int goldSeaHarbor = 2;
@@ -202,6 +202,9 @@ struct AIParams
     int ownPassageLand = 20;
     int openPassages = 1;        // Gebäude beseitigen, die der Armee den einzigen Weg zum Gegner versperren, 0 = aus
     int lookoutsHidingCoast = 1; // Spähtürme abreißen, die Erkundungsschiffe vom Gegner fernhalten, 0 = aus
+    int coloniesWhenTrapped = 1; // ohne Platz für Militär das eigene Land wie eine Insel behandeln, 0 = aus
+    int trappedLandGF = 12000;   // ... mit Militärgebäuden erst, wenn so lange keines mehr dazukam, 0 = nie
+    int colonyBoards = 25;       // ... und mit weniger Brettern im Lager keine weiteren Schiffe bauen, 0 = aus
     int strandedGarrisons = 1;   // abgeschnittene Gebäude jenseits des Meeres aufgeben, 0 = aus
     int lookoutTowers = 1;       // Spähturm, wenn nahe Ziele nicht zu sehen sind
     int keepNetworkWhole = 1;    // kein Militärgebäude aufgeben, das die Wege zwischen zwei Lagern hält
@@ -376,13 +379,15 @@ struct AIParams
     int shipwrightFirst = 1;    // 1 = Hammer für den ersten Schiffsbauer vor anderem Werkzeug, 0 = der Reihe nach
     int shipyardClearing =
       1; // 1 = ist am Hafen alles verbaut, weicht ein mehrfach vorhandener Betrieb der Werft, 0 = aus
-    int shipyardForestHuts = 2; // so viele Holzfäller roden, wenn nur Wald die erste Werft verhindert, 0 = aus
-    int shortHarborRoads = 4;   // so lang darf die Straße zu Hafen und Werft ohne Platz für eine weitere Fahne sein
-    int shipSpotsAtYard = 3;    // so viele freie Uferplätze braucht eine Werft am Hafen in Reichweite, 0 = beliebig
-    int harborSpotWeight = 80;  // Zuschlag für Militärgebäude, die den ersten Hafenplatz einnehmen
-    int colonyWeight = 60;      // Zuschlag für Militärgebäude in Kolonien, sonst bleiben sie beim Hafen stehen
-    int colonyGuard = 30;       // so viele Soldaten hält jeder Hafen in Übersee zur Verteidigung bereit, 0 = aus
-    int colonyGuardHome = 15;   // ... solange zu Hause mehr als so viele ohne Aufgabe sind
+    int shipyardForestHuts = 2;  // so viele Holzfäller roden, wenn nur Wald die erste Werft verhindert, 0 = aus
+    int shortHarborRoads = 4;    // so lang darf die Straße zu Hafen und Werft ohne Platz für eine weitere Fahne sein
+    int shipSpotsAtYard = 3;     // so viele freie Uferplätze braucht eine Werft am Hafen in Reichweite, 0 = beliebig
+    int harborSpotWeight = 80;   // Zuschlag für Militärgebäude, die den ersten Hafenplatz einnehmen
+    int colonyWeight = 60;       // Zuschlag für Militärgebäude in Kolonien, sonst bleiben sie beim Hafen stehen
+    int fellAtFullLandGF = 6000; // so lange kein neues Militärgebäude: auch Betriebe weichen dem Holzfäller, 0 = aus
+    int homeReserve = 5;         // ohne Platz für Militär daheim so viele Soldaten in HQ und Hafen behalten, 0 = aus
+    int colonyGuard = 30;        // so viele Soldaten hält jeder Hafen in Übersee zur Verteidigung bereit, 0 = aus
+    int colonyGuardHome = 15;    // ... solange zu Hause mehr als so viele ohne Aufgabe sind
     int maxShips = 6;
     int maxShipsBySea = 12;  // ... wenn der Gegner nur per Schiff erreichbar ist
     int harborGarrison = 24; // so viele Soldaten sollen am Hafen für Seeangriffe Platz haben
@@ -642,6 +647,9 @@ private:
         getI("ownPassageLand", p.ownPassageLand);
         getI("targetAccessGF", p.targetAccessGF);
         getI("lookoutsHidingCoast", p.lookoutsHidingCoast);
+        getI("coloniesWhenTrapped", p.coloniesWhenTrapped);
+        getI("trappedLandGF", p.trappedLandGF);
+        getI("colonyBoards", p.colonyBoards);
         getI("strandedGarrisons", p.strandedGarrisons);
         getI("lookoutTowers", p.lookoutTowers);
         getI("catapults", p.catapults);
@@ -801,6 +809,8 @@ private:
         getI("shortHarborRoads", p.shortHarborRoads);
         getI("shipSpotsAtYard", p.shipSpotsAtYard);
         getI("harborSpotWeight", p.harborSpotWeight);
+        getI("homeReserve", p.homeReserve);
+        getI("fellAtFullLandGF", p.fellAtFullLandGF);
         getI("colonyGuard", p.colonyGuard);
         getI("colonyGuardHome", p.colonyGuardHome);
         getI("colonyWeight", p.colonyWeight);

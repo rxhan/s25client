@@ -4592,33 +4592,61 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIMovesWoodcutterForMilitary, DistantMilitarySit
     BOOST_TEST(runUntilExpanded(17000));
 }
 
-// The only place for a hut close to the trees is taken by a forester
-BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpForesterForWoodcutter, DistantMilitarySiteFixture)
+namespace {
+/// The only place for a hut close to the trees is taken by another building
+struct TakenHutSpotFixture : DistantMilitarySiteFixture
 {
-    const MapPoint foresterPos = world.makeMapPoint(hqPos + Position(17, 3));
-    const auto mountain =
-      world.getDescription().terrain.find([](const TerrainDesc& t) { return t.is(ETerrain::Mineable); });
-    for(const MapPoint pt : world.getPointsInRadius(world.makeMapPoint(hqPos + Position(16, 0)), 6))
+    const MapPoint takenPos;
+
+    explicit TakenHutSpotFixture(BuildingType type = BuildingType::Forester)
+        : takenPos(world.makeMapPoint(hqPos + Position(17, 3)))
     {
-        if(world.calcDistance(pt, foresterPos) > 1 && world.calcDistance(pt, sitePos) > 3)
+        const auto mountain =
+          world.getDescription().terrain.find([](const TerrainDesc& t) { return t.is(ETerrain::Mineable); });
+        for(const MapPoint pt : world.getPointsInRadius(world.makeMapPoint(hqPos + Position(16, 0)), 6))
         {
-            MapNode& node = world.getNodeWriteable(pt);
-            node.t1 = node.t2 = mountain;
+            if(world.calcDistance(pt, takenPos) > 1 && world.calcDistance(pt, sitePos) > 3)
+            {
+                MapNode& node = world.getNodeWriteable(pt);
+                node.t1 = node.t2 = mountain;
+            }
         }
-    }
-    for(const Position& offset : {Position(-4, 0), Position(-2, -3), Position(-2, 3)})
+        for(const Position& offset : {Position(-4, 0), Position(-2, -3), Position(-2, 3)})
+            BOOST_TEST_REQUIRE(BuildingFactory::createBuilding(
+              world, BuildingType::Woodcutter, world.makeMapPoint(hqPos + offset), curPlayer, Nation::Romans));
+        BOOST_TEST_REQUIRE(BuildingFactory::createBuilding(world, type, takenPos, curPlayer, Nation::Romans));
         BOOST_TEST_REQUIRE(BuildingFactory::createBuilding(
-          world, BuildingType::Woodcutter, world.makeMapPoint(hqPos + offset), curPlayer, Nation::Romans));
-    for(const MapPoint pt : {foresterPos, world.makeMapPoint(hqPos + Position(3, -2))})
-        BOOST_TEST_REQUIRE(
-          BuildingFactory::createBuilding(world, BuildingType::Forester, pt, curPlayer, Nation::Romans));
-    for(const MapPoint pt : world.getPointsInRadiusWithCenter(sitePos, 3))
-        if(!world.getNode(pt).obj)
-            world.setNO(pt, new noTree(pt, 0, 3));
+          world, BuildingType::Forester, world.makeMapPoint(hqPos + Position(3, -2)), curPlayer, Nation::Romans));
+        for(const MapPoint pt : world.getPointsInRadiusWithCenter(sitePos, 3))
+            if(!world.getNode(pt).obj)
+                world.setNO(pt, new noTree(pt, 0, 3));
+        world.initAfterLoad();
+    }
+    bool runUntilSpotIsFree(unsigned maxGFs)
+    {
+        return runUntil(maxGFs, [&] { return !world.getSpecObj<nobUsual>(takenPos); });
+    }
+};
+struct FarmAtHutSpotFixture : TakenHutSpotFixture
+{
+    FarmAtHutSpotFixture() : TakenHutSpotFixture(BuildingType::Farm) {}
+};
+} // namespace
+
+BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpForesterForWoodcutter, TakenHutSpotFixture)
+{
+    BOOST_TEST(runUntilSpotIsFree(3000));
+    BOOST_TEST(runUntilExpanded(20000));
+}
+
+// With more land there is no hurry, but it must not stop growing either
+BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpFarmWhenLandIsFull, FarmAtHutSpotFixture)
+{
+    for(const Position& offset : {Position(-3, 2), Position(0, 4), Position(3, 2)})
+        addMilitary(BuildingType::Barracks, world.makeMapPoint(hqPos + offset), curPlayer, 1, 0);
     world.initAfterLoad();
-    const auto& foresters = world.getPlayer(curPlayer).getBuildingRegister().getBuildings(BuildingType::Forester);
-    BOOST_TEST(runUntil(3000, [&] { return foresters.size() < 2; }));
-    BOOST_TEST(foresters.front()->getPos() != foresterPos);
+    BOOST_TEST(!runUntilSpotIsFree(3000));
+    BOOST_TEST(runUntilSpotIsFree(10000));
     BOOST_TEST(runUntilExpanded(20000));
 }
 
@@ -5588,6 +5616,23 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIReplacesLostSawmill, WoodSupplyFixture)
     while(!sawmills.empty())
         world.DestroyBuilding(sawmills.front()->getPos(), curPlayer);
     BOOST_TEST(runUntil(10000, [&]() { return !sawmills.empty(); }));
+}
+
+// In an emergency no other site gets boards, but as long as they wait for the last ones there are none for a sawmill
+BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpSitesForFirstSawmill, WoodSupplyFixture)
+{
+    addGoods(GoodType::Boards, 6);
+    addGoods(GoodType::Stones, 40);
+    addGoods(GoodType::Wood, 40);
+    const BuildingRegister& blds = world.getPlayer(curPlayer).getBuildingRegister();
+    for(const MapPoint pt : world.getPointsInRadius(hqPos, 12))
+    {
+        if(blds.getBuildingSites().size() >= 3u)
+            break;
+        world.SetBuildingSite(BuildingType::Mill, pt, curPlayer);
+    }
+    BOOST_TEST_REQUIRE(blds.getBuildingSites().size() == 3u);
+    BOOST_TEST(runUntil(10000, [&]() { return !blds.getBuildings(BuildingType::Sawmill).empty(); }));
 }
 
 // Nodes next to buildings are free but a forester can't plant anything there

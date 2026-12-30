@@ -363,6 +363,18 @@ void AdvancedAIPlayer::clearMilitarySites(bool foundMilitarySite)
         clearOnlyWay(treesOnWay);
         return;
     }
+    // Bleibt für die Hütten selbst kein Platz, steht alles still, bis der Wald ihnen einen freigibt
+    const int fullGF = AIParams::get().fellAtFullLandGF;
+    if(fullGF > 0 && !hasRoomForMilitary_ && !trees.empty()
+       && currentGF_ >= lastMilitarySiteGF_ + static_cast<unsigned>(fullGF))
+    {
+        helpers::eraseIf(sites,
+                         [&](const MapPoint pt) { return helpers::containsIf(collectPoints(pt, 1), isGranite); });
+        // Erreicht keine Hütte den Rand des Waldes, muss erst Platz für eine her
+        if(!clearWayToOneOf(sites))
+            fellTrees(trees);
+        return;
+    }
     clearObstacles(BuildingType::Woodcutter, trees, blockedByTree, maxHuts);
     clearObstacles(BuildingType::Quarry, granite, blockedByGranite, maxHuts);
     giveUpBlockingBuilding(sites);
@@ -1089,13 +1101,15 @@ bool AdvancedAIPlayer::isWoodScarce() const
 
 bool AdvancedAIPlayer::hasLostSawmills() const
 {
-    return AIParams::get().replaceLastSawmill != 0 && openingPlaced_
-           && countBuildings(BuildingType::Sawmill) < sawmillsToKeep_ && staffableCount(BuildingType::Sawmill) > 0;
+    // Fand das erste bei der Eröffnung keinen Platz, sind die Bretter inzwischen oft für anderes verplant
+    return AIParams::get().replaceLastSawmill != 0 && staffableCount(BuildingType::Sawmill) > 0
+           && ((openingPlaced_ && countBuildings(BuildingType::Sawmill) < sawmillsToKeep_)
+               || lacksSpotForFirstSawmill());
 }
 
 bool AdvancedAIPlayer::needsNewSawmill() const
 {
-    return hasLostSawmills() && total(BuildingType::Sawmill) < sawmillsToKeep_;
+    return hasLostSawmills() && total(BuildingType::Sawmill) < std::max(1, sawmillsToKeep_);
 }
 
 void AdvancedAIPlayer::saveMaterialForSawmill()

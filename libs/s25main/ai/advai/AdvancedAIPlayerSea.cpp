@@ -16,6 +16,7 @@
 #include "addons/const_addons.h"
 #include "ai/AIInterface.h"
 #include "buildings/noBuildingSite.h"
+#include "buildings/nobHQ.h"
 #include "buildings/nobHarborBuilding.h"
 #include "buildings/nobMilitary.h"
 #include "buildings/nobShipYard.h"
@@ -457,6 +458,7 @@ void AdvancedAIPlayer::runSea()
     removeHutsOnHarborSpots();
     clearObstaclesAtHarborSpot();
     clearWayToHarborSpot();
+    separateHomeIfTrapped();
     prioritizeFirstShip();
     // Auf kleinen Inseln geht es ohne Hafen nicht weiter, in engen Tälern manchmal auch nicht
     const bool isIslandFull =
@@ -685,6 +687,11 @@ void AdvancedAIPlayer::clearWayToHarborSpot()
         if(tries >= kMaxTries)
             break;
     }
+    clearWayToOneOf(sites);
+}
+
+bool AdvancedAIPlayer::clearWayToOneOf(const std::vector<MapPoint>& sites)
+{
     const std::vector<char> inReach = treesInReach();
     const std::vector<MapPoint> previousOnWay = shortestWaysWithFelling(inReach);
     std::vector<MapPoint> fewestTrees;
@@ -707,7 +714,7 @@ void AdvancedAIPlayer::clearWayToHarborSpot()
             fewestTrees = trees;
     }
     keepWayClear(fewestTrees);
-    fellTrees(fewestTrees);
+    return fellTrees(fewestTrees);
 }
 
 bool AdvancedAIPlayer::quarryClearsHarborSpot(MapPoint pt) const
@@ -863,6 +870,42 @@ namespace {
 bool AdvancedAIPlayer::needsShipsToExpand() const
 {
     return hasEnemyOnlyBySea() || (!hasRoomForMilitary_ && totalMilitary() == 0);
+}
+
+void AdvancedAIPlayer::separateHomeIfTrapped()
+{
+    const AIParams& P = AIParams::get();
+    if(P.coloniesWhenTrapped == 0 || isHomeSeparated_ || aii.getHarbors().empty() || aii.getNumShips() == 0
+       || hasRoomForMilitary_ || hasEnemyOnlyBySea())
+        return;
+    // Vielleicht geht es noch weiter, etwa wenn ein Wald gefällt ist oder ein Gegner fällt
+    if(totalMilitary() > 0
+       && (P.trappedLandGF == 0 || numLandTargets_ > 0
+           || currentGF_ < lastMilitarySiteGF_ + static_cast<unsigned>(P.trappedLandGF)))
+        return;
+    // Fahren die Schiffe nirgendwohin, von wo es zum Gegner geht, bleibt nur der Landweg
+    const bool hasWayToEnemy = helpers::containsIf(aii.getHarbors(), [&](const nobHarborBuilding* harbor) {
+        return helpers::containsIf(harborsAcrossSea(harbor->getHarborPosID()), [&](const HarborId harborId) {
+            const MapPoint pt = gwb.getHarborPoint(harborId);
+            return !aii.isOwnTerritory(pt) && helpers::containsIf(enemyPositions_, [&](const MapPoint enemyPos) {
+                return enemyPos.isValid() && onSameLand(pt, enemyPos);
+            });
+        });
+    });
+    if(!hasWayToEnemy || !ggs.isEnabled(AddonId::SEA_ATTACK) || P.seaAttack == 0)
+        return;
+    isHomeSeparated_ = true;
+    const unsigned home = landRegions_[gwb.getIdx(startPositions_[playerId])];
+    const unsigned rest = *std::max_element(landRegions_.begin(), landRegions_.end()) + 1;
+    RTTR_FOREACH_PT(MapPoint, gwb.getSize())
+    {
+        const unsigned idx = gwb.getIdx(pt);
+        if(aii.isOwnTerritory(pt))
+            continue;
+        if(landRegions_[idx] == home)
+            landRegions_[idx] = rest;
+        walkDistances_[idx] = UINT_MAX;
+    }
 }
 
 bool AdvancedAIPlayer::hasHarborOrSite() const
@@ -1203,6 +1246,34 @@ void AdvancedAIPlayer::makeRoomForShipyard(const std::vector<HarborId>& harborId
     aii.DestroyBuilding(best->getPos());
 }
 
+std::optional<unsigned> AdvancedAIPlayer::missingReserve(const nobBaseWarehouse& wh, const unsigned wanted)
+{
+    // Einen Soldaten je Rang halten Hauptquartier und Häfen von sich aus zurück, das bleibt so
+    constexpr unsigned defaultReserve = 1;
+    // Ein Rang genügt. Erst wenn es davon keinen mehr gibt, kommt ein anderer dran
+    std::optional<unsigned> claimed;
+    unsigned mostCommon = 0;
+    for(unsigned rank = 0; rank < NUM_SOLDIER_RANKS; ++rank)
+    {
+        if(wh.getReserveClaimed(rank) > defaultReserve)
+            claimed = rank;
+        if(stock(SOLDIER_JOBS[rank]) > stock(SOLDIER_JOBS[mostCommon]))
+            mostCommon = rank;
+    }
+    const auto numInReserve = [&](const unsigned rank) { return *wh.getReserveAvailablePointer(rank); };
+    if(claimed && (wanted == 0 || (numInReserve(*claimed) == 0 && stock(SOLDIER_JOBS[*claimed]) == 0)))
+    {
+        aii.ChangeReserve(wh.getPos(), *claimed, defaultReserve);
+        return std::nullopt;
+    }
+    if(wanted == 0)
+        return std::nullopt;
+    const unsigned rank = claimed.value_or(mostCommon);
+    if(wh.getReserveClaimed(rank) != wanted)
+        aii.ChangeReserve(wh.getPos(), rank, wanted);
+    return numInReserve(rank) < wanted ? std::optional<unsigned>(rank) : std::nullopt;
+}
+
 void AdvancedAIPlayer::guardColonies()
 {
     const AIParams& P = AIParams::get();
@@ -1231,13 +1302,21 @@ void AdvancedAIPlayer::guardColonies()
             return !building->isNewBuilt() && onSameLand(building->getPos(), pos);
         });
     };
+    // Mit Militärgebäuden daheim kostet die Reserve mehr Siege, als sie rettet
+    const unsigned wantedReserve = P.homeReserve > 0 && isHomeSeparated_ && enemyCanLand() ? P.homeReserve : 0;
+    const nobHQ* hq = aii.getHeadquarter();
+    if(hq)
+        missingReserve(*hq, wantedReserve);
     for(const nobHarborBuilding* harbor : aii.getHarbors())
     {
         const bool needsGuard = hasSpare && isOverseas(*harbor) && hasGarrison(harbor->getPos())
                                 && static_cast<int>(harbor->getNumSoldiers()) < P.colonyGuard;
+        const std::optional<unsigned> reserveRank =
+          isOverseas(*harbor) ? std::optional<unsigned>() : missingReserve(*harbor, wantedReserve);
         for(const Job rank : SOLDIER_JOBS)
         {
-            const bool shouldCollect = needsGuard && itStrongest != SOLDIER_JOBS.rend() && rank == *itStrongest;
+            const bool shouldCollect = (needsGuard && itStrongest != SOLDIER_JOBS.rend() && rank == *itStrongest)
+                                       || (reserveRank && rank == SOLDIER_JOBS[*reserveRank]);
             if(harbor->getInventorySetting(rank).isSet(EInventorySetting::Collect) != shouldCollect)
                 aii.SetInventorySetting(harbor->getPos(), rank,
                                         shouldCollect ? InventorySetting(EInventorySetting::Collect) :
@@ -1254,6 +1333,10 @@ void AdvancedAIPlayer::manageShipyards()
     const unsigned maxShips = static_cast<unsigned>(std::max(0, onlyBySea ? P.maxShipsBySea : P.maxShips));
     const unsigned numHarbors = aii.getHarbors().size();
     const unsigned wanted = std::min(maxShips, onlyBySea ? 4 + 2 * numHarbors : 2 + numHarbors);
+    // Ohne Platz daheim wächst kaum noch Holz nach. Was übrig ist, brauchen die Kolonien für ihre ersten Holzfäller
+    constexpr unsigned kColonyShips = 2;
+    const bool needsBoardsForColonies = isHomeSeparated_ && aii.getNumShips() >= kColonyShips
+                                        && static_cast<int>(stock(GoodType::Boards)) < P.colonyBoards;
     // Schiffe auf einem anderen Meer nützen im Krieg nichts
     const std::vector<HarborId> separateHarbors = harborsToEnemyAtSeparateSea();
     const auto numShipsToEnemy =
@@ -1274,7 +1357,8 @@ void AdvancedAIPlayer::manageShipyards()
                     || (numShips == 0 && leadsToNeededGold(harborId)))
                    && isShipyardAtHarbor(shipyard->getPos(), harborId);
         });
-        const bool needShips = hasTooFewAtSea || (isAtSeaToEnemy ? numShipsToEnemy : aii.getNumShips()) < wanted;
+        const bool needShips = !needsBoardsForColonies
+                               && (hasTooFewAtSea || (isAtSeaToEnemy ? numShipsToEnemy : aii.getNumShips()) < wanted);
         const bool buildShips = !collectsBoats() || (needShips && isShipyardAtHarbor(shipyard->getPos()));
         if((shipyard->getMode() == nobShipYard::Mode::Ships) != buildShips)
             aii.SetShipYardMode(shipyard, buildShips);
@@ -1654,8 +1738,11 @@ unsigned AdvancedAIPlayer::numShipsHidingCoast() const
 
 int AdvancedAIPlayer::missingScoutsForShip() const
 {
-    if(AIParams::get().scoutsForShips == 0 || aii.getHarbors().empty() || !allowsSeaAttacks()
-       || !ggs.isEnabled(AddonId::SEA_ATTACK))
+    const int scoutsForShips = AIParams::get().scoutsForShips;
+    if(scoutsForShips == 0 || !allowsSeaAttacks() || !ggs.isEnabled(AddonId::SEA_ATTACK))
+        return 0;
+    // Steht der Hafen erst, wenn Kohle und Eisen aufgebraucht sind, kommt kein Bogen mehr dazu
+    if(aii.getHarbors().empty() && (scoutsForShips < 2 || !hasEnemyOnlyBySea()))
         return 0;
     const int available = stock(Job::Scout) - countBuildings(BuildingType::LookoutTower);
     return std::max(0, static_cast<int>(ggs.getNumScoutsExpedition()) - available);
