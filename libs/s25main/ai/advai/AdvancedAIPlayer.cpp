@@ -2544,8 +2544,11 @@ bool AdvancedAIPlayer::placeAt(BuildingType bt, MapPoint pt, bool immediate, uns
     // 1) MACHBARKEIT prÃ¼fen: existiert Ã¼berhaupt eine sinnvolle Anbindung ans
     //    Netz? (Auswahl guter, anbindbarer PlÃ¤tze.)
     std::vector<Direction> probe;
-    const bool roadOk = planConnection(bldFlag, probe, nullptr, nullptr, roadRadius,
-                                       AIParams::get().roadsAroundSites != 0 ? &bt : nullptr);
+    const BuildingType* newBuilding = AIParams::get().roadsAroundSites != 0 ? &bt : nullptr;
+    constexpr unsigned kMaxWaitGF = 1000; // Meist findet sich bis dahin ein besserer Platz
+    const bool roadOk = planConnection(bldFlag, probe, nullptr, nullptr, roadRadius, newBuilding)
+                        || (currentGF_ >= kMaxWaitGF && needsSlowRoad(bldFlag)
+                            && planConnection(bldFlag, probe, nullptr, nullptr, roadRadius, newBuilding, true));
     // Eine Fahne an einer eigenen Straße braucht keinen neuen Weg, in engem Gelände wäre für einen zweiten kein Platz
     if(!roadOk && (AIParams::get().useConnectedFlags == 0 || !wasHemmedIn_ || !isFlagConnected(bldFlag)))
         return false; // nicht anbindbar -> Aufrufer probiert nÃ¤chsten Kandidaten
@@ -2582,6 +2585,18 @@ void AdvancedAIPlayer::enqueueConnect(MapPoint flagPos, bool allowDestroy, unsig
 }
 
 // Ist die Fahne bereits ans Lager-Netz angebunden (Weg Ã¼ber StraÃŸen vorhanden)?
+bool AdvancedAIPlayer::needsSlowRoad(const MapPoint bldFlag) const
+{
+    if(AIParams::get().roadsWithoutFlags == 0)
+        return false;
+    // Ist im dichten Wald kein Platz für Zwischenfahnen, kommt sonst nichts aus dem Lager heraus
+    const MapPoint whFlagPos = nearestWarehouseFlag(bldFlag);
+    const auto* whFlag = whFlagPos.isValid() ? gwb.getSpecObj<noFlag>(whFlagPos) : nullptr;
+    // Eine Straße führt immer zum Lager selbst
+    return whFlag
+           && helpers::countIf(whFlag->getRoutes(), [](const RoadSegment* road) { return road != nullptr; }) <= 1;
+}
+
 bool AdvancedAIPlayer::isFlagConnected(MapPoint flagPos) const
 {
     const auto* f = gwb.getSpecObj<noFlag>(flagPos);
@@ -2653,7 +2668,12 @@ void AdvancedAIPlayer::runConnect()
         bool junction = false;
         // Eroberte Gebäude liegen oft weit weg vom eigenen Netz
         const bool tryFar = !e.allowDestroy && e.fails == 1;
-        if(planConnection(e.flag, route, &target, &junction, tryFar ? kLongConnectRadius : e.radius) && !route.empty())
+        const unsigned radius = tryFar ? kLongConnectRadius : e.radius;
+        constexpr int kFailsBeforeSlowRoad = 3;
+        const bool mayLackFlags = issued == 0 && e.fails >= kFailsBeforeSlowRoad && needsSlowRoad(e.flag);
+        if((planConnection(e.flag, route, &target, &junction, radius)
+            || (mayLackFlags && planConnection(e.flag, route, &target, &junction, radius, nullptr, true)))
+           && !route.empty())
         {
             // Kreuzungsfahne (Steiner-Punkt) auf der bestehenden StraÃŸe zuerst
             // setzen, dann die neue StraÃŸe daran anschlieÃŸen.
@@ -3094,7 +3114,8 @@ bool AdvancedAIPlayer::joinRoadNetworks(const std::set<const noRoadNode*>& netwo
 }
 
 bool AdvancedAIPlayer::planConnection(MapPoint bldFlag, std::vector<Direction>& outRoute, MapPoint* outTarget,
-                                      bool* outJunction, unsigned radius, const BuildingType* newBuilding) const
+                                      bool* outJunction, unsigned radius, const BuildingType* newBuilding,
+                                      const bool mayLackFlags) const
 {
     const MapPoint whFlagPos = nearestWarehouseFlag(bldFlag);
     if(!whFlagPos.isValid())
@@ -3217,9 +3238,11 @@ bool AdvancedAIPlayer::planConnection(MapPoint bldFlag, std::vector<Direction>& 
         bool isShortRoad = false;
         if(!aii.findFreePathForNewRoad(bldFlag, pt, &route, &length))
         {
-            isShortRoad = isHarborOrShipyard && gwb.calcDistance(bldFlag, pt) <= maxShortRoad
-                          && gwb.getFreePathFinder().findPath(bldFlag, pt, false, maxShortRoad, &route, &length,
-                                                              nullptr, makePathConditionRoad(gwb, false));
+            constexpr unsigned kMaxLength = 20;
+            const unsigned maxLength = mayLackFlags ? kMaxLength : maxShortRoad;
+            isShortRoad = (mayLackFlags || isHarborOrShipyard) && gwb.calcDistance(bldFlag, pt) <= maxLength
+                          && gwb.getFreePathFinder().findPath(bldFlag, pt, false, maxLength, &route, &length, nullptr,
+                                                              makePathConditionRoad(gwb, false));
             if(!isShortRoad)
                 continue;
         }
