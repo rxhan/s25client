@@ -145,7 +145,10 @@ struct AIParams
     int economyGoalsLastMinutes = 45;       // ... und nur in den letzten Minuten vor der Wertung, 0 = von Anfang an
     int economyGoalsMinStrength = 0;        // ... und nur mit so viel Prozent der Stärke des stärksten Gegners
     int economyGoalsTools = 3;              // so viele gesuchte Werkzeuge werden zusätzlich bestellt
-    int goldSpread = 1;   // ohne Kaserne: Münzen an alle Militärgebäude statt nur an ein Beförderungs-Gebäude
+    int goldSpread = 1; // ohne Kaserne: Münzen an alle Militärgebäude statt nur an ein Beförderungs-Gebäude
+    // Fehlen an der Front Soldaten, bleibt anderswo nur einer je Gebäude: 1 = nahe am Gegner, aber ohne Weg zu ihm,
+    // 2 = auch an der Küste, 0 = aus
+    int thinFalseFronts = 2;
     int promotionHub = 1; // Kaserne: Münzen dort bündeln, wo jede bis zu vier Soldaten befördert
     int hubSupply = 1;    // Fehlen der Kaserne Gefreite, schicken die übrigen Gebäude ihre dorthin
     // Kaserne behalten, solange es jemanden zu befördern gibt, und nirgends mehr Münzen annehmen als nötig:
@@ -577,6 +580,7 @@ private:
         getI("replaceUnmanned", p.replaceUnmanned);
         getI("relocateForOre", p.relocateForOre);
         getI("oreLandWeight", p.oreLandWeight);
+        getI("thinFalseFronts", p.thinFalseFronts);
         getI("promotionHub", p.promotionHub);
         getI("hubSupply", p.hubSupply);
         getI("steadyHub", p.steadyHub);
