@@ -1089,13 +1089,15 @@ bool AdvancedAIPlayer::isWoodScarce() const
 
 bool AdvancedAIPlayer::hasLostSawmills() const
 {
-    return AIParams::get().replaceLastSawmill != 0 && openingPlaced_
-           && countBuildings(BuildingType::Sawmill) < sawmillsToKeep_ && staffableCount(BuildingType::Sawmill) > 0;
+    // Fand das erste bei der Eröffnung keinen Platz, sind die Bretter inzwischen oft für anderes verplant
+    return AIParams::get().replaceLastSawmill != 0 && staffableCount(BuildingType::Sawmill) > 0
+           && ((openingPlaced_ && countBuildings(BuildingType::Sawmill) < sawmillsToKeep_)
+               || lacksSpotForFirstSawmill());
 }
 
 bool AdvancedAIPlayer::needsNewSawmill() const
 {
-    return hasLostSawmills() && total(BuildingType::Sawmill) < sawmillsToKeep_;
+    return hasLostSawmills() && total(BuildingType::Sawmill) < std::max(1, sawmillsToKeep_);
 }
 
 void AdvancedAIPlayer::saveMaterialForSawmill()

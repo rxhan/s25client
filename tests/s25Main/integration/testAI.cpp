@@ -5590,6 +5590,23 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIReplacesLostSawmill, WoodSupplyFixture)
     BOOST_TEST(runUntil(10000, [&]() { return !sawmills.empty(); }));
 }
 
+// In an emergency no other site gets boards, but as long as they wait for the last ones there are none for a sawmill
+BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpSitesForFirstSawmill, WoodSupplyFixture)
+{
+    addGoods(GoodType::Boards, 6);
+    addGoods(GoodType::Stones, 40);
+    addGoods(GoodType::Wood, 40);
+    const BuildingRegister& blds = world.getPlayer(curPlayer).getBuildingRegister();
+    for(const MapPoint pt : world.getPointsInRadius(hqPos, 12))
+    {
+        if(blds.getBuildingSites().size() >= 3u)
+            break;
+        world.SetBuildingSite(BuildingType::Mill, pt, curPlayer);
+    }
+    BOOST_TEST_REQUIRE(blds.getBuildingSites().size() == 3u);
+    BOOST_TEST(runUntil(10000, [&]() { return !blds.getBuildings(BuildingType::Sawmill).empty(); }));
+}
+
 // Nodes next to buildings are free but a forester can't plant anything there
 BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpForesterWithoutSpace, WoodSupplyFixture)
 {
