@@ -456,6 +456,7 @@ void AdvancedAIPlayer::runSea()
     clearHarborSpots();
     removeHutsOnHarborSpots();
     clearObstaclesAtHarborSpot();
+    clearWayToHarborSpot();
     prioritizeFirstShip();
     // Auf kleinen Inseln geht es ohne Hafen nicht weiter, in engen Tälern manchmal auch nicht
     const bool isIslandFull =
@@ -616,6 +617,97 @@ void AdvancedAIPlayer::clearObstaclesAtHarborSpot()
     }
     if(hasSparePickaxe())
         clearObstacles(BuildingType::Quarry, granite, blockedByGranite, 1);
+}
+
+void AdvancedAIPlayer::clearWayToHarborSpot()
+{
+    constexpr unsigned kInterval = 500;
+    if(AIParams::get().clearWayToHarbor == 0 || !openingPlaced_ || currentGF_ < nextHarborWayGF_ || hasHarborOrSite()
+       || !needsShipsToExpand())
+        return;
+    nextHarborWayGF_ = currentGF_ + kInterval;
+    std::vector<MapPoint> spots;
+    for(const HarborId harborId : usefulHarbors_)
+    {
+        const MapPoint spot = gwb.getHarborPoint(harborId);
+        if(!onSameLand(spot, startPositions_[playerId]))
+            continue;
+        if(aii.isOwnTerritory(spot))
+            return;
+        spots.push_back(spot);
+    }
+    const bool isBeingClaimed =
+      helpers::containsIf(
+        aii.getBuildingSites(),
+        [&](const noBuildingSite* site) { return claimsHarborSpot(site->getBuildingType(), site->getPos()); })
+      || helpers::containsIf(pendingSites_,
+                             [&](const PendingSite& site) { return claimsHarborSpot(site.type, site.pos); });
+    if(isBeingClaimed)
+        return;
+    // Von diesen Plätzen aus gehört der Hafenplatz auch einem kleinen Militärgebäude
+    std::vector<MapPoint> sites;
+    constexpr unsigned kMaxDistance = 7;
+    for(const MapPoint spot : spots)
+    {
+        for(const MapPoint pt : collectPoints(spot, kMaxDistance))
+        {
+            const NodalObjectType type = gwb.getNO(pt)->getType();
+            if(aii.isOwnTerritory(pt) && !gwb.getNode(pt).boundary_stones[BorderStonePos::OnPoint]
+               && (type == NodalObjectType::Nothing || type == NodalObjectType::Environment || isWoodTree(pt))
+               && isBuildableWithoutObstacles(pt) && isMilitaryAllowedAt(pt))
+                sites.push_back(pt);
+        }
+    }
+    if(sites.empty())
+        return;
+    // Sobald dort etwas passt, geht das jedem anderen Militärgebäude vor
+    constexpr int kMaxTries = 8;
+    int tries = 0;
+    for(const MapPoint site : sites)
+    {
+        if(!canUseBq(aii.getBuildingQuality(site), BuildingQuality::Hut)
+           || isCutOff(gwb.getNeighbour(site, Direction::SouthEast)))
+            continue;
+        for(const BuildingType bt : {BuildingType::Barracks, BuildingType::Guardhouse})
+        {
+            if(!aii.canBuildBuildingtype(bt) || !claimsHarborSpot(bt, site))
+                continue;
+            if(!canAfford(bt))
+                return;
+            if(placeAt(bt, site, false, kLongConnectRadius))
+            {
+                lastMilitarySiteGF_ = currentGF_;
+                return;
+            }
+            if(++tries >= kMaxTries)
+                break;
+        }
+        if(tries >= kMaxTries)
+            break;
+    }
+    const std::vector<char> inReach = treesInReach();
+    const std::vector<MapPoint> previousOnWay = shortestWaysWithFelling(inReach);
+    std::vector<MapPoint> fewestTrees;
+    for(const MapPoint site : sites)
+    {
+        const MapPoint flag = gwb.getNeighbour(site, Direction::SouthEast);
+        if(!previousOnWay[gwb.getIdx(flag)].isValid())
+            continue;
+        std::vector<MapPoint> trees;
+        for(MapPoint pt = flag; pt.isValid(); pt = previousOnWay[gwb.getIdx(pt)])
+            if(isWoodTree(pt))
+                trees.push_back(pt);
+        if(isWoodTree(site))
+        {
+            if(trees.empty() && !inReach[gwb.getIdx(site)])
+                continue;
+            trees.push_back(site);
+        }
+        if(!trees.empty() && (fewestTrees.empty() || trees.size() < fewestTrees.size()))
+            fewestTrees = trees;
+    }
+    keepWayClear(fewestTrees);
+    fellTrees(fewestTrees);
 }
 
 bool AdvancedAIPlayer::quarryClearsHarborSpot(MapPoint pt) const

@@ -89,6 +89,7 @@ struct AIParams
     int roadsViaOutposts = 1;     // Wartet eine Armee, Straßen notfalls an der Fahne eines Militärgebäudes beginnen
     int roadOverShipyardSpot = 1; // Der Weg zum ersten Hafenplatz darf über den Platz für die Werft führen
     int harborRoadFirst = 1;      // Die Werft erst bauen, wenn der erste Hafen angeschlossen ist, 0 = aus
+    int clearWayToHarbor = 1;     // Bäume auf dem Weg zum ersten Hafenplatz früh fällen, 0 = aus
     int clearHarborRoad = 1;      // Bäume fällen, die dem ersten Hafen jeden Weg versperren
     int scoutsForShips = 1;       // Sobald ein Hafen steht, gehen die Erkunder für ein Schiff vor Jägern
     int clearBridgehead = 1;      // Eroberte Militärgebäude abreißen, die am Brückenkopf den Hafenplatz verbauen
@@ -534,6 +535,7 @@ private:
         getI("roadsViaOutposts", p.roadsViaOutposts);
         getI("roadOverShipyardSpot", p.roadOverShipyardSpot);
         getI("harborRoadFirst", p.harborRoadFirst);
+        getI("clearWayToHarbor", p.clearWayToHarbor);
         getI("clearHarborRoad", p.clearHarborRoad);
         getI("scoutsForShips", p.scoutsForShips);
         getI("clearBridgehead", p.clearBridgehead);

@@ -99,6 +99,11 @@ private:
     void updateRoadLand() const;
     /// Je Feld das vorige auf dem Weg vom eigenen Wegenetz, der durch die wenigsten Bäume führt
     std::vector<MapPoint> waysThroughForest() const;
+    /// Je Feld das vorige auf dem kürzesten Weg von der nächsten eigenen Straße, notfalls durch Wald. Der erste Baum
+    /// muss dabei in firstTrees markiert sein, danach rücken die Holzfäller nach
+    std::vector<MapPoint> shortestWaysWithFelling(const std::vector<char>& firstTrees) const;
+    /// Felder, auf denen ein vorhandener oder am Wegenetz baubarer Holzfäller Bäume fällt
+    std::vector<char> treesInReach() const;
     /// Schritte zum nächsten eroberten Gebäude ohne Landverbindung, leer wenn es keines gibt
     std::vector<unsigned> walkDistancesToCutOff() const;
     /// Wald auf dem Weg nach vorn lässt weder Straßen noch Militärgebäude zu
@@ -782,6 +787,8 @@ private:
     bool claimsHarborSpot(BuildingType bt, MapPoint pt) const;
     /// Räumt Steine und Bäume weg, die auf einem eigenen Hafenplatz den ersten Hafen verhindern
     void clearObstaclesAtHarborSpot();
+    /// Bäume fällen, die den Bauplatz eines Militärgebäudes neben dem ersten Hafenplatz versperren
+    void clearWayToHarborSpot();
     /// Bäume, die gefällt werden müssen, damit eine Straße zum freien Hafenplatz passt
     std::vector<MapPoint> treesAroundHarborFlag(MapPoint spot) const;
     /// Reißt einen Holzfäller auf einem Hafenplatz ab, sobald er den Weg dorthin freigeschlagen hat
@@ -1017,6 +1024,7 @@ private:
     unsigned nextRelocationGF_ = 0;
     bool needsSoldiersForOre_ = false; // ein leeres Gebäude am fehlenden Erz wartet auf einen Soldaten
     unsigned lastAttackGF_ = 0;
+    unsigned nextHarborWayGF_ = 0;
     int lastArmySize_ = 0;
     unsigned lastArmyGrowthGF_ = 0; // zuletzt ein Soldat dazugekommen
     unsigned lastContactGF_ = 0;    // zuletzt ein Angriffsziel in Reichweite eigener Soldaten, auch per Schiff

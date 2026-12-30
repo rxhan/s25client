@@ -2533,6 +2533,71 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIAdvancesToDistantHarborSpot, SeaWorldWide)
     BOOST_TEST(ownsHarborSpot());
 }
 
+// There is enough space in all other directions, but only the site behind the trees leads to the harbor
+BOOST_FIXTURE_TEST_CASE(AdvancedAIFellsTreesOnWayToHarborSpot, SeaWorldWide)
+{
+    initGameRNG();
+    ggs.setSelection(AddonId::SEA_ATTACK, 0);
+    const MapPoint oldHQPos = world.getPlayer(curPlayer).getHQPos();
+    // Separate the land at the top from the rest, so only ships reach the enemy
+    const auto water = world.getNode(MapPoint(0, 0)).t1;
+    for(const MapCoord y : {oldHQPos.y + 10, oldHQPos.y + 11, oldHQPos.y + 12})
+    {
+        for(MapPoint pt(0, y); pt.x < world.getWidth(); ++pt.x)
+            world.getNodeWriteable(pt).t1 = world.getNodeWriteable(pt).t2 = water;
+    }
+    const MapPoint harborPos = world.getHarborPoint(HarborId(1));
+    const MapPoint otherHarborPos = world.getHarborPoint(HarborId(2));
+    world.setNO(otherHarborPos, new noStaticObject(otherHarborPos, 500));
+    const MapPoint hqPos = world.makeMapPoint(harborPos + Position(-15, 0));
+    BuildingFactory::createBuilding(world, BuildingType::Headquarters, hqPos, curPlayer, Nation::Romans);
+    destroyBldAndFire(world, oldHQPos);
+    BOOST_TEST_REQUIRE(world.getPlayer(curPlayer).getHQPos() == hqPos);
+    const MapPoint sitePos = world.makeMapPoint(harborPos - Position(7, 0));
+    std::vector<MapPoint> lane = {world.getNeighbour(hqPos, Direction::SouthEast)};
+    for(const Direction dir : findRoadPath(lane.front(), world.getNeighbour(sitePos, Direction::SouthEast), world))
+        lane.push_back(world.getNeighbour(lane.back(), dir));
+    BOOST_TEST_REQUIRE(lane.size() > 5u);
+    const std::vector<MapPoint> trees(lane.end() - 3, lane.end() - 1);
+    // The harbor spot belongs to the same land
+    while(world.calcDistance(lane.back(), harborPos) > 2)
+        lane.push_back(world.getNeighbour(lane.back(), Direction::East));
+    for(const MapPoint pt : world.getPointsInRadius(harborPos, 10))
+    {
+        if(world.calcDistance(harborPos, pt) > 2 && !world.isWaterPoint(pt) && !helpers::contains(lane, pt)
+           && pt != sitePos && world.getNO(pt)->getType() == NodalObjectType::Nothing)
+            world.setNO(pt, new noStaticObject(pt, 500));
+    }
+    for(const MapPoint pt : trees)
+        world.setNO(pt, new noTree(pt, 0, 3));
+    // Woodcutters find more trees elsewhere
+    for(const MapPoint pt : world.getPointsInRadius(world.makeMapPoint(hqPos - Position(9, 0)), 3))
+    {
+        if(world.getNO(pt)->getType() == NodalObjectType::Nothing && !world.isWaterPoint(pt))
+            world.setNO(pt, new noTree(pt, 0, 3));
+    }
+    world.initAfterLoad();
+    BOOST_TEST_REQUIRE(world.getNode(harborPos).owner == 0u);
+
+    GoodsAndPeopleCounts goods;
+    goods[GoodType::Boards] = 200;
+    goods[GoodType::Stones] = 200;
+    goods[Job::Builder] = 10;
+    goods[Job::Helper] = 50;
+    goods[Job::Woodcutter] = 4;
+    goods[Job::Private] = 100;
+    world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    for(unsigned gf = 0; gf < 10000 && world.getNode(harborPos).owner == 0; gf++)
+    {
+        em.executeNextGF();
+        ai.runGF(em.getCurrentGF(), true);
+        for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+            gc->execute(world, curPlayer);
+    }
+    BOOST_TEST(world.getNode(harborPos).owner == curPlayer + 1u);
+}
+
 // A flag next to the position of the harbor flag prevents the harbor
 BOOST_FIXTURE_TEST_CASE(AdvancedAIRemovesFlagNextToHarborFlag, SeaWorldWithGCExecution<2>)
 {
