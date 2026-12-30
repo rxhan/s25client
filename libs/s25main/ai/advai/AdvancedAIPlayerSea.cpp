@@ -1627,6 +1627,13 @@ bool AdvancedAIPlayer::sendScoutsAway(const nobHarborBuilding& harbor)
     return true;
 }
 
+bool AdvancedAIPlayer::canLandNear(const nobBaseMilitary& target) const
+{
+    // Das Spiel zählt Angreifer schon, wenn die Flagge des Ziels nah genug an der Küste liegt. Den Landeplatz sucht es
+    // erst, wenn sie am Hafen ankommen, und zwar vom Gebäude zum Hafenplatz. Ist dieser Weg zu weit, bleiben sie dort
+    return !gwb.getHarborPointsAroundMilitaryBuilding(target.getPos()).empty();
+}
+
 bool AdvancedAIPlayer::trySeaAttack()
 {
     const AIParams& P = AIParams::get();
@@ -1660,7 +1667,7 @@ bool AdvancedAIPlayer::trySeaAttack()
         {
             if(aii.isPlayerAttackable(target->getPlayer()) && target->isAttackable(playerId)
                && aii.isVisible(target->getPos()) && gwb.calcDistance(landing, target->getPos()) <= SEAATTACK_DISTANCE
-               && !helpers::contains(targets, target))
+               && !helpers::contains(targets, target) && canLandNear(*target))
                 targets.push_back(target);
         }
     }

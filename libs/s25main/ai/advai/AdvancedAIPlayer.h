@@ -924,6 +924,8 @@ private:
     unsigned lastMilitarySiteGF_ = 0; // zuletzt ein Militärgebäude in Auftrag gegeben
     /// Soldaten, die in Lagern statt in Militärgebäuden sitzen
     unsigned numStoredSoldiers() const;
+    /// Ob Angreifer von einem Schiff aus zu diesem Gebäude kommen und nicht im Hafen hängen bleiben
+    bool canLandNear(const nobBaseMilitary& target) const;
     bool trySeaAttack();
 
     bool placeNear(BuildingType bt, const std::vector<MapPoint>& centers, unsigned radius,

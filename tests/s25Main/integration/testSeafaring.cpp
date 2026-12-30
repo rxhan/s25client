@@ -2045,38 +2045,49 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIAdvancesOverHarborSpot, FewMilitaryBuildingsFi
     BOOST_TEST(hasSite());
 }
 
-// Without a ship the attackers would wait in the harbor forever
-BOOST_FIXTURE_TEST_CASE(AdvancedAIAttacksOnlyWithShipAtSea, FewMilitaryBuildingsFixture)
+namespace {
+/// Soldiers next to a harbor at the outer sea, the enemy lives at the other end of it
+struct AttackersAtHarborFixture : FewMilitaryBuildingsFixture
 {
-    const MapPoint outerPos = world.getHarborPoint(HarborId(1));
-    const MapPoint innerPos = world.getHarborPoint(HarborId(2));
-    BOOST_TEST_REQUIRE(
-      BuildingFactory::createBuilding(world, BuildingType::HarborBuilding, outerPos, curPlayer, Nation::Romans));
-    const auto addSoldiers = [&](const MapPoint pos, const unsigned char owner, const unsigned rank, unsigned count) {
+    const MapPoint outerPos, innerPos;
+
+    AttackersAtHarborFixture()
+        : outerPos(world.getHarborPoint(HarborId(1))), innerPos(world.getHarborPoint(HarborId(2)))
+    {
+        BOOST_TEST_REQUIRE(
+          BuildingFactory::createBuilding(world, BuildingType::HarborBuilding, outerPos, curPlayer, Nation::Romans));
+        for(const int x : {-6, 6})
+            addTower(world.makeMapPoint(outerPos + Position(x, 1)), curPlayer, 4, 6);
+    }
+
+    void addTower(const MapPoint pos, const unsigned char owner, const unsigned rank, unsigned numSoldiers)
+    {
         auto* bld = static_cast<nobMilitary*>(
           BuildingFactory::createBuilding(world, BuildingType::Watchtower, pos, owner, Nation::Romans));
-        for(; count > 0; --count)
+        for(; numSoldiers > 0; --numSoldiers)
         {
             auto& soldier = world.addFigure(pos, std::make_unique<nofPassiveSoldier>(pos, owner, bld, bld, rank));
             world.getPlayer(owner).increaseInventoryJob(soldier.getJobType(), 1);
             soldier.walkToGoal();
         }
-    };
-    for(const int x : {-6, 6})
-        addSoldiers(world.makeMapPoint(outerPos + Position(x, 1)), curPlayer, 4, 6);
-    // At the other end of the outer sea
-    const MapPoint targetPos = world.makeMapPoint(world.getHarborPoint(HarborId(8)) - Position(4, 1));
-    addSoldiers(targetPos, curPlayer + 1, 0, 1);
-    const auto addShip = [&](const MapPoint pos) {
+    }
+
+    void addTarget(const MapPoint pos)
+    {
+        addTower(pos, curPlayer + 1, 0, 1);
+        world.initAfterLoad();
+        world.setVisibility(pos, curPlayer, Visibility::Visible);
+        BOOST_TEST_REQUIRE(!world.getSoldiersForSeaAttack(curPlayer, pos).empty());
+    }
+
+    void addShip(const MapPoint pos)
+    {
         BOOST_TEST_REQUIRE(world.isSeaPoint(pos));
         world.getPlayer(curPlayer).registerShip(world.addFigure(pos, std::make_unique<noShip>(pos, curPlayer)));
-    };
-    addShip(world.makeMapPoint(innerPos + Position(0, 5)));
-    world.initAfterLoad();
-    world.setVisibility(targetPos, curPlayer, Visibility::Visible);
-    BOOST_TEST_REQUIRE(!world.getSoldiersForSeaAttack(curPlayer, targetPos).empty());
+    }
 
-    const auto isAttacking = [&] {
+    bool isAttacking() const
+    {
         bool result = false;
         RTTR_FOREACH_PT(MapPoint, world.getSize())
         {
@@ -2087,12 +2098,57 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIAttacksOnlyWithShipAtSea, FewMilitaryBuildings
             }
         }
         return result;
-    };
-    runUntil(1500, isAttacking);
-    BOOST_TEST(!isAttacking());
+    }
+
+    bool runUntilAttacking()
+    {
+        runUntil(1500, [this] { return isAttacking(); });
+        return isAttacking();
+    }
+};
+} // namespace
+
+// Without a ship the attackers would wait in the harbor forever
+BOOST_FIXTURE_TEST_CASE(AdvancedAIAttacksOnlyWithShipAtSea, AttackersAtHarborFixture)
+{
+    addShip(world.makeMapPoint(innerPos + Position(0, 5)));
+    addTarget(world.makeMapPoint(world.getHarborPoint(HarborId(8)) - Position(4, 1)));
+    BOOST_TEST(!runUntilAttacking());
     addShip(world.makeMapPoint(outerPos - Position(0, 4)));
-    runUntil(1500, isAttacking);
-    BOOST_TEST(isAttacking());
+    BOOST_TEST(runUntilAttacking());
+}
+
+// The flag is close enough to the coast to allow the attack but no soldier would ever leave the harbor
+BOOST_FIXTURE_TEST_CASE(AdvancedAIAttacksOnlyWithLandingSpot, AttackersAtHarborFixture)
+{
+    const HarborId landingId(8);
+    const MapPoint landing = world.getHarborPoint(landingId);
+    const SeaId seaId = world.getSeaId(HarborId(1), Direction::NorthEast);
+    BOOST_TEST_REQUIRE(world.isHarborAtSea(landingId, seaId));
+    const MapPoint coast = world.getCoastalPoint(landingId, seaId);
+    // The harbor spot can only be reached from the coast
+    for(const MapPoint pt : world.getNeighbours(landing))
+    {
+        if(pt != coast && !world.getNode(pt).obj)
+            world.setNO(pt, new noStaticObject(pt, 500));
+    }
+    addShip(world.makeMapPoint(outerPos - Position(0, 4)));
+    auto farPos = MapPoint::invalid();
+    for(const MapPoint pt : world.getPointsInRadius(landing, SEAATTACK_DISTANCE))
+    {
+        unsigned length = 0;
+        if(!farPos.isValid() && world.getNode(pt).bq >= BuildingQuality::House
+           && world.findHumanPath(world.getNeighbour(pt, Direction::SouthEast), coast, SEAATTACK_DISTANCE, false,
+                                  &length)
+           && length == SEAATTACK_DISTANCE)
+            farPos = pt;
+    }
+    BOOST_TEST_REQUIRE(farPos.isValid());
+    addTarget(farPos);
+    BOOST_TEST_REQUIRE(world.getHarborPointsAroundMilitaryBuilding(farPos).empty());
+    BOOST_TEST(!runUntilAttacking());
+    addTarget(world.makeMapPoint(landing - Position(4, 1)));
+    BOOST_TEST(runUntilAttacking());
 }
 
 // All ships sail on the inner sea, but the enemy can be reached via the outer one, too
