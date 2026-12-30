@@ -272,13 +272,15 @@ std::vector<MapPoint> AdvancedAIPlayer::harborSpotsToClaim() const
 {
     std::vector<MapPoint> spots;
     const bool missesHarborToEnemy = !hasHarborToEnemy();
-    if(usefulHarbors_.empty() || (hasHarborOrSite() && !missesHarborToEnemy)
+    const bool onlyForGold = hasHarborOrSite() && !missesHarborToEnemy;
+    if(usefulHarbors_.empty() || (onlyForGold && AIParams::get().goldSeaHarbor < 2)
        || (!hasEnemyOnlyBySea() && static_cast<int>(numMilitary()) < AIParams::get().seaMinMilitaryLand))
         return spots;
     for(const HarborId harborId : usefulHarbors_)
     {
         const MapPoint pt = gwb.getHarborPoint(harborId);
-        if(!onSameLand(pt, startPositions_[playerId]) || (missesHarborToEnemy && !leadsToEnemy(harborId)))
+        if(!onSameLand(pt, startPositions_[playerId]) || (missesHarborToEnemy && !leadsToEnemy(harborId))
+           || (onlyForGold && (!isFreeHarborSpot(harborId) || !leadsToNeededGold(harborId))))
             continue;
         if(aii.isOwnTerritory(pt))
         {
@@ -682,14 +684,15 @@ bool AdvancedAIPlayer::buildOnHarborSpot()
             continue;
         // Weitere Häfen auf demselben Land nur mit Abstand, sonst binden sie bloß Material
         const bool isFirstToEnemy = missesHarborToEnemy && leadsToEnemy(harborId);
-        if(!isFirstToEnemy
+        const bool isFirstToGold = !isFirst && leadsToNeededGold(harborId);
+        if(!isFirstToEnemy && !isFirstToGold
            && std::any_of(aii.getHarbors().begin(), aii.getHarbors().end(), [&](const nobHarborBuilding* harbor) {
                   return onSameLand(harbor->getPos(), pt) && gwb.calcDistance(harbor->getPos(), pt) < minDistance;
               }))
             continue;
         // Für den ersten Hafen lohnt sich auch eine lange Straße
         if(placeAt(BuildingType::HarborBuilding, pt)
-           || (isFirst && placeAt(BuildingType::HarborBuilding, pt, false, kLongConnectRadius)))
+           || ((isFirst || isFirstToGold) && placeAt(BuildingType::HarborBuilding, pt, false, kLongConnectRadius)))
             return true;
     }
     return false;
@@ -760,9 +763,28 @@ bool AdvancedAIPlayer::isShoreInReachOfShipyard(MapPoint pt) const
       false);
 }
 
+bool AdvancedAIPlayer::leadsToNeededGold(HarborId harborId) const
+{
+    if(AIParams::get().goldSeaHarbor == 0 || total(BuildingType::GoldMine) > 0)
+        return false;
+    const std::vector<HarborId> landings = harborsAcrossSea(harborId);
+    if(helpers::containsIf(aii.getHarbors(), [&](const nobHarborBuilding* harbor) {
+           return helpers::contains(landings, harbor->getHarborPosID());
+       }))
+        return false;
+    return helpers::containsIf(landings, [&](const HarborId landing) {
+        const MapPoint spot = gwb.getHarborPoint(landing);
+        const auto isFreeGold = [&](const MapPoint pt, unsigned) {
+            return gwb.getNode(pt).owner == 0 && onSameLand(pt, spot)
+                   && aii.getResourceRating(pt, AIResource::Gold) > 0;
+        };
+        return colonyValue(landing) > 0 && gwb.checkPointsInRadius(spot, HARBOR_RADIUS, isFreeGold, false);
+    });
+}
+
 bool AdvancedAIPlayer::needsOwnShipyard(HarborId harborId) const
 {
-    return !canShipsReach(harborId) && leadsToEnemy(harborId)
+    return !canShipsReach(harborId) && (leadsToEnemy(harborId) || leadsToNeededGold(harborId))
            && !helpers::containsIf(positionsOf(BuildingType::Shipyard),
                                    [&](const MapPoint yard) { return isShipyardAtHarbor(yard, harborId); });
 }
@@ -1087,7 +1109,9 @@ void AdvancedAIPlayer::manageShipyards()
                       [&](const HarborId harborId) { return isShipyardAtHarbor(shipyard->getPos(), harborId); });
         const bool hasTooFewAtSea = helpers::containsIf(aii.getHarbors(), [&](const nobHarborBuilding* harbor) {
             const HarborId harborId = harbor->getHarborPosID();
-            return static_cast<int>(countShipsAtHarbor(harborId)) < P.shipsPerSea && leadsToEnemy(harborId)
+            const unsigned numShips = countShipsAtHarbor(harborId);
+            return ((static_cast<int>(numShips) < P.shipsPerSea && leadsToEnemy(harborId))
+                    || (numShips == 0 && leadsToNeededGold(harborId)))
                    && isShipyardAtHarbor(shipyard->getPos(), harborId);
         });
         const bool needShips = hasTooFewAtSea || (isAtSeaToEnemy ? numShipsToEnemy : aii.getNumShips()) < wanted;
