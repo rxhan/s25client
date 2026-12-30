@@ -7,10 +7,13 @@
 #include "PointOutput.h"
 #include "RttrForeachPt.h"
 #include "addons/const_addons.h"
+#include "buildings/noBuilding.h"
+#include "buildings/noBuildingSite.h"
 #include "buildings/nobBaseWarehouse.h"
 #include "factories/BuildingFactory.h"
 #include "figures/noFigure.h"
 #include "figures/nofGeologist.h"
+#include "figures/nofPassiveWorker.h"
 #include "figures/nofScout_Free.h"
 #include "notifications/ResourceNote.h"
 #include "worldFixtures/WorldWithGCExecution.h"
@@ -126,6 +129,42 @@ BOOST_FIXTURE_TEST_CASE(DestroyWHWithWare, WorldWithGCExecution2P)
     RTTR_EXEC_TILL(200, flag->getNumWares() > 0);
     // Destroy wh -> Cancel wares and figures
     this->DestroyFlag(whFlagPos);
+}
+
+// Building sites can be walked across, so someone might just do that when the building gets finished
+BOOST_FIXTURE_TEST_CASE(WalkingAcrossFinishedSiteKeepsDoorOpen, WorldWithGCExecution2P)
+{
+    GoodsAndPeopleCounts goods;
+    goods[GoodType::Boards] = goods[GoodType::Stones] = 10;
+    goods[Job::Helper] = goods[Job::Builder] = 5;
+    world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
+    const MapPoint flagPos = world.getNeighbour(hqPos, Direction::SouthEast);
+    const MapPoint bldFlagPos(flagPos.x + 4, flagPos.y);
+    const MapPoint bldPos = world.getNeighbour(bldFlagPos, Direction::NorthWest);
+    // Nobody can work there, so the door has to stay open
+    world.SetBuildingSite(BuildingType::Woodcutter, bldPos, curPlayer);
+    BOOST_TEST_REQUIRE(world.getSpecObj<noBuildingSite>(bldPos));
+    this->BuildRoad(bldFlagPos, false, std::vector<Direction>(4, Direction::West));
+
+    const auto addWalker = [&](const MapPoint pos, const Direction dir) {
+        world.addFigure(pos, std::make_unique<nofPassiveWorker>(Job::Helper, pos, curPlayer, nullptr))
+          .startWalking(dir);
+    };
+    constexpr unsigned walkingGFs = 20;
+    for(unsigned gf = 0; gf < 5000 && !world.getSpecObj<noBuilding>(bldPos); gf++)
+    {
+        if(gf % walkingGFs == 0)
+        {
+            addWalker(bldPos, Direction::SouthEast);
+            addWalker(bldFlagPos, Direction::NorthWest);
+        }
+        em.executeNextGF();
+    }
+    const auto* building = world.getSpecObj<noBuilding>(bldPos);
+    BOOST_TEST_REQUIRE(building);
+    // Everyone is gone or inside after that
+    RTTR_SKIP_GFS(walkingGFs + 5);
+    BOOST_TEST(building->isDoorOpen());
 }
 
 using EmptyWorldFixture1PBig = WorldFixture<CreateEmptyWorld, 1, 22, 20>;

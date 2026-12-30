@@ -1026,13 +1026,23 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIFoundsColony, ShipAndHarborsReadyFixture<2>)
     }
 
     advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    bool isExpeditionActive = false;
     for(unsigned gf = 0; gf < 10000 && buildings.getHarbors().size() < 3u; gf++)
     {
         em.executeNextGF();
         ai.runGF(em.getCurrentGF(), true);
         for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
             gc->execute(world, curPlayer);
+        // The harbor under construction is enough for the island
+        const bool hasSite = helpers::containsIf(buildings.getBuildingSites(), [](const noBuildingSite* site) {
+            return site->getBuildingType() == BuildingType::HarborBuilding;
+        });
+        isExpeditionActive |=
+          hasSite && helpers::containsIf(buildings.getHarbors(), [](const nobHarborBuilding* harbor) {
+              return harbor->isExpeditionActive();
+          });
     }
+    BOOST_TEST(!isExpeditionActive);
     BOOST_TEST(buildings.getHarbors().size() == 3u);
     BOOST_TEST(world.getNode(islandPos).owner == curPlayer + 1u);
 }
@@ -2073,6 +2083,14 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIFoundsColonyFromSmallClearing, SmallClearingFi
     checkFoundsColony();
 }
 
+// On the other shore of the own land the enemy can be reached on foot, so sea attacks are not needed
+BOOST_FIXTURE_TEST_CASE(AdvancedAIFoundsColonyWithoutSeaAttacks, SmallClearingFixture)
+{
+    ggs.setSelection(AddonId::SEA_ATTACK, 2);
+    BOOST_TEST_REQUIRE(!ggs.isEnabled(AddonId::SEA_ATTACK));
+    checkFoundsColony();
+}
+
 // The same goes for a place where the last military building is long finished
 BOOST_FIXTURE_TEST_CASE(AdvancedAIFoundsColonyFromFullClearing, SmallClearingFixture)
 {
@@ -2766,6 +2784,79 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIRemovesFlagNextToHarborFlag, SeaWorldWithGCExe
     }
     BOOST_TEST(!world.getSpecObj<noFlag>(flagPos));
     BOOST_TEST(world.getBQ(harborPos, curPlayer) == BuildingQuality::Harbor);
+}
+
+namespace {
+/// There is a flag at a harbor spot next to another harbor
+struct HarborNeighborsFixture : SeaWorldWithGCExecution<2>
+{
+    const MapPoint harborPos;
+    MapPoint neighborPos;
+
+    HarborNeighborsFixture() : harborPos(world.getHarborPoint(HarborId(2)))
+    {
+        initGameRNG();
+        ggs.setSelection(AddonId::SEA_ATTACK, 0);
+        const std::vector<MapPoint> spots = world.getMatchingPointsInRadius(harborPos, 6, [&](const MapPoint pt) {
+            return pt.x < harborPos.x && world.calcDistance(pt, harborPos) >= 5
+                   && world.getBQ(pt, curPlayer) == BuildingQuality::Castle
+                   && helpers::containsIf(world.getPointsInRadius(pt, 2),
+                                          [&](const MapPoint curPt) { return world.isSeaPoint(curPt); });
+        });
+        BOOST_TEST_REQUIRE(!spots.empty());
+        neighborPos = spots.front();
+        BOOST_TEST_REQUIRE(MapLoader::initSeasAndHarbors(world, {neighborPos}));
+        BOOST_TEST_REQUIRE(world.getHarborPoint(HarborId(2)) == harborPos);
+        world.recalcBQAroundPointBig(neighborPos);
+        BOOST_TEST_REQUIRE(world.getBQ(neighborPos, curPlayer) == BuildingQuality::Harbor);
+    }
+
+    void checkKeepsFlag()
+    {
+        BOOST_TEST_REQUIRE(world.getBQ(harborPos, curPlayer) == BuildingQuality::Harbor);
+        const MapPoint flagPos =
+          world.getNeighbour(world.getNeighbour(harborPos, Direction::SouthEast), Direction::East);
+        // It belongs to the road of a building, so it is in use
+        const MapPoint hqFlagPos = world.getNeighbour(world.getPlayer(curPlayer).getHQPos(), Direction::SouthEast);
+        this->SetFlag(flagPos);
+        const MapPoint bldPos = world.makeMapPoint(harborPos + Position(5, -4));
+        BuildingFactory::createBuilding(world, BuildingType::Woodcutter, bldPos, curPlayer, Nation::Romans);
+        for(const MapPoint& target : {hqFlagPos, world.getNeighbour(bldPos, Direction::SouthEast)})
+        {
+            const std::vector<Direction> road = findRoadPath(flagPos, target, world);
+            BOOST_TEST_REQUIRE(!road.empty(), "No road to " << target);
+            this->BuildRoad(flagPos, false, road);
+            BOOST_TEST_REQUIRE(world.getPointRoad(flagPos, road.front()) != PointRoad::None);
+        }
+        BOOST_TEST_REQUIRE(world.getSpecObj<noFlag>(flagPos));
+
+        advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+        for(unsigned gf = 0; gf < 3000; gf++)
+        {
+            em.executeNextGF();
+            ai.runGF(em.getCurrentGF(), true);
+            for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+                gc->execute(world, curPlayer);
+            BOOST_TEST_REQUIRE(world.getSpecObj<noFlag>(flagPos));
+        }
+    }
+};
+} // namespace
+
+// Another harbor next to a finished one would be of no use, so roads and buildings may use the land
+BOOST_FIXTURE_TEST_CASE(AdvancedAIKeepsFlagAtHarborSpotNextToHarbor, HarborNeighborsFixture)
+{
+    BuildingFactory::createBuilding(world, BuildingType::HarborBuilding, neighborPos, curPlayer, Nation::Romans);
+    world.recalcBQAroundPointBig(neighborPos);
+    checkKeepsFlag();
+}
+
+// Without the land around it, the first harbor might never get a road and stay a building site
+BOOST_FIXTURE_TEST_CASE(AdvancedAIKeepsFlagAtHarborSpotNextToHarborSite, HarborNeighborsFixture)
+{
+    world.SetBuildingSite(BuildingType::HarborBuilding, neighborPos, curPlayer);
+    BOOST_TEST_REQUIRE(world.getSpecObj<noBuildingSite>(neighborPos));
+    checkKeepsFlag();
 }
 
 // Leveling the ground for a building next to a harbor spot can make it useless forever
