@@ -1235,6 +1235,28 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpStrandedGarrison, KnownEnemyFixture)
     BOOST_TEST(isGivenUp());
 }
 
+// The enemy is too strong for the front overseas, but maybe not for more soldiers from the harbors
+BOOST_FIXTURE_TEST_CASE(AdvancedAIKeepsSoldiersAtCoastIfFrontOverseasIsStuck, KnownEnemyFixture)
+{
+    ggs.setSelection(AddonId::SEA_ATTACK, 0);
+    auto* enemy = world.getSpecObj<nobMilitary>(world.makeMapPoint(islandPos + Position(5, 0)));
+    BOOST_TEST_REQUIRE(enemy);
+    for(unsigned i = enemy->getNumTroops(); i < enemy->getMaxTroopsCt(); i++)
+    {
+        auto& soldier =
+          world.addFigure(enemy->getPos(), std::make_unique<nofPassiveSoldier>(enemy->getPos(), 1, enemy, enemy, 4));
+        world.getPlayer(1).increaseInventoryJob(soldier.getJobType(), 1);
+        soldier.walkToGoal();
+    }
+    runUntil(30000, [&] { return hasHarborOnIsland(); });
+    BOOST_TEST_REQUIRE(hasHarborOnIsland());
+    constexpr unsigned coastSetting = 6;
+    // Even without any success at the front it takes some time
+    runUntil(7000, [&] { return false; });
+    BOOST_TEST_REQUIRE((bridgehead->getFrontierDistance() == FrontierDistance::Near));
+    BOOST_TEST(world.getPlayer(curPlayer).getMilitarySetting(coastSetting) > 0u);
+}
+
 // The harbors at the outer sea can't supply conquered land at the inner sea, so their expedition must not block the
 // other
 using TwoSeasFixture = SeaWorldWithGCExecution<3, 120, 120>;
@@ -1296,6 +1318,96 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIFoundsBridgeheadHarborFromTheRightSea, TwoSeas
             gc->execute(world, curPlayer);
     }
     BOOST_TEST(world.getSpecObj<nobHarborBuilding>(spot));
+}
+
+// The enemy started at the outer sea, where the only ship is, but his last building is at the inner sea
+BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsShipyardAtSeaOfTarget, TwoSeasFixture)
+{
+    initGameRNG();
+    ggs.setSelection(AddonId::SEA_ATTACK, 0);
+    const MapPoint conqueredPos = world.getPlayer(2).getHQPos();
+    const std::array harborPoints{world.getHarborPoint(HarborId(1)), world.getHarborPoint(HarborId(2))};
+    for(const MapPoint landlockedSpot : {world.getHarborPoint(HarborId(4)), world.getHarborPoint(HarborId(6))})
+    {
+        for(const MapPoint pt : world.getPointsInRadiusWithCenter(landlockedSpot, 3))
+        {
+            MapNode& node = world.getNodeWriteable(pt);
+            node.t1 = node.t2 = getLandTerrain(world.getDescription());
+        }
+    }
+    // Nobody can walk from the start of the enemy to the inner sea
+    const DescIdx<TerrainDesc> rock = world.getDescription().terrain.find(
+      [](const TerrainDesc& desc) { return desc.kind != TerrainKind::Water && !desc.is(ETerrain::Walkable); });
+    BOOST_TEST_REQUIRE(!!rock);
+    const MapPoint enemyStart = world.getPlayer(1).getHQPos();
+    for(const MapPoint pt : world.getPointsInRadius(enemyStart, 11))
+    {
+        if(world.calcDistance(pt, enemyStart) >= 10 && !world.isWaterPoint(pt))
+        {
+            MapNode& node = world.getNodeWriteable(pt);
+            node.t1 = node.t2 = rock;
+        }
+    }
+    BOOST_TEST_REQUIRE(MapLoader::initSeasAndHarbors(world));
+    BOOST_TEST_REQUIRE(world.getNumHarborPoints() == 6u);
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    const auto runUntil = [&](const unsigned maxGFs, const auto& condition) {
+        for(unsigned gf = 0; gf < maxGFs && !condition(); gf++)
+        {
+            em.executeNextGF();
+            ai.runGF(em.getCurrentGF(), true);
+            for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+                gc->execute(world, curPlayer);
+        }
+    };
+    // The AI has to know where the enemy started
+    runUntil(50, [] { return false; });
+    destroyBldAndFire(world, conqueredPos);
+    auto& garrison = static_cast<nobMilitary&>(
+      *BuildingFactory::createBuilding(world, BuildingType::Barracks, conqueredPos, 1, Nation::Romans));
+    auto& soldier =
+      world.addFigure(conqueredPos, std::make_unique<nofPassiveSoldier>(conqueredPos, 1, &garrison, &garrison, 0));
+    world.getPlayer(1).increaseInventoryJob(soldier.getJobType(), 1);
+    soldier.walkToGoal();
+    for(const MapPoint pt : world.getPointsInRadiusWithCenter(conqueredPos, 2))
+        world.getNodeWriteable(pt).fow[curPlayer].visibility = Visibility::Visible;
+
+    GoodsAndPeopleCounts goods;
+    goods[GoodType::Boards] = 200;
+    goods[GoodType::Stones] = 200;
+    goods[Job::Builder] = 5;
+    goods[Job::Helper] = 50;
+    goods[Job::Private] = 20;
+    GamePlayer& player = world.getPlayer(curPlayer);
+    for(const MapPoint pt : harborPoints)
+    {
+        auto& harbor = static_cast<nobHarborBuilding&>(
+          *BuildingFactory::createBuilding(world, BuildingType::HarborBuilding, pt, curPlayer, Nation::Romans));
+        harbor.addToInventory(goods, true);
+        world.recalcBQAroundPointBig(pt);
+    }
+    SeaId outerSea;
+    for(const Direction dir : helpers::enumRange<Direction>())
+        outerSea = outerSea ? outerSea : world.getSeaId(HarborId(1), dir);
+    const MapPoint shipPos = world.getCoastalPoint(HarborId(1), outerSea);
+    player.registerShip(world.addFigure(shipPos, std::make_unique<noShip>(shipPos, curPlayer)));
+
+    // One shipyard is usually enough
+    const MapPoint yardPos = world.makeMapPoint(harborPoints[0] + Position(4, 0));
+    BuildingFactory::createBuilding(world, BuildingType::Shipyard, yardPos, curPlayer, Nation::Romans);
+    world.recalcBQAroundPointBig(yardPos);
+
+    const auto hasShipyardAtInnerSea = [&] {
+        const auto isNear = [&](const noBaseBuilding* building) {
+            return building->getBuildingType() == BuildingType::Shipyard
+                   && world.calcDistance(building->getPos(), harborPoints[1]) <= 7;
+        };
+        const BuildingRegister& buildings = player.getBuildingRegister();
+        return helpers::containsIf(buildings.getBuildingSites(), isNear)
+               || helpers::containsIf(buildings.getBuildings(BuildingType::Shipyard), isNear);
+    };
+    runUntil(10000, hasShipyardAtInnerSea);
+    BOOST_TEST(hasShipyardAtInnerSea());
 }
 
 BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpHinterlandForFrontOverseas, ShipAndHarborsReadyFixture<2>)
@@ -1378,6 +1490,88 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpHinterlandForFrontOverseas, ShipAndHarb
     BOOST_TEST_REQUIRE(!world.getPlayer(1).isDefeated());
     BOOST_TEST(world.getSpecObj<nobHarborBuilding>(enemyHarbor));
     BOOST_TEST(isGivenUp());
+}
+
+// With a single soldier in each building nobody can go aboard, however strong the army is
+BOOST_FIXTURE_TEST_CASE(AdvancedAIGathersSoldiersForLanding, ShipAndHarborsReadyFixture<2>)
+{
+    initGameRNG();
+    ggs.setSelection(AddonId::SEA_ATTACK, 0);
+    const GamePlayer& player = world.getPlayer(curPlayer);
+    const BuildingRegister& buildings = player.getBuildingRegister();
+    GoodsAndPeopleCounts goods;
+    goods[GoodType::Boards] = 200;
+    goods[GoodType::Stones] = 200;
+    goods[Job::Builder] = 5;
+    goods[Job::Helper] = 50;
+    for(nobHarborBuilding* harbor : buildings.getHarbors())
+        harbor->addToInventory(goods, true);
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    const auto runUntil = [&](const unsigned maxGFs, const auto& condition) {
+        for(unsigned gf = 0; gf < maxGFs && !condition(); gf++)
+        {
+            em.executeNextGF();
+            // The AI compares the strength with the help of the statistics
+            if(gf % 750 == 0)
+            {
+                for(unsigned i = 0; i < world.getNumPlayers(); i++)
+                    world.getPlayer(i).statisticStep();
+            }
+            ai.runGF(em.getCurrentGF(), true);
+            for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+                gc->execute(world, curPlayer);
+        }
+    };
+    // The AI has to know where the enemy started
+    runUntil(50, [] { return false; });
+    const auto occupy = [this](const MapPoint pos, const BuildingType type, const unsigned char owner,
+                               const unsigned numSoldiers, const unsigned char rank) {
+        auto* bld = static_cast<nobMilitary*>(BuildingFactory::createBuilding(world, type, pos, owner, Nation::Romans));
+        for(unsigned i = 0; i < numSoldiers; i++)
+        {
+            auto& soldier = world.addFigure(pos, std::make_unique<nofPassiveSoldier>(pos, owner, bld, bld, rank));
+            world.getPlayer(owner).increaseInventoryJob(soldier.getJobType(), 1);
+            soldier.walkToGoal();
+        }
+        return bld;
+    };
+    std::vector<MapPoint> garrisons;
+    for(const int x : {-4, -2, 2, 4})
+    {
+        garrisons.push_back(world.makeMapPoint(player.getHQPos() + Position(x, 0)));
+        occupy(garrisons.back(), BuildingType::Barracks, curPlayer, 1, 4);
+    }
+    // Only these soldiers can take part in the first attack
+    constexpr unsigned numSoldiers = 4;
+    const auto* tower = occupy(world.makeMapPoint(player.getHQPos() + Position(0, -4)), BuildingType::Watchtower,
+                               curPlayer, numSoldiers, 4);
+    // The headquarters of the enemy is too strong, but not the building next to it
+    GoodsAndPeopleCounts defenders;
+    defenders[Job::General] = 5;
+    world.getSpecObj<nobBaseWarehouse>(world.getPlayer(1).getHQPos())->addToInventory(defenders, true);
+    const MapPoint target = world.makeMapPoint(world.getPlayer(1).getHQPos() - Position(4, 0));
+    occupy(target, BuildingType::Barracks, 1, 1, 0);
+    for(const MapPoint pt : world.getPointsInRadiusWithCenter(target, 2))
+        world.getNodeWriteable(pt).fow[curPlayer].visibility = Visibility::Visible;
+    world.initAfterLoad();
+    // One road along the flags of all buildings
+    const MapPoint firstFlag = world.getNeighbour(garrisons.front(), Direction::SouthEast);
+    for(const int x : {0, 2, 4, 6})
+    {
+        world.BuildRoad(curPlayer, false, world.makeMapPoint(firstFlag + Position(x, 0)),
+                        std::vector<Direction>(2, Direction::East));
+    }
+    BOOST_TEST_REQUIRE(world.getPointRoad(world.makeMapPoint(firstFlag + Position(6, 0)), Direction::East)
+                       != PointRoad::None);
+    const auto isAnyGivenUp = [&] {
+        return helpers::containsIf(garrisons, [&](const MapPoint pos) { return !world.getSpecObj<nobMilitary>(pos); });
+    };
+    runUntil(2000, [&] { return tower->getNumTroops() < numSoldiers; });
+    BOOST_TEST_REQUIRE(tower->getNumTroops() < numSoldiers);
+    // The attack fails, so there is no front overseas which needs the soldiers
+    destroyBldAndFire(world, target);
+    runUntil(20000, isAnyGivenUp);
+    BOOST_TEST(isAnyGivenUp());
 }
 
 using ShipReadyFixtureLongWay = ShipReadyFixture<2, 1, 100, 102>;
