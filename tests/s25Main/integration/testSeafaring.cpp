@@ -3426,6 +3426,105 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIMakesHammerForShipwrightDespiteScarceSoldiers,
     BOOST_TEST(player.getToolsOrdered(Tool::Hammer) > 0u);
 }
 
+// The colony waits for goods from home, so its sites must not prevent a new harbor there
+BOOST_FIXTURE_TEST_CASE(AdvancedAIRebuildsLostHomeHarbor, CutOffHomeHarborFixture)
+{
+    const MapPoint hqFlagPos = world.getNeighbour(hqPos, Direction::SouthEast);
+    std::vector<MapPoint> spots;
+    for(const HarborId harborId : helpers::idRange<HarborId>(world.getNumHarborPoints()))
+    {
+        const MapPoint pt = world.getHarborPoint(harborId);
+        if(world.getNode(pt).owner == 0
+           && !world.findHumanPath(hqFlagPos, world.getNeighbour(pt, Direction::SouthEast), 200))
+            spots.push_back(pt);
+    }
+    BOOST_TEST_REQUIRE(spots.size() >= 2u);
+    BuildingFactory::createBuilding(world, BuildingType::HarborBuilding, spots.front(), curPlayer, Nation::Romans);
+    const MapPoint sitePos = spots.back();
+    for(const MapPoint pt : world.getPointsInRadiusWithCenter(sitePos, 2))
+        world.setOwner(pt, curPlayer + 1);
+    world.recalcBQAroundPointBig(sitePos);
+    world.SetBuildingSite(BuildingType::HarborBuilding, sitePos, curPlayer);
+    BOOST_TEST_REQUIRE(world.getSpecObj<noBuildingSite>(sitePos));
+    destroyBldAndFire(world, harborPos);
+    addGoods(0);
+    world.recalcBQAroundPointBig(harborPos);
+
+    const auto& sites = world.getPlayer(curPlayer).getBuildingRegister().getBuildingSites();
+    const auto isHomeHarbor = [&](const noBuildingSite* site) {
+        return site->getBuildingType() == BuildingType::HarborBuilding && site->getPos() != sitePos;
+    };
+    runUntil(3000, [&] { return helpers::containsIf(sites, isHomeHarbor); });
+    BOOST_TEST(helpers::containsIf(sites, isHomeHarbor));
+}
+
+// Without a woodcutter the warehouses keep the last boards for one
+BOOST_FIXTURE_TEST_CASE(AdvancedAIEndsEmergencyProgram, HomeHarborFixture)
+{
+    const auto points = world.getPointsInRadius(hqPos, 7);
+    const auto itSawmill = helpers::findIf(points, [&](const MapPoint pt) {
+        return world.calcDistance(pt, hqPos) >= 4 && canUseBq(world.getBQ(pt, curPlayer), BuildingQuality::House);
+    });
+    BOOST_TEST_REQUIRE((itSawmill != points.end()));
+    BuildingFactory::createBuilding(world, BuildingType::Sawmill, *itSawmill, curPlayer, Nation::Romans);
+    world.initAfterLoad();
+    GoodsAndPeopleCounts goods;
+    goods[GoodType::Boards] = 10;
+    goods[GoodType::Stones] = 100;
+    goods[GoodType::Axe] = 1;
+    goods[Job::Builder] = 1;
+    goods[Job::Helper] = 50;
+    world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
+    world.getPlayer(curPlayer).testForEmergencyProgramm();
+    BOOST_TEST_REQUIRE(world.getPlayer(curPlayer).hasEmergency());
+
+    const auto& buildings = world.getPlayer(curPlayer).getBuildingRegister();
+    runUntil(10000, [&] {
+        // The game does that regularly
+        world.getPlayer(curPlayer).testForEmergencyProgramm();
+        return !world.getPlayer(curPlayer).hasEmergency();
+    });
+    BOOST_TEST(!buildings.getBuildings(BuildingType::Woodcutter).empty());
+    BOOST_TEST(!world.getPlayer(curPlayer).hasEmergency());
+}
+
+// The only sawmill is of little use without a woodcutter, but without a shipyard there is never a ship
+BOOST_FIXTURE_TEST_CASE(AdvancedAIReplacesOnlySawmillByFirstShipyard, HomeHarborFixture)
+{
+    const auto points = world.getPointsInRadius(harborPos, 7);
+    const auto itSawmill = helpers::findIf(points, [&](const MapPoint pt) {
+        return world.calcDistance(pt, harborPos) >= 4 && canUseBq(world.getBQ(pt, curPlayer), BuildingQuality::House);
+    });
+    BOOST_TEST_REQUIRE((itSawmill != points.end()));
+    const MapPoint sawmillPos = *itSawmill;
+    BuildingFactory::createBuilding(world, BuildingType::Sawmill, sawmillPos, curPlayer, Nation::Romans);
+    world.recalcBQAroundPointBig(sawmillPos);
+    const auto flagOf = [&](const MapPoint pt) { return world.getNeighbour(pt, Direction::SouthEast); };
+    for(const MapPoint pt : {hqPos, sawmillPos})
+    {
+        const auto road = findRoadPath(flagOf(pt), flagOf(harborPos), world);
+        BOOST_TEST_REQUIRE(!road.empty());
+        world.BuildRoad(curPlayer, false, flagOf(pt), road);
+    }
+    RTTR_FOREACH_PT(MapPoint, world.getSize())
+    {
+        if(canUseBq(world.getBQ(pt, curPlayer), BuildingQuality::Hut))
+        {
+            world.destroyNO(pt, false);
+            world.setNO(pt, new noStaticObject(pt, 500));
+            world.recalcBQAroundPointBig(pt);
+        }
+    }
+    world.initAfterLoad();
+    addGoods(0);
+    const auto& sites = world.getPlayer(curPlayer).getBuildingRegister().getBuildingSites();
+    const auto isShipyard = [&](const noBuildingSite* site) {
+        return site->getBuildingType() == BuildingType::Shipyard && site->getPos() == sawmillPos;
+    };
+    runUntil(10000, [&] { return helpers::containsIf(sites, isShipyard); });
+    BOOST_TEST(helpers::containsIf(sites, isShipyard));
+}
+
 // All space near the harbor is used, but one of the two sawmills can be replaced
 BOOST_FIXTURE_TEST_CASE(AdvancedAIMakesRoomForFirstShipyard, HomeHarborFixture)
 {

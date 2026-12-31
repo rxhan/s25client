@@ -480,7 +480,8 @@ void AdvancedAIPlayer::runSea()
       !hasRoomForMilitary_
       && (needsShipsToExpand()
           || (P.fullLandGF > 0 && currentGF_ > lastMilitarySiteGF_ + static_cast<unsigned>(P.fullLandGF)));
-    if(isIslandFull || numMilitary() >= (hasEnemyOnlyBySea() ? P.seaMinMilitary : P.seaMinMilitaryLand))
+    if(isIslandFull || isHomeWithoutHarbor()
+       || numMilitary() >= (hasEnemyOnlyBySea() ? P.seaMinMilitary : P.seaMinMilitaryLand))
         buildOnHarborSpot();
     // Auf kleinen Inseln nicht auf den fertigen Hafen warten, sonst ist der letzte Platz für die Werft weg
     if(shipyardSpot_.isValid() && canUseBq(aii.getBuildingQuality(shipyardSpot_), BuildingQuality::House)
@@ -838,12 +839,23 @@ int AdvancedAIPlayer::stonesForFirstColony() const
     return stones;
 }
 
+bool AdvancedAIPlayer::isHomeWithoutHarbor() const
+{
+    const MapPoint home = startPositions_[playerId];
+    return aii.isOwnTerritory(home) && !aii.getHarbors().empty()
+           && !helpers::containsIf(positionsOf(BuildingType::HarborBuilding),
+                                   [&](const MapPoint pt) { return onSameLand(pt, home); });
+}
+
 bool AdvancedAIPlayer::buildOnHarborSpot()
 {
-    if(total(BuildingType::HarborBuilding) > 0)
+    // Geht der Hafen der Heimat verloren, kommt von dort nichts mehr zu den Kolonien. Deren Baustellen warten dann ewig
+    // auf Material und dürfen den neuen Hafen nicht aufhalten
+    const bool isHomeCutOff = isHomeWithoutHarbor();
+    if(!isHomeCutOff && total(BuildingType::HarborBuilding) > 0)
         return false;
     // Fehlen Steine, nehmen die vielen anderen Bauten dem ersten Hafen sonst stundenlang jeden weg
-    const bool isFirst = aii.getHarbors().empty() && AIParams::get().firstHarborFirst != 0;
+    const bool isFirst = (aii.getHarbors().empty() || isHomeCutOff) && AIParams::get().firstHarborFirst != 0;
     if(!isFirst && !canAfford(BuildingType::HarborBuilding))
         return false;
     // Nur aus dem Umkreis eines Hafens fahren Soldaten mit. Warten viele im Lager, hilft ein zweiter Hafen
@@ -856,7 +868,8 @@ bool AdvancedAIPlayer::buildOnHarborSpot()
     for(const HarborId harborId : usefulHarbors_)
     {
         const MapPoint pt = gwb.getHarborPoint(harborId);
-        if(!aii.isOwnTerritory(pt) || aii.getBuildingQuality(pt) != BuildingQuality::Harbor)
+        if(!aii.isOwnTerritory(pt) || aii.getBuildingQuality(pt) != BuildingQuality::Harbor
+           || (isHomeCutOff && !onSameLand(pt, startPositions_[playerId])))
             continue;
         // Ein Hafen ohne Platz für die Werft bekommt nie ein Schiff
         if(shipyardSpot_.isValid() && aii.getNumShips() == 0 && !isShipyardAtHarbor(shipyardSpot_, harborId))
@@ -1235,6 +1248,12 @@ void AdvancedAIPlayer::makeRoomForShipyard(const std::vector<HarborId>& harborId
     if(AIParams::get().shipyardClearing == 0 || currentGF_ < clearedShipyardSpotUntil_
        || !aii.canBuildBuildingtype(BuildingType::Shipyard))
         return;
+    const auto isInTheWay = [&](const nobUsual* building) {
+        const MapPoint pos = building->getPos();
+        return helpers::containsIf(harborIds,
+                                   [&](const HarborId harborId) { return isShipyardAtHarbor(pos, harborId); })
+               && isShoreInReachOfShipyard(pos);
+    };
     const nobUsual* best = nullptr;
     int mostOfType = 1;
     for(const BuildingType bt : helpers::enumRange<BuildingType>())
@@ -1245,14 +1264,23 @@ void AdvancedAIPlayer::makeRoomForShipyard(const std::vector<HarborId>& harborId
             continue;
         for(const nobUsual* building : aii.getBuildings(bt))
         {
-            if(!helpers::containsIf(
-                 harborIds, [&](const HarborId harborId) { return isShipyardAtHarbor(building->getPos(), harborId); })
-               || !isShoreInReachOfShipyard(building->getPos()))
+            if(!isInTheWay(building))
                 continue;
             best = building;
             mostOfType = countBuildings(bt);
             break;
         }
+    }
+    // Auf kleinen Inseln steht dort das einzige Sägewerk. Ohne Holzfäller nützt es nichts, solange genug Bretter da
+    // sind
+    constexpr int kBoardsWithoutSawmill = 20;
+    if(!best && aii.getNumShips() == 0 && total(BuildingType::Woodcutter) == 0
+       && stock(GoodType::Boards) >= kBoardsWithoutSawmill)
+    {
+        const auto& sawmills = aii.getBuildings(BuildingType::Sawmill);
+        const auto it = helpers::findIf(sawmills, isInTheWay);
+        if(it != sawmills.end())
+            best = *it;
     }
     if(!best)
         return;
