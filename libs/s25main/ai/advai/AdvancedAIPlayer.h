@@ -594,6 +594,8 @@ private:
     LandAttack rateLandAttack(const nobBaseMilitary& target) const;
     /// Sichtbare Gebäude, die Soldaten zu Fuß angreifen können
     std::vector<const nobBaseMilitary*> findLandTargets() const;
+    /// Steht ein Gebäude des Gegners in Reichweite, zu dem unsere Soldaten laufen können?
+    bool hasWalkableLandTarget() const;
     /// Stärke jedes Soldaten, der dieses Ziel angreifen kann, die stärksten zuerst
     std::vector<unsigned> attackerStrengths(const nobBaseMilitary& target) const;
 
