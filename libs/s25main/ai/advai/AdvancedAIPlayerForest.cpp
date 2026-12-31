@@ -215,7 +215,12 @@ std::vector<MapPoint> AdvancedAIPlayer::shortestWaysWithFelling(const std::vecto
         {
             const MapPoint next = gwb.getNeighbour(cur.pt, dir);
             const unsigned nextIdx = gwb.getIdx(next);
-            const bool isTree = gwb.getNO(next)->getType() == NodalObjectType::Tree;
+            const bool isTree = isWoodTree(next);
+            const BlockingManner manner = gwb.getNO(next)->getBM();
+            // Nur am Ziel steht schon eine Flagge, an Häusern, Granit und Straßen geht es nicht weiter
+            const bool isFlag = manner == BlockingManner::Flag;
+            if(!isFlag && (gwb.isOnRoad(next) || (manner != BlockingManner::None && !isTree)))
+                continue;
             const unsigned cost = cur.cost + 1 + (isTree ? kTreeCost : 0);
             if(cost >= costs[nextIdx] || !aii.isOwnTerritory(next)
                || gwb.getNode(next).boundary_stones[BorderStonePos::OnPoint] || !condition.isNodeOk(next)
@@ -223,7 +228,8 @@ std::vector<MapPoint> AdvancedAIPlayer::shortestWaysWithFelling(const std::vecto
                 continue;
             costs[nextIdx] = cost;
             previous[nextIdx] = cur.pt;
-            queue.push({cost, nextIdx, next, cur.isBehindTree || isTree});
+            if(!isFlag)
+                queue.push({cost, nextIdx, next, cur.isBehindTree || isTree});
         }
     }
     return previous;
@@ -269,6 +275,8 @@ void AdvancedAIPlayer::freeWoodcutterForWay()
           return lhs->getProductivity() < rhs->getProductivity();
       });
     nextGiveUpGF_ = currentGF_ + kInterval;
+    // Sonst nimmt sich die Axt der nächste Holzfäller, der irgendwo entsteht
+    axesForFrontUntilGF_ = std::max(axesForFrontUntilGF_, currentGF_ + kInterval);
     aii.DestroyBuilding(worst->getPos());
 }
 

@@ -2678,7 +2678,13 @@ void AdvancedAIPlayer::runConnect()
         const bool tryFar = !e.allowDestroy && e.fails == 1;
         const unsigned radius = tryFar ? kLongConnectRadius : e.radius;
         constexpr int kFailsBeforeSlowRoad = 3;
-        const bool mayLackFlags = issued == 0 && e.fails >= kFailsBeforeSlowRoad && needsSlowRoad(e.flag);
+        // Am Ufer ist oft kein Platz für Fahnen. Ohne Straße zum Hafen bekommen eroberte Gebäude aber nie Soldaten
+        const bool isGarrisonOverseas =
+          AIParams::get().slowRoadsOverseas != 0
+          && gwb.isMilitaryBuildingOnNode(gwb.getNeighbour(e.flag, Direction::NorthWest), false)
+          && !onSameLand(e.flag, startPositions_[playerId]);
+        const bool mayLackFlags =
+          issued == 0 && e.fails >= kFailsBeforeSlowRoad && (isGarrisonOverseas || needsSlowRoad(e.flag));
         const auto* site = gwb.getSpecObj<noBuildingSite>(gwb.getNeighbour(e.flag, Direction::NorthWest));
         if((planConnection(e.flag, route, &target, &junction, radius)
             || (mayLackFlags && planConnection(e.flag, route, &target, &junction, radius, nullptr, true))
@@ -4955,6 +4961,8 @@ void AdvancedAIPlayer::adjustMilitarySettings()
     // Gefreite bleiben sonst im Lager, bis die Kaserne sie befördert
     if(P.maxHarborGarrison > 0 && numStoredSoldiers() >= 2 * kEnoughStoredSoldiers && fightsFromHarbors())
         ms[6] = MILITARY_SETTINGS_SCALE[6];
+    if(gathersForLanding())
+        ms[6] = MILITARY_SETTINGS_SCALE[6];
     // Gibt es dort gerade nichts anzugreifen, gehen sie besser wieder von den Häfen aus an andere Küsten
     constexpr unsigned kLandFrontGF = 5000;
     if(P.bridgeheadHarbor != 0 && currentGF_ < lastLandTargetGF_ + kLandFrontGF && hasBridgeheadHarbor())
@@ -4967,8 +4975,10 @@ void AdvancedAIPlayer::adjustMilitarySettings()
     // Soldaten an den Häfen nur herum
     if(P.fillFrontOverseas != 0 && currentGF_ >= nextSeaAttackGF_ + kLandFrontGF && hasSuppliedFrontOverseas())
     {
+        // Kommt sie von dieser Front aus nicht weiter, geht es nur mit einer Landung weiter
+        const bool attacksByLanding = numSeaTargets_ > 0 && currentGF_ >= lastAttackGF_ + 2 * kLandFrontGF;
         ms[5] = MILITARY_SETTINGS_SCALE[5];
-        ms[6] = 0;
+        ms[6] = attacksByLanding ? MILITARY_SETTINGS_SCALE[6] : 0;
     }
     // Besatzung nach Frontentfernung (mil4=Inland .. mil7=Grenze) kommt jetzt aus
     // AIParams und ist damit OPTIMIERBAR. Default {â€¦,4,6,8,8}: Inland klein, Front

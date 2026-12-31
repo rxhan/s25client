@@ -385,6 +385,8 @@ struct AIParams
     int shipSpotsAtYard = 3;     // so viele freie Uferplätze braucht eine Werft am Hafen in Reichweite, 0 = beliebig
     int harborSpotWeight = 80;   // Zuschlag für Militärgebäude, die den ersten Hafenplatz einnehmen
     int colonyWeight = 60;       // Zuschlag für Militärgebäude in Kolonien, sonst bleiben sie beim Hafen stehen
+    int fellForGarrisons = 1;    // Wald zwischen einem Hafen in Übersee und eroberten Gebäuden roden, 0 = aus
+    int slowRoadsOverseas = 1;   // Straßen ohne Platz für Fahnen zu eroberten Gebäuden in Übersee, 0 = aus
     int fellAtFullLandGF = 6000; // so lange kein neues Militärgebäude: auch Betriebe weichen dem Holzfäller, 0 = aus
     int homeReserve = 5;         // ohne Platz für Militär daheim so viele Soldaten in HQ und Hafen behalten, 0 = aus
     int colonyGuard = 30;        // so viele Soldaten hält jeder Hafen in Übersee zur Verteidigung bereit, 0 = aus
@@ -406,6 +408,8 @@ struct AIParams
       15; // ... und so viel Kohle je Schmelze und Schmiede als Vorrat, bevor kein Bergwerk mehr dazukommt
     int goldYieldsToCoal = 1; // ... und Goldbergwerke geben Bergleute ab, wenn Erz ohne Kohle liegen bleibt, 0 = aus
     int seaWaves = 1;         // 1 = mehrere Ziele nacheinander mit passenden Gruppen angreifen, 0 = alle auf eins
+    int seaGatherGF =
+      6000; // ohne Seeangriff so lange warten, dann bei Übermacht Soldaten an den Häfen sammeln, 0 = nie
     int seaStrengthPct = 150; // wie attackStrengthPct, mit Reserve: Nachschub kommt nur per Schiff
     int bridgeheadHarbor = 1; // 1 = Hafen auf erobertem Land jenseits des Meers bauen, für Nachschub (Default), 0 = aus
     int minColonyValue = 60;  // so viele freie Bauplätze (Gold zählt mehr) braucht eine Kolonie
@@ -813,6 +817,8 @@ private:
         getI("harborSpotWeight", p.harborSpotWeight);
         getI("homeReserve", p.homeReserve);
         getI("fellAtFullLandGF", p.fellAtFullLandGF);
+        getI("slowRoadsOverseas", p.slowRoadsOverseas);
+        getI("fellForGarrisons", p.fellForGarrisons);
         getI("colonyGuard", p.colonyGuard);
         getI("colonyGuardHome", p.colonyGuardHome);
         getI("colonyWeight", p.colonyWeight);
@@ -831,6 +837,7 @@ private:
         getI("coalPerUser", p.coalPerUser);
         getI("goldYieldsToCoal", p.goldYieldsToCoal);
         getI("seaWaves", p.seaWaves);
+        getI("seaGatherGF", p.seaGatherGF);
         getI("seaStrengthPct", p.seaStrengthPct);
         getI("bridgeheadHarbor", p.bridgeheadHarbor);
         getI("minColonyValue", p.minColonyValue);

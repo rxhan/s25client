@@ -482,6 +482,12 @@ private:
     void freeAxeOfWorst(const std::vector<const nobUsual*>& huts);
     unsigned axesForFrontUntilGF_ = 0; // bis dahin sind freie Äxte für eilige Rodungen bestimmt
     unsigned nextGiveUpGF_ = 0;
+    unsigned gatheringUntil_ = 0; // bis dahin sammeln sich Soldaten an den Häfen
+    unsigned nextGatheringGF_ = 0;
+    /// Enemy buildings at a coast where our soldiers can land
+    unsigned numSeaTargets_ = 0;
+    /// Harbor points next to enemy buildings, but at a sea without a ship of ours
+    std::vector<HarborId> landingsWithoutShip_;
     std::vector<MapPoint> clearings_; // Holzfäller, die Wald auf dem Weg nach vorn roden
     /// Soldiers waiting in warehouses who could fight
     int idleSoldiers() const;
@@ -931,6 +937,12 @@ private:
     void scoutEnemyCoast();
     /// Ob nur noch Schiffe die Partie gewinnen können
     bool isDecidedAtSea() const;
+    /// Gives up spare military buildings when the superior army is spread too thinly for landings
+    void gatherSoldiersForLanding();
+    bool gathersForLanding() const;
+    bool allowsAttackBySea() const;
+    /// Remembers if ships can reach these buildings
+    void updateSeaTargets(const std::vector<const nobBaseMilitary*>& targets);
     /// Lagert zu wenige Erkunder und Bögen in andere Lager aus, sonst wird keine Erkundungsfahrt vollständig.
     /// Liefert false, wenn der Hafen bereit ist
     bool sendScoutsAway(const nobHarborBuilding& harbor);
@@ -938,6 +950,8 @@ private:
     void connectHarborGarrisons();
     /// Eroberte Gebäude hängen oft an einem eigenen Wegenetz, das ihnen selbst den Weg zum Hafen versperrt
     void joinGarrisonNetworks(const nobHarborBuilding& harbor);
+    /// Trennt nur Wald eroberte Gebäude vom Hafen, bekommen sie nie Soldaten
+    void clearWayToGarrisons(const nobHarborBuilding& harbor);
     unsigned nextGarrisonNetworksGF_ = 0;
     /// Ob ein eigener Hafen auf Land steht, wo mit Nachschub von zu Hause gekämpft wird
     bool hasBridgeheadHarbor() const;
