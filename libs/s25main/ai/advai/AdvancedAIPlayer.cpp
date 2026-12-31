@@ -3265,8 +3265,12 @@ bool AdvancedAIPlayer::planConnection(MapPoint bldFlag, std::vector<Direction>& 
         if(!aii.findFreePathForNewRoad(bldFlag, pt, &route, &length))
         {
             constexpr unsigned kMaxLength = 20;
-            const unsigned maxLength = mayLackFlags ? kMaxLength : maxShortRoad;
-            isShortRoad = (mayLackFlags || isHarborOrShipyard) && gwb.calcDistance(bldFlag, pt) <= maxLength
+            // Zum Spähturm werden nur einmal Baustoffe getragen, da genügt ein einzelner Träger
+            constexpr unsigned kMaxLengthToLookout = 12;
+            const unsigned maxLengthOther = isLookoutTower ? kMaxLengthToLookout : maxShortRoad;
+            const unsigned maxLength = mayLackFlags ? kMaxLength : maxLengthOther;
+            isShortRoad = (mayLackFlags || isHarborOrShipyard || isLookoutTower)
+                          && gwb.calcDistance(bldFlag, pt) <= maxLength
                           && gwb.getFreePathFinder().findPath(bldFlag, pt, false, maxLength, &route, &length, nullptr,
                                                               makePathConditionRoad(gwb, false));
             if(!isShortRoad)
