@@ -332,6 +332,8 @@ private:
     int minableOre(BuildingType bt, MapPoint pt) const;
     /// Freie eigene Bergbauplätze, unter denen dieses Erz liegt
     int mineableSpots(AIResource res) const;
+    bool mayMineBesideGold(BuildingType mine) const;
+    bool hasSpotBesideOre(BuildingType mine) const;
     /// Weitere Schmieden für Eisen und Kohle, die ungenutzt im Lager liegen
     int armoriesForUnusedIron() const;
     /// Für diese Schmieden fehlt noch ein Waffenschmied
@@ -482,10 +484,12 @@ private:
     void freeAxeOfWorst(const std::vector<const nobUsual*>& huts);
     unsigned axesForFrontUntilGF_ = 0; // bis dahin sind freie Äxte für eilige Rodungen bestimmt
     unsigned nextGiveUpGF_ = 0;
-    unsigned gatheringUntil_ = 0; // bis dahin sammeln sich Soldaten an den Häfen
+    unsigned spareSoldiersUntil_ = 0; // bis dahin braucht die Front jenseits des Meeres nicht alle Soldaten
+    unsigned gatheringUntil_ = 0;     // bis dahin sammeln sich Soldaten an den Häfen
     unsigned nextGatheringGF_ = 0;
     /// Enemy buildings at a coast where our soldiers can land
     unsigned numSeaTargets_ = 0;
+    unsigned firstSeaTargetGF_ = 0; // seitdem ist ein Ziel über See bekannt, 0 = noch nie
     /// Harbor points next to enemy buildings, but at a sea without a ship of ours
     std::vector<HarborId> landingsWithoutShip_;
     std::vector<MapPoint> clearings_; // Holzfäller, die Wald auf dem Weg nach vorn roden
@@ -965,6 +969,7 @@ private:
     bool hasBridgeheadHarbor() const;
     /// Ob jenseits des Meeres ein Gebäude am Gegner steht, zu dem ein eigener Hafen Soldaten bringen kann
     bool hasSuppliedFrontOverseas() const;
+    bool isFrontOverseasFull() const;
     /// Reißt eigene Flaggen ab, die einen Hafenplatz blockieren
     void clearHarborSpots();
     /// Reißt ein Militärgebäude ab, das am Brückenkopf den Bau eines Hafens verhindert

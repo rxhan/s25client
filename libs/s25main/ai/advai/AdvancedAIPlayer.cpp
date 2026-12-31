@@ -1564,6 +1564,8 @@ int AdvancedAIPlayer::totalToolPressure() const
     return pressure;
 }
 
+constexpr int kMinOre = 8; // Weniger Erz lohnt kein Bergwerk
+
 int AdvancedAIPlayer::mineableSpots(AIResource res) const
 {
     // Wird je Planungslauf dutzendfach gefragt: alle Erze in einem Durchgang zählen
@@ -1591,8 +1593,28 @@ int AdvancedAIPlayer::mineableSpots(AIResource res) const
                         ++mineableSpots_[r];
             }
         }
+        // Ein Bergwerk gräbt auch ringsum. Liegt auf dem Gold selbst kein Bauplatz, reicht für das erste einer daneben
+        if(mineableSpots_[AIResource::Gold] == 0 && mayMineBesideGold(BuildingType::GoldMine)
+           && hasSpotBesideOre(BuildingType::GoldMine))
+            mineableSpots_[AIResource::Gold] = 1;
     }
     return mineableSpots_[res];
+}
+
+bool AdvancedAIPlayer::mayMineBesideGold(const BuildingType mine) const
+{
+    return AIParams::get().mineBesideGold != 0 && mine == BuildingType::GoldMine && total(mine) == 0;
+}
+
+bool AdvancedAIPlayer::hasSpotBesideOre(const BuildingType mine) const
+{
+    RTTR_FOREACH_PT(MapPoint, gwb.getSize())
+    {
+        if(aii.isOwnTerritory(pt) && canUseBq(aii.getBuildingQuality(pt), BuildingQuality::Mine)
+           && minableOre(mine, pt) >= kMinOre)
+            return true;
+    }
+    return false;
 }
 
 int AdvancedAIPlayer::goldMinesForPrivates() const
@@ -2177,8 +2199,6 @@ bool AdvancedAIPlayer::placeNear(BuildingType bt, const std::vector<MapPoint>& c
     return false;
 }
 
-constexpr int kMinOre = 8; // Weniger Erz lohnt kein Bergwerk
-
 int AdvancedAIPlayer::scorePlacement(BuildingType bt, MapPoint pt, MapPoint center) const
 {
     if(bt == BuildingType::Storehouse)
@@ -2564,7 +2584,10 @@ bool AdvancedAIPlayer::placeAt(BuildingType bt, MapPoint pt, bool immediate, uns
       || (claimsHarborSpot(bt, pt)
           && planConnectionOverShipyardSpot(bldFlag, probe, nullptr, nullptr, roadRadius, newBuilding));
     // Eine Fahne an einer eigenen Straße braucht keinen neuen Weg, in engem Gelände wäre für einen zweiten kein Platz
-    if(!roadOk && (AIParams::get().useConnectedFlags == 0 || !wasHemmedIn_ || !isFlagConnected(bldFlag)))
+    const bool isFirstGoldMine = bt == BuildingType::GoldMine && total(bt) == 0;
+    const bool mayUseFlag = (AIParams::get().useConnectedFlags != 0 && wasHemmedIn_)
+                            || (AIParams::get().goldMineAtOwnFlag != 0 && isFirstGoldMine);
+    if(!roadOk && (!mayUseFlag || !isFlagConnected(bldFlag)))
         return false; // nicht anbindbar -> Aufrufer probiert nÃ¤chsten Kandidaten
 
     if(!aii.SetBuildingSite(pt, bt))
@@ -3988,6 +4011,8 @@ bool AdvancedAIPlayer::hasSpotForMine(const BuildingType mine, const AIResource 
         return false;
     if(AIParams::get().ignorePoorOre == 0 || AIParams::get().miningPlan == 0)
         return true;
+    if(mayMineBesideGold(mine))
+        return hasSpotBesideOre(mine);
     // An Plätzen mit zu wenig Erz entsteht nie ein Bergwerk
     RTTR_FOREACH_PT(MapPoint, gwb.getSize())
     {
@@ -4186,6 +4211,9 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
     // Sind die Soldaten verbraucht, bevor Eisen im eigenen Land liegt, bleibt alles stehen. Das geht dem Gold vor
     const bool claimsFirstIron = scarce && AIParams::get().claimFirstIron != 0
                                  && lacksOre(BuildingType::IronMine, AIResource::Ironore) && hasIronInReach(true);
+    // Jedes neue Gebäude nähme einen Soldaten auf, der an den Häfen für die Landung fehlt
+    if(scarce && !claimsFirstIron && AIParams::get().gatherBeforeExpanding != 0 && gathersForLanding())
+        return false;
     const bool denseEnough = !isOpeningBuilding && spreadsSoldiersTooThin()
                              && (!claimsFirstIron || AIParams::get().ironDespiteFewSoldiers == 0);
     // Neue Gebäude daheim binden Soldaten, die auf der anderen Insel fehlen
@@ -5021,7 +5049,12 @@ void AdvancedAIPlayer::adjustMilitarySettings()
         // Kommt sie von dieser Front aus nicht weiter, geht es nur mit einer Landung weiter
         const bool attacksByLanding = numSeaTargets_ > 0 && currentGF_ >= lastAttackGF_ + 2 * kLandFrontGF;
         ms[5] = MILITARY_SETTINGS_SCALE[5];
-        ms[6] = attacksByLanding ? MILITARY_SETTINGS_SCALE[6] : 0;
+        // Ist die Front voll, sitzt der Rest sonst stundenlang im Lager und ist für keine Landung bereit
+        constexpr unsigned kSpareGF = 12000;
+        if(P.spareForHarbors > 0 && numStoredSoldiers() >= static_cast<unsigned>(P.spareForHarbors)
+           && isFrontOverseasFull())
+            spareSoldiersUntil_ = currentGF_ + kSpareGF;
+        ms[6] = attacksByLanding || currentGF_ < spareSoldiersUntil_ ? MILITARY_SETTINGS_SCALE[6] : 0;
     }
     // Besatzung nach Frontentfernung (mil4=Inland .. mil7=Grenze) kommt jetzt aus
     // AIParams und ist damit OPTIMIERBAR. Default {â€¦,4,6,8,8}: Inland klein, Front
