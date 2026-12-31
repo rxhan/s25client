@@ -390,7 +390,7 @@ struct AIParams
     int colonyGuard = 30;        // so viele Soldaten hält jeder Hafen in Übersee zur Verteidigung bereit, 0 = aus
     int colonyGuardHome = 15;    // ... solange zu Hause mehr als so viele ohne Aufgabe sind
     int maxShips = 6;
-    int maxShipsBySea = 12;  // ... wenn der Gegner nur per Schiff erreichbar ist
+    int maxShipsBySea = 40;  // ... wenn der Gegner nur per Schiff erreichbar ist
     int harborGarrison = 24; // so viele Soldaten sollen am Hafen für Seeangriffe Platz haben
     int harborArmy = 30;     // ab so vielen Soldaten ohne Aufgabe auch ohne Front an Land, 0 = nur, wenn der Gegner
                              // allein per Schiff zu erreichen ist
