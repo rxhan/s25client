@@ -1112,6 +1112,34 @@ bool AdvancedAIPlayer::needsNewSawmill() const
     return hasLostSawmills() && total(BuildingType::Sawmill) < std::max(1, sawmillsToKeep_);
 }
 
+void AdvancedAIPlayer::endEmergencyProgram()
+{
+    // Im Notfallprogramm liefern die Lager Bretter und Steine nur noch an Holzfäller und Sägewerke. Es endet erst, wenn
+    // beide stehen, auch wenn sie dort kaum etwas zu tun haben
+    constexpr unsigned kEmergencyWares = 10;
+    const auto isLow = [&](const GoodType good) {
+        const auto& warehouses = aii.getStorehouses();
+        return std::accumulate(
+                 warehouses.begin(), warehouses.end(), 0u,
+                 [&](const unsigned sum, const nobBaseWarehouse* wh) { return sum + wh->getNumRealWares(good); })
+               <= kEmergencyWares;
+    };
+    const MapPoint home = startPositions_[playerId];
+    if(!aii.isOwnTerritory(home) || (!isLow(GoodType::Boards) && !isLow(GoodType::Stones)))
+        return;
+    constexpr unsigned kSearchRadius = 15;
+    for(const BuildingType bt : {BuildingType::Woodcutter, BuildingType::Sawmill})
+    {
+        if(total(bt) > 0 || staffableCount(bt) <= 0)
+            continue;
+        for(const MapPoint pt : collectPoints(home, kSearchRadius))
+        {
+            if(aii.isOwnTerritory(pt) && canUseBq(aii.getBuildingQuality(pt), BUILDING_SIZE[bt]) && placeAt(bt, pt))
+                break;
+        }
+    }
+}
+
 void AdvancedAIPlayer::saveMaterialForSawmill()
 {
     auto [boards, stones] = uncommittedMaterial();
@@ -1191,6 +1219,7 @@ void AdvancedAIPlayer::spreadBuildingMaterial()
 
 void AdvancedAIPlayer::manageWoodSupply()
 {
+    endEmergencyProgram();
     spreadBuildingMaterial();
     if(AIParams::get().woodPlan == 0)
         return;

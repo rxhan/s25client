@@ -388,6 +388,8 @@ private:
     bool hasLostSawmills() const;
     /// Fehlt nach dem Verlust der Sägewerke noch die Baustelle für ein neues?
     bool needsNewSawmill() const;
+    /// Without a woodcutter and a sawmill the warehouses do not deliver to any other site when boards or stones are low
+    void endEmergencyProgram();
     /// Gibt andere Baustellen auf, bis die Bretter und Steine für ein Sägewerk reichen
     void saveMaterialForSawmill();
     /// Verteilt etwas Baumaterial auf ein zweites Lager, damit mit dem größten nicht alles verloren geht
@@ -831,6 +833,8 @@ private:
     bool isFreeHarborSpot(HarborId harborId) const;
     /// Soll dieser Hafenplatz für einen späteren Hafen frei bleiben?
     bool isSparedForHarbor(HarborId harborId) const;
+    /// Whether the home land has neither a harbor nor a site for one while there are harbors elsewhere
+    bool isHomeWithoutHarbor() const;
     bool buildOnHarborSpot();
     bool buildShipyardNearHarbor();
     /// Reißt für eine Werft einen Betrieb an einem dieser Häfen ab, von dem es noch andere gibt
