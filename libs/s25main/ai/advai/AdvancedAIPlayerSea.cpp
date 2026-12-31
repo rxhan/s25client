@@ -2149,6 +2149,8 @@ bool AdvancedAIPlayer::trySeaAttack()
        || aii.getNumShips() == 0 || aii.getHarbors().empty() || !ggs.isEnabled(AddonId::SEA_ATTACK)
        || soldiersAvailable() < P.attackMinSoldiers * static_cast<int>(profile_.attackMinSoldiersPct) / 100)
         return false;
+    bool mustShareShip = false;
+    bool mustFillShip = false;
     if(P.seaWaves != 0)
     {
         // Ohne Schiff warten die Soldaten nur im Hafen und fehlen für lohnendere Ziele
@@ -2163,8 +2165,13 @@ bool AdvancedAIPlayer::trySeaAttack()
         const auto numBoarding = std::count_if(seaTargets_.begin(), seaTargets_.end(), [&](const SeaTarget& target) {
             return currentGF_ < target.gf + boardingGF;
         });
+        mustFillShip = numIdle == 0 && isSuperior();
         if(numBoarding >= (numIdle > 0 ? numIdle : (hasTransporter ? 1 : 0)))
-            return false;
+        {
+            if(P.seaShareShips == 0 || numBoarding == 0 || !isSuperior())
+                return false;
+            mustShareShip = true;
+        }
     }
 
     std::vector<const nobBaseMilitary*> targets;
@@ -2181,6 +2188,24 @@ bool AdvancedAIPlayer::trySeaAttack()
     }
 
     updateSeaTargets(targets);
+    if(mustShareShip)
+    {
+        // Ein Schiff nimmt alle mit, die am selben Hafenplatz landen wollen
+        constexpr unsigned kBoardingGF = 400;
+        std::vector<HarborId> landings;
+        for(const SeaTarget& boarding : seaTargets_)
+        {
+            if(currentGF_ < boarding.gf + kBoardingGF)
+            {
+                const auto near = gwb.getHarborPointsAroundMilitaryBuilding(boarding.pos);
+                landings.insert(landings.end(), near.begin(), near.end());
+            }
+        }
+        helpers::eraseIf(targets, [&](const nobBaseMilitary* target) {
+            return !helpers::containsIf(gwb.getHarborPointsAroundMilitaryBuilding(target->getPos()),
+                                        [&](const HarborId landing) { return helpers::contains(landings, landing); });
+        });
+    }
     const nobBaseMilitary* best = nullptr;
     unsigned bestRatio = 0;
     unsigned bestAttackers = 0;
@@ -2260,6 +2285,9 @@ bool AdvancedAIPlayer::trySeaAttack()
                 unsigned sentStrength = 0;
                 while(sent < strengths.size() && (sent < minAttackers || sentStrength < kSafety * defence))
                     sentStrength += strengths[sent++];
+                // Die nächste Welle muss lange auf ein Schiff warten, da soll keines fast leer fahren
+                if(mustFillShip)
+                    sent = std::max(sent, std::min<unsigned>(attackers.size(), std::max(0, P.seaFullShips)));
                 bestAttackers = sent;
             }
         }

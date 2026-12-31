@@ -42,6 +42,7 @@
 #include "rttr/test/testHelpers.hpp"
 #include <boost/test/unit_test.hpp>
 #include <iterator>
+#include <set>
 
 // LCOV_EXCL_START
 #define RTTR_ENUM_OUTPUT(EnumName)                                                \
@@ -2614,30 +2615,44 @@ struct AttackersAtHarborFixture : FewMilitaryBuildingsFixture
             addTower(world.makeMapPoint(outerPos + Position(x, 1)), curPlayer, 4, 6);
     }
 
-    void addTower(const MapPoint pos, const unsigned char owner, const unsigned rank, unsigned numSoldiers)
+    nobMilitary* addTower(const MapPoint pos, const unsigned char owner, const unsigned rank, unsigned numSoldiers,
+                          const BuildingType type = BuildingType::Watchtower)
     {
-        auto* bld = static_cast<nobMilitary*>(
-          BuildingFactory::createBuilding(world, BuildingType::Watchtower, pos, owner, Nation::Romans));
+        auto* bld = static_cast<nobMilitary*>(BuildingFactory::createBuilding(world, type, pos, owner, Nation::Romans));
         for(; numSoldiers > 0; --numSoldiers)
         {
             auto& soldier = world.addFigure(pos, std::make_unique<nofPassiveSoldier>(pos, owner, bld, bld, rank));
             world.getPlayer(owner).increaseInventoryJob(soldier.getJobType(), 1);
             soldier.walkToGoal();
         }
+        return bld;
     }
 
-    void addTarget(const MapPoint pos)
+    void addTarget(const MapPoint pos, const BuildingType type = BuildingType::Watchtower)
     {
-        addTower(pos, curPlayer + 1, 0, 1);
+        addTower(pos, curPlayer + 1, 0, 1, type);
         world.initAfterLoad();
         world.setVisibility(pos, curPlayer, Visibility::Visible);
         BOOST_TEST_REQUIRE(!world.getSoldiersForSeaAttack(curPlayer, pos).empty());
     }
 
-    void addShip(const MapPoint pos)
+    noShip& addShip(const MapPoint pos)
     {
         BOOST_TEST_REQUIRE(world.isSeaPoint(pos));
-        world.getPlayer(curPlayer).registerShip(world.addFigure(pos, std::make_unique<noShip>(pos, curPlayer)));
+        auto& ship = world.addFigure(pos, std::make_unique<noShip>(pos, curPlayer));
+        world.getPlayer(curPlayer).registerShip(ship);
+        return ship;
+    }
+
+    /// Water between both players, so that the enemy can only be reached by sea
+    void separateEnemy()
+    {
+        const auto water = world.getNode(MapPoint(0, 0)).t1;
+        for(const int dy : {-12, -11, -10, 10, 11, 12})
+        {
+            for(MapPoint pt(0, world.makeMapPoint(hqPos + Position(0, dy)).y); pt.x < world.getWidth(); ++pt.x)
+                world.getNodeWriteable(pt).t1 = world.getNodeWriteable(pt).t2 = water;
+        }
     }
 
     bool isAttacking() const
@@ -2725,6 +2740,124 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAICountsDefendersOfNeighborsOverseas, AttackersA
     for(const MapPoint pos : helperPos)
         world.destroyNO(pos);
     BOOST_TEST(runUntilAttacking());
+}
+
+// Waiting for the only ship each time would take too long
+BOOST_FIXTURE_TEST_CASE(AdvancedAIAttacksSeveralTargetsWithOneShip, AttackersAtHarborFixture)
+{
+    const MapPoint landing = world.getHarborPoint(HarborId(8));
+    addShip(world.makeMapPoint(outerPos - Position(0, 4)));
+    std::vector<MapPoint> targetPos;
+    for(const Position offset : {Position(-4, -1), Position(5, -1)})
+    {
+        targetPos.push_back(world.makeMapPoint(landing + offset));
+        addTower(targetPos.back(), curPlayer + 1, 0, 1, BuildingType::Barracks);
+    }
+    world.initAfterLoad();
+    for(const MapPoint pos : targetPos)
+        world.setVisibility(pos, curPlayer, Visibility::Invisible);
+    std::set<const nobBaseMilitary*> targets;
+    const unsigned startGF = em.getCurrentGF();
+    // Otherwise the next attack starts about 400 GFs after the first one
+    runUntil(1300, [&] {
+        // The AI has to finish its opening first
+        if(em.getCurrentGF() == startGF + 1000)
+        {
+            for(const MapPoint pos : targetPos)
+                world.setVisibility(pos, curPlayer, Visibility::Visible);
+        }
+        RTTR_FOREACH_PT(MapPoint, world.getSize())
+        {
+            for(const noBase& figure : world.getFigures(pt))
+            {
+                const auto* attacker = dynamic_cast<const nofAttacker*>(&figure);
+                if(attacker && attacker->getState() == nofActiveSoldier::SoldierState::SeaattackingGoToHarbor)
+                    targets.insert(attacker->getAttackedGoal());
+            }
+        }
+        return targets.size() >= 2u;
+    });
+    BOOST_TEST(targets.size() == 2u);
+}
+
+// All ships are on the way already, so the next one should not leave almost empty
+BOOST_FIXTURE_TEST_CASE(AdvancedAIFillsRareShip, AttackersAtHarborFixture)
+{
+    separateEnemy();
+    const MapPoint targetPos = world.makeMapPoint(world.getHarborPoint(HarborId(8)) - Position(4, 1));
+    const SeaId seaId = world.getSeaId(HarborId(1), Direction::NorthEast);
+    // Far away from the own harbor
+    const auto nearbyPts = world.getPointsInRadius(world.getHarborPoint(HarborId(8)), 10);
+    const auto itShipPos = helpers::findIf(
+      nearbyPts, [&](const MapPoint pt) { return world.isSeaPoint(pt) && world.getNode(pt).seaId == seaId; });
+    BOOST_TEST_REQUIRE((itShipPos != nearbyPts.end()));
+    const MapPoint shipPos = *itShipPos;
+    std::vector<Direction> route;
+    BOOST_TEST_REQUIRE(world.findShipPathToHarbor(shipPos, HarborId(1), seaId, &route, nullptr));
+    noShip& ship = addShip(shipPos);
+    addTower(targetPos, curPlayer + 1, 0, 1, BuildingType::Barracks);
+    world.initAfterLoad();
+    world.setVisibility(targetPos, curPlayer, Visibility::Invisible);
+    std::set<unsigned> attackers;
+    std::size_t numAvailable = 0;
+    const unsigned startGF = em.getCurrentGF();
+    runUntil(1300, [&] {
+        // The AI has to finish its opening first
+        if(em.getCurrentGF() == startGF + 1000)
+        {
+            world.setVisibility(targetPos, curPlayer, Visibility::Visible);
+            numAvailable = world.getSoldiersForSeaAttack(curPlayer, targetPos).size();
+            ship.goToHarbor(*world.getSpecObj<nobHarborBuilding>(outerPos), route);
+        }
+        RTTR_FOREACH_PT(MapPoint, world.getSize())
+        {
+            for(const noBase& figure : world.getFigures(pt))
+            {
+                const auto* attacker = dynamic_cast<const nofAttacker*>(&figure);
+                if(attacker && attacker->getState() == nofActiveSoldier::SoldierState::SeaattackingGoToHarbor)
+                    attackers.insert(attacker->getObjId());
+            }
+        }
+        return false;
+    });
+    // Only 4 would be needed for the single defender
+    BOOST_TEST_REQUIRE(numAvailable > 4u);
+    BOOST_TEST(attackers.size() == numAvailable);
+}
+
+// A captured building with a single soldier is lost to the next counterattack
+BOOST_FIXTURE_TEST_CASE(AdvancedAIHoldsCapturedBuildingOverseas, AttackersAtHarborFixture)
+{
+    const MapPoint landing = world.getHarborPoint(HarborId(8));
+    const MapPoint targetPos = world.makeMapPoint(landing - Position(4, 1));
+    separateEnemy();
+    addShip(world.makeMapPoint(outerPos - Position(0, 4)));
+    addTarget(targetPos);
+    // The AI has to finish its opening first
+    world.setVisibility(targetPos, curPlayer, Visibility::Invisible);
+    const nobMilitary* captured = nullptr;
+    unsigned minTroops = 3;
+    unsigned numGFs = 0;
+    const unsigned startGF = em.getCurrentGF();
+    runUntil(3000, [&] {
+        if(em.getCurrentGF() == startGF + 1000)
+            world.setVisibility(targetPos, curPlayer, Visibility::Visible);
+        // The attackers leave the harbor, some others already are at the coast of the enemy
+        if(!captured && isAttacking())
+        {
+            captured =
+              addTower(world.makeMapPoint(landing + Position(5, 1)), curPlayer, 4, 3, BuildingType::Guardhouse);
+            BOOST_TEST_REQUIRE(!captured->getSoldiersForAttack(targetPos).empty());
+        }
+        if(captured)
+        {
+            minTroops = std::min(minTroops, captured->getNumTroops());
+            ++numGFs;
+        }
+        return numGFs > 400u;
+    });
+    BOOST_TEST_REQUIRE(captured);
+    BOOST_TEST(minTroops == 3u);
 }
 
 // The garrison of a harbor is unknown, the estimate for it already covers a few defenders next to it
