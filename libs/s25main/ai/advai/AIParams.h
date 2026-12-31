@@ -211,6 +211,7 @@ struct AIParams
     int keepNetworkWhole = 1;  // kein Militärgebäude aufgeben, das die Wege zwischen zwei Lagern hält
     int spareTroopsForOre = 1; // überzählige Soldaten zu einem leeren Gebäude am fehlenden Erz schicken
     int ignorePoorOre = 1;     // Erz, das kein Bergwerk lohnt, zählt nicht als eigenes Vorkommen
+    int minOreWithoutMine = 3; // Ohne Bergwerk dieser Art genügt so viel Erz am Platz, 0 = immer 8
     int reconnectSites = 1;    // abgeschnittene Baustellen wieder anschließen oder aufgeben
     int joinRoadNetworks = 1;  // getrennte Wegenetze der Lager wieder verbinden
     int farmlandRoadCost = 2;  // so viele Punkte Umweg je vermiedenem Punkt auf Feldern, 0 = aus
@@ -289,6 +290,7 @@ struct AIParams
     int mineBalance = 1;            // Bergleute zwischen Kohle und Eisen umverteilen, wenn eines davon liegen bleibt
     int relocateSoldiers = 1;       // ohne Waffen Soldaten aus dem Hinterland an die Grenze umziehen lassen
     int replaceUnmanned = 1;        // dann auch unbesetzte Militärgebäude durch welche an besseren Stellen ersetzen
+    int relocateAtCoast = 2;        // ... auch von der Küste, wenn der Gegner nur über See kommt, 1 = nur für Erz
     int relocateForOre = 20;        // fehlt Kohle oder Eisen ganz, darf ein Umzug Betriebe kosten: je Betrieb so viele
                                     // Felder, 0 = aus
     int oreLandWeight = 8;          // Zuschlag je Feld mit Kohle oder Eisen, solange dafür Bergwerke fehlen
@@ -608,6 +610,7 @@ private:
         getI("mineBalance", p.mineBalance);
         getI("relocateSoldiers", p.relocateSoldiers);
         getI("replaceUnmanned", p.replaceUnmanned);
+        getI("relocateAtCoast", p.relocateAtCoast);
         getI("relocateForOre", p.relocateForOre);
         getI("oreLandWeight", p.oreLandWeight);
         getI("thinFalseFronts", p.thinFalseFronts);
@@ -668,6 +671,7 @@ private:
         getI("keepNetworkWhole", p.keepNetworkWhole);
         getI("spareTroopsForOre", p.spareTroopsForOre);
         getI("ignorePoorOre", p.ignorePoorOre);
+        getI("minOreWithoutMine", p.minOreWithoutMine);
         getI("reconnectSites", p.reconnectSites);
         getI("joinRoadNetworks", p.joinRoadNetworks);
         getI("farmlandRoadCost", p.farmlandRoadCost);
