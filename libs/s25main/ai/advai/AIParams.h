@@ -289,6 +289,7 @@ struct AIParams
     int mineBalance = 1;            // Bergleute zwischen Kohle und Eisen umverteilen, wenn eines davon liegen bleibt
     int relocateSoldiers = 1;       // ohne Waffen Soldaten aus dem Hinterland an die Grenze umziehen lassen
     int replaceUnmanned = 1;        // dann auch unbesetzte Militärgebäude durch welche an besseren Stellen ersetzen
+    int relocateAtCoast = 2;        // ... auch von der Küste, wenn der Gegner nur über See kommt, 1 = nur für Erz
     int relocateForOre = 20;        // fehlt Kohle oder Eisen ganz, darf ein Umzug Betriebe kosten: je Betrieb so viele
                                     // Felder, 0 = aus
     int oreLandWeight = 8;          // Zuschlag je Feld mit Kohle oder Eisen, solange dafür Bergwerke fehlen
@@ -608,6 +609,7 @@ private:
         getI("mineBalance", p.mineBalance);
         getI("relocateSoldiers", p.relocateSoldiers);
         getI("replaceUnmanned", p.replaceUnmanned);
+        getI("relocateAtCoast", p.relocateAtCoast);
         getI("relocateForOre", p.relocateForOre);
         getI("oreLandWeight", p.oreLandWeight);
         getI("thinFalseFronts", p.thinFalseFronts);

@@ -3396,6 +3396,19 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIFillsHarborGarrisonsAtQuietFront, HomeHarborFi
     BOOST_TEST((outpost->getFrontierDistance() == FrontierDistance::Near));
 }
 
+// On an island every building is close to the coast. The last soldiers still have to move on to claim more land
+BOOST_FIXTURE_TEST_CASE(AdvancedAIMovesSoldiersFromTheCoast, CutOffHomeHarborFixture)
+{
+    ggs.setSelection(AddonId::SEA_ATTACK, 0);
+    std::vector<const nobMilitary*> garrisons;
+    for(const int x : {-4, -2, 2})
+        garrisons.push_back(occupy(BuildingType::Barracks, world.makeMapPoint(hqPos + Position(x, 0))));
+    // Nobody is left for the building at the border
+    const nobMilitary* outpost = occupy(BuildingType::Barracks, world.makeMapPoint(hqPos + Position(6, 0)), 0);
+    runUntil(10000, [&] { return !outpost->isNewBuilt(); });
+    BOOST_TEST(!outpost->isNewBuilt());
+}
+
 BOOST_FIXTURE_TEST_CASE(AdvancedAIKeepsFortressAtHarbor, HomeHarborFixture)
 {
     addGoods(0);

@@ -4035,12 +4035,18 @@ void AdvancedAIPlayer::relocateSoldiers()
     if(gain == 0 || soldiersAvailable() > stationed)
         return;
 
+    // Auf Inseln gilt fast jedes Gebäude als Küste, im Hinterland liegt dann keines
+    const int relocateAtCoast = AIParams::get().relocateAtCoast;
+    const bool mayLeaveCoast = relocateAtCoast >= (leadsToOre ? 1 : 2) && hasEnemyOnlyBySea();
     const nobMilitary* cheapest = nullptr;
     int lowestLoss = 0;
     for(const nobMilitary* mb : aii.getMilitaryBuildings())
     {
-        if(mb->isNewBuilt() || mb->getFrontierDistance() != FrontierDistance::Far || !mb->isDemolitionAllowed()
-           || mb->isUnderAttack() || mb->getPos() == upgradeBldPos_ || isPromotionHub(mb->getPos()))
+        const FrontierDistance frontier = mb->getFrontierDistance();
+        if(mb->isNewBuilt()
+           || (frontier != FrontierDistance::Far && !(mayLeaveCoast && frontier == FrontierDistance::Harbor))
+           || !mb->isDemolitionAllowed() || mb->isUnderAttack() || mb->getPos() == upgradeBldPos_
+           || isPromotionHub(mb->getPos()))
             continue;
         const std::optional<int> loss = landLostWithout(*mb, leadsToOre ? buildingCost : 0);
         if(loss && (!cheapest || *loss < lowestLoss))
