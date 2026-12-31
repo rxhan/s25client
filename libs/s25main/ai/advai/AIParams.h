@@ -211,6 +211,7 @@ struct AIParams
     int keepNetworkWhole = 1;  // kein Militärgebäude aufgeben, das die Wege zwischen zwei Lagern hält
     int spareTroopsForOre = 1; // überzählige Soldaten zu einem leeren Gebäude am fehlenden Erz schicken
     int ignorePoorOre = 1;     // Erz, das kein Bergwerk lohnt, zählt nicht als eigenes Vorkommen
+    int minOreWithoutMine = 3; // Ohne Bergwerk dieser Art genügt so viel Erz am Platz, 0 = immer 8
     int reconnectSites = 1;    // abgeschnittene Baustellen wieder anschließen oder aufgeben
     int joinRoadNetworks = 1;  // getrennte Wegenetze der Lager wieder verbinden
     int farmlandRoadCost = 2;  // so viele Punkte Umweg je vermiedenem Punkt auf Feldern, 0 = aus
@@ -670,6 +671,7 @@ private:
         getI("keepNetworkWhole", p.keepNetworkWhole);
         getI("spareTroopsForOre", p.spareTroopsForOre);
         getI("ignorePoorOre", p.ignorePoorOre);
+        getI("minOreWithoutMine", p.minOreWithoutMine);
         getI("reconnectSites", p.reconnectSites);
         getI("joinRoadNetworks", p.joinRoadNetworks);
         getI("farmlandRoadCost", p.farmlandRoadCost);

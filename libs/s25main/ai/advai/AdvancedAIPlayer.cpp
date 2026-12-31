@@ -2203,7 +2203,9 @@ int AdvancedAIPlayer::scorePlacement(BuildingType bt, MapPoint pt, MapPoint cent
         if(ci.isMine && P.miningPlan != 0)
         {
             const int ore = minableOre(bt, pt);
-            return ore < kMinOre ? INT_MIN : 2 * ore + (P.placeDistanceBase - dist);
+            // Ohne Bergwerk ist auch ein Rest besser als eine Schmiede ohne Eisen
+            const int minOre = total(bt) == 0 && P.minOreWithoutMine > 0 ? P.minOreWithoutMine : kMinOre;
+            return ore < minOre ? INT_MIN : 2 * ore + (P.placeDistanceBase - dist);
         }
         const bool surfaceDeposit = (ci.resource == AIResource::Stones || ci.resource == AIResource::Fish);
         // Plantspace per Umkreis fÃ¼r den BAUERNHOF (misst echte FeldflÃ¤che ringsum).
