@@ -1556,10 +1556,11 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIGathersSoldiersForLanding, ShipAndHarborsReady
     world.initAfterLoad();
     // One road along the flags of all buildings
     const MapPoint firstFlag = world.getNeighbour(garrisons.front(), Direction::SouthEast);
+    const std::vector<Direction> route(2, Direction::East);
     for(const int x : {0, 2, 4, 6})
     {
-        world.BuildRoad(curPlayer, false, world.makeMapPoint(firstFlag + Position(x, 0)),
-                        std::vector<Direction>(2, Direction::East));
+        const MapPoint start = world.makeMapPoint(firstFlag + Position(x, 0));
+        world.BuildRoad(curPlayer, false, start, route);
     }
     BOOST_TEST_REQUIRE(world.getPointRoad(world.makeMapPoint(firstFlag + Position(6, 0)), Direction::East)
                        != PointRoad::None);
