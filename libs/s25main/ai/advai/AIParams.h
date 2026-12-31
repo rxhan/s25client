@@ -29,7 +29,7 @@ struct AIParams
     // aber Wirtschaft schwach) – via RTTR_AI_PARAMS als "Rush"-Profil nutzbar.
     unsigned econInterval = 93;
     unsigned expandInterval = 98;
-    unsigned militaryInterval = 422;
+    unsigned militaryInterval = 140;
     unsigned scoutInterval = 669;
     unsigned seaInterval = 600; // (nicht optimiert)
     unsigned settingsInterval = 855;
