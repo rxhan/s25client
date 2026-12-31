@@ -493,6 +493,8 @@ private:
     int idleSoldiers() const;
     /// Are there more soldiers than the current garrisons need?
     bool hasIdleArmy() const;
+    /// Was there no attack for long despite clear superiority because no building is close enough to the enemy?
+    bool isArmyStuck() const;
     void adjustMidGarrisons();
     /// Enemy buildings can only be attacked when seen
     void buildLookoutTower();

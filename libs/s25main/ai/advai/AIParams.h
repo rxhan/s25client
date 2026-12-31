@@ -185,8 +185,11 @@ struct AIParams
     int siegeCatapults = 3; // Katapulte, wenn trotz Übermacht kein Weg zum nahen Gegner führt, 0 = aus
     int idleGeneralsPct = 100;    // stark heißt: so viele Generäle je 100 Militärgebäude
     int idleSoldiers = 10;        // ab so vielen untätigen Soldaten in den Lagern rückt die Armee vor, 0 = aus
-    int advanceStrengthPct = 130; // und nur, wenn sie im Vergleich zum stärksten Gegner so stark ist
-    int concentrateSoldiers = 1;  // bei Übermacht entbehrliche Gebäude an der Front aufgeben
+    int stuckArmyGF = 24000;      // greift sie so lange nicht an, rückt sie auch ohne untätige Soldaten vor, 0 = aus
+    int stuckArmyFromGF = 144000; // aber erst ab dieser Zeit
+    int stuckArmyStrengthPct = 200; // aber nur mit so viel Übermacht
+    int advanceStrengthPct = 130;   // und nur, wenn sie im Vergleich zum stärksten Gegner so stark ist
+    int concentrateSoldiers = 1;    // bei Übermacht entbehrliche Gebäude an der Front aufgeben
     int freeHinterland = 40; // ... und bei Übermacht im Hinterland, wenn höchstens so viel Land verloren geht, 0 = aus
     int thinHinterland = 300;      // ... und so viel ohne Übermacht, wenn Soldaten für die Front fehlen, 0 = aus
     int dominantStrengthPct = 300; // ab dieser Übermacht genügt für Angriffe dominantAttackPct, 0 = aus
@@ -639,6 +642,9 @@ private:
         getI("siegeCatapults", p.siegeCatapults);
         getI("idleGeneralsPct", p.idleGeneralsPct);
         getI("idleSoldiers", p.idleSoldiers);
+        getI("stuckArmyGF", p.stuckArmyGF);
+        getI("stuckArmyFromGF", p.stuckArmyFromGF);
+        getI("stuckArmyStrengthPct", p.stuckArmyStrengthPct);
         getI("advanceStrengthPct", p.advanceStrengthPct);
         getI("concentrateSoldiers", p.concentrateSoldiers);
         getI("freeHinterland", p.freeHinterland);
