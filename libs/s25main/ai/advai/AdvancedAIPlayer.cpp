@@ -3161,7 +3161,10 @@ bool AdvancedAIPlayer::planConnection(MapPoint bldFlag, std::vector<Direction>& 
     const auto* site = gwb.getSpecObj<noBuildingSite>(buildingPos);
     const bool leadsToHarborSpot = newBuilding ? claimsHarborSpot(*newBuilding, buildingPos) :
                                                  site && claimsHarborSpot(site->getBuildingType(), buildingPos);
-    const bool mayUseMilitaryFlag = isHarborOrShipyard
+    // Ein Spähturm steht immer nahe am Militärgebäude, dem er die Ziele zeigt
+    const bool isLookoutTower = newBuilding ? *newBuilding == BuildingType::LookoutTower :
+                                              aii.isBuildingOnNode(buildingPos, BuildingType::LookoutTower);
+    const bool mayUseMilitaryFlag = isHarborOrShipyard || isLookoutTower
                                     || (AIParams::get().roadOverShipyardSpot != 0 && leadsToHarborSpot)
                                     || (AIParams::get().roadsViaOutposts != 0
                                         && (hasIdleArmy() || (!hasRoomForMilitary_ && totalMilitary() < kFewMilitary)));
@@ -3273,9 +3276,15 @@ bool AdvancedAIPlayer::planConnection(MapPoint bldFlag, std::vector<Direction>& 
             continue;
         if(blocksHarborSpot(bldFlag, route) && !findRoadAroundHarborSpots(bldFlag, pt, route, length))
             continue;
+        // Der Weg um die Äcker darf nicht wieder über den Bauplatz führen
+        const std::vector<Direction> routeOverFarmland = route;
+        const unsigned lengthOverFarmland = length;
         avoidFarmland(bldFlag, pt, route, length);
         if(crossesNewBuilding(route))
-            continue;
+        {
+            route = routeOverFarmland;
+            length = lengthOverFarmland;
+        }
         const unsigned maxNon = routeFlaggable(route);
         if(maxNon > 2 && !isShortRoad)
             continue;

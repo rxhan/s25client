@@ -3885,6 +3885,44 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsLookoutTowerForHiddenTarget, FrontFixtur
     BOOST_TEST(world.calcDistance(towerPos, enemyPos) < VISUALRANGE_LOOKOUTTOWER);
 }
 
+// The only way to the tower starts at the flag of the military building and leads around the site across a field. The
+// way around the field would cross the site
+BOOST_FIXTURE_TEST_CASE(AdvancedAIConnectsLookoutTowerInNarrowSpace, FrontFixture)
+{
+    const MapPoint frontPos = world.makeMapPoint(hqPos + Position(12, 0));
+    const MapPoint enemyPos = world.makeMapPoint(frontPos + Position(14, 0));
+    addMilitary(BuildingType::Barracks, enemyPos, curPlayer + 1, 1, 0);
+    addMilitary(BuildingType::Barracks, frontPos, curPlayer, 2, 4);
+    connectEastwards(hqPos, 12);
+
+    std::vector<MapPoint> freePts;
+    MapPoint pt = world.getNeighbour(frontPos, Direction::SouthEast);
+    for(const Direction dir : {Direction::East, Direction::East, Direction::East, Direction::East})
+        freePts.push_back(pt = world.getNeighbour(pt, dir));
+    const MapPoint towerPos = world.getNeighbour(pt, Direction::SouthEast);
+    const MapPoint fieldPos = world.getNeighbour(pt, Direction::SouthWest);
+    freePts.push_back(towerPos);
+    freePts.push_back(fieldPos);
+    freePts.push_back(world.getNeighbour(towerPos, Direction::SouthEast));
+    freePts.push_back(world.getNeighbour(towerPos, Direction::SouthWest));
+    const MapPoint farmPos =
+      world.getNeighbour(world.getNeighbour(fieldPos, Direction::SouthWest), Direction::SouthWest);
+    BuildingFactory::createBuilding(world, BuildingType::Farm, farmPos, curPlayer, Nation::Romans);
+    for(const MapPoint cur : world.getPointsInRadius(frontPos, 10))
+    {
+        if(!helpers::contains(freePts, cur) && !world.isOnRoad(cur)
+           && world.getNO(cur)->getType() == NodalObjectType::Nothing)
+            world.setNO(cur, new noTree(cur, 0, 3));
+    }
+    world.initAfterLoad();
+    const auto& sites = world.getPlayer(curPlayer).getBuildingRegister().getBuildingSites();
+    BOOST_TEST(runUntil(10000, [&] {
+        return helpers::containsIf(sites, [&](const noBuildingSite* site) {
+            return site->getPos() == towerPos && world.isOnRoad(site->getFlagPos());
+        });
+    }));
+}
+
 // Without a scout for the new tower the hidden target stays hidden, so a tower without enemies in sight has to give up
 // its
 BOOST_FIXTURE_TEST_CASE(AdvancedAIMovesScoutToHiddenTarget, FrontFixture)
@@ -4791,7 +4829,8 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpBuildingForWayOut, TreesOnLandBridgeFix
     }
     world.initAfterLoad();
     BOOST_TEST(runUntilExpanded(40000));
-    BOOST_TEST((world.getNO(farmPos)->getType() != NodalObjectType::Building));
+    // The woodcutter may stand in the same place
+    BOOST_TEST(world.getPlayer(curPlayer).getBuildingRegister().getBuildings(BuildingType::Farm).empty());
 }
 
 // The only road from there would lead across the building itself
