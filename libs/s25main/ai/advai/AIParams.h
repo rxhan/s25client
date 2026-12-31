@@ -424,6 +424,7 @@ struct AIParams
     int gatherForFirstLanding = 1; // ... auch wenn noch nie ein Angriff gelang, gezählt ab dem ersten Ziel
     int gatherBeforeExpanding = 1; // ... und so lange keine neuen Militärgebäude, sie nähmen die Soldaten auf
     int seaStrengthPct = 150;      // wie attackStrengthPct, mit Reserve: Nachschub kommt nur per Schiff
+    int seaAidPct = 100;      // so viel zählen Verteidiger, die aus Nachbargebäuden zu Hilfe kommen, 0 = gar nicht
     int bridgeheadHarbor = 1; // 1 = Hafen auf erobertem Land jenseits des Meers bauen, für Nachschub (Default), 0 = aus
     int minColonyValue = 60;  // so viele freie Bauplätze (Gold zählt mehr) braucht eine Kolonie
 
@@ -864,6 +865,7 @@ private:
         getI("gatherForFirstLanding", p.gatherForFirstLanding);
         getI("gatherBeforeExpanding", p.gatherBeforeExpanding);
         getI("seaStrengthPct", p.seaStrengthPct);
+        getI("seaAidPct", p.seaAidPct);
         getI("bridgeheadHarbor", p.bridgeheadHarbor);
         getI("minColonyValue", p.minColonyValue);
         for(int i = 0; i < 8; ++i)

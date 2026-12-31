@@ -2705,6 +2705,51 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIAttacksOnlyWithLandingSpot, AttackersAtHarborF
     BOOST_TEST(runUntilAttacking());
 }
 
+// Strong garrisons next to the target send defenders against the attackers
+BOOST_FIXTURE_TEST_CASE(AdvancedAICountsDefendersOfNeighborsOverseas, AttackersAtHarborFixture)
+{
+    const MapPoint landing = world.getHarborPoint(HarborId(8));
+    const MapPoint targetPos = world.makeMapPoint(landing - Position(4, 1));
+    std::vector<MapPoint> helperPos;
+    for(const Position offset : {Position(-9, 1), Position(5, 1)})
+    {
+        helperPos.push_back(world.makeMapPoint(landing + offset));
+        BOOST_TEST_REQUIRE(world.calcDistance(helperPos.back(), targetPos) <= 14u);
+        addTower(helperPos.back(), curPlayer + 1, 4, 6);
+    }
+    addShip(world.makeMapPoint(outerPos - Position(0, 4)));
+    addTarget(targetPos);
+    for(const MapPoint pos : helperPos)
+        world.setVisibility(pos, curPlayer, Visibility::Visible);
+    BOOST_TEST(!runUntilAttacking());
+    for(const MapPoint pos : helperPos)
+        world.destroyNO(pos);
+    BOOST_TEST(runUntilAttacking());
+}
+
+// The garrison of a harbor is unknown, the estimate for it already covers a few defenders next to it
+BOOST_FIXTURE_TEST_CASE(AdvancedAIAttacksHarborWithFewDefendersOfNeighbors, AttackersAtHarborFixture)
+{
+    const MapPoint landing = world.getHarborPoint(HarborId(8));
+    auto* harbor = static_cast<nobBaseWarehouse*>(
+      BuildingFactory::createBuilding(world, BuildingType::HarborBuilding, landing, curPlayer + 1, Nation::Romans));
+    BOOST_TEST_REQUIRE(harbor);
+    GoodsAndPeopleCounts goods;
+    goods[Job::Private] = 3;
+    harbor->addToInventory(goods, true);
+    // Together these are too strong to be attacked themselves
+    const MapPoint helperPos1 = world.makeMapPoint(landing + Position(-9, 1));
+    const MapPoint helperPos2 = world.makeMapPoint(landing + Position(5, 1));
+    addTower(helperPos1, curPlayer + 1, 4, 4);
+    addTower(helperPos2, curPlayer + 1, 4, 4);
+    addShip(world.makeMapPoint(outerPos - Position(0, 4)));
+    world.initAfterLoad();
+    for(const MapPoint pos : {landing, helperPos1, helperPos2})
+        world.setVisibility(pos, curPlayer, Visibility::Visible);
+    BOOST_TEST_REQUIRE(harbor->defendersAvailable());
+    BOOST_TEST(runUntilAttacking());
+}
+
 // Every geologist sent out while the others are busy costs a hammer, but there are no ships without a shipwright
 BOOST_FIXTURE_TEST_CASE(AdvancedAIKeepsHammersForShipwright, SeaWorldWithGCExecution<2>)
 {

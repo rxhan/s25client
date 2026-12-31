@@ -2114,6 +2114,34 @@ void AdvancedAIPlayer::updateSeaTargets(const std::vector<const nobBaseMilitary*
         firstSeaTargetGF_ = currentGF_;
 }
 
+unsigned AdvancedAIPlayer::aidStrength(const nobBaseMilitary& target, const unsigned numAttackers) const
+{
+    constexpr unsigned kMaxDistance = 14; // von so weit schickt das Spiel Verteidiger
+    unsigned numHelpers = 0;
+    unsigned strength = 0;
+    for(const nobBaseMilitary* other : gwb.lookForMilitaryBuildings(target.getPos(), 2))
+    {
+        if(other == &target || other->getPlayer() != target.getPlayer()
+           || !BuildingProperties::isMilitary(other->getBuildingType()) || !aii.isVisible(other->getPos())
+           || gwb.calcDistance(other->getPos(), target.getPos()) > kMaxDistance)
+            continue;
+        const auto* helper = static_cast<const nobMilitary*>(other);
+        const unsigned numTroops = helper->getNumTroops();
+        if(numTroops <= 1)
+            continue;
+        unsigned garrison = 0;
+        for(const nofPassiveSoldier& soldier : helper->getTroops())
+            garrison += soldierStrength(soldier);
+        // Einer bleibt immer zurück
+        strength += garrison * (numTroops - 1) / numTroops;
+        numHelpers += numTroops - 1;
+    }
+    // Jedem Angreifer stellt sich höchstens einer entgegen
+    if(numHelpers > numAttackers)
+        strength = strength * numAttackers / numHelpers;
+    return strength * static_cast<unsigned>(std::max(0, AIParams::get().seaAidPct)) / 100;
+}
+
 bool AdvancedAIPlayer::trySeaAttack()
 {
     const AIParams& P = AIParams::get();
@@ -2207,6 +2235,9 @@ bool AdvancedAIPlayer::trySeaAttack()
                 continue;
             defence = std::max(1u, strength * 100 / static_cast<unsigned>(std::max(1, P.seaStrengthPct)));
         }
+        const unsigned aid = aidStrength(*target, attackers.size());
+        // Ist die Besatzung nur angenommen, muss die Annahme die Helfer mit abdecken, sonst käme es nie zum Angriff
+        defence = isMilitary || !defended ? defence + aid : std::max(defence, aid);
         const unsigned ratio = strength * 100 / defence;
         if(std::getenv("RTTR_AI_DEBUG"))
             std::cerr << "[seatarget] type=" << static_cast<int>(target->getBuildingType()) << " n=" << attackers.size()
