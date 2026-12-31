@@ -849,6 +849,10 @@ private:
     void makeRoomForShipyard(const std::vector<HarborId>& harborIds);
     /// Führt der Hafenplatz über ein noch ungenutztes Meer zu freiem Gold, das uns fehlt?
     bool leadsToNeededGold(HarborId harborId) const;
+    /// Führt der Hafenplatz über ein noch ungenutztes Meer zu freiem Land, das kein eigenes Schiff erreicht?
+    bool leadsToNewLand(HarborId harborId) const;
+    bool hasHarborToNewLand() const;
+    void updateHarborsToNewLand();
     /// Führt der Hafenplatz zum Gegner oder zu Gold, aber über ein Meer, auf dem noch kein eigenes Schiff fährt?
     bool needsOwnShipyard(HarborId harborId) const;
     /// Steht oder entsteht schon der Hafen, für den der Platz der Werft freigehalten wird?
@@ -1068,7 +1072,8 @@ private:
     std::optional<Distributions> distribution_; // zuletzt eingestellte Verteilung
     std::vector<unsigned> walkDistances_;       ///< je Feld, UINT_MAX = zu Fuß nicht erreichbar
     std::vector<unsigned> landRegions_;         ///< je Feld Nummer des Landes, 0 = nicht begehbar
-    std::vector<HarborId> usefulHarbors_;       ///< Hafenplätze, von denen Schiffe einen anderen erreichen
+    std::vector<HarborId> harborsToNewLand_; ///< Hafenplätze an Meeren mit freiem Land, solange keines erreichbar ist
+    std::vector<HarborId> usefulHarbors_;    ///< Hafenplätze, von denen Schiffe einen anderen erreichen
     unsigned numLandTargets_ = 0; ///< Angreifbare Gebäude in Reichweite beim letzten Angriffsversuch zu Fuß
     unsigned lastLandTargetGF_ = 0;
     unsigned lastLandContactGF_ = 0;     ///< Seitdem ist an der Front kein Ziel zu Fuß erreichbar

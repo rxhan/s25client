@@ -2804,6 +2804,33 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsShipyardAtSeaWithGold, GoldInInnerSeaFix
     BOOST_TEST(runUntilSite(5000, BuildingType::Shipyard));
 }
 
+namespace {
+/// Only the inner sea leads to free land. There is no gold anywhere, so just the land counts
+struct LandInInnerSeaFixture : GoldInInnerSeaFixture
+{
+    LandInInnerSeaFixture()
+    {
+        const MapPoint islandPos = world.getHarborPoint(HarborId(5));
+        for(const MapPoint pt : world.getPointsInRadiusWithCenter(islandPos, 8))
+            world.setResource(pt, Resource());
+    }
+};
+} // namespace
+
+// No ship reaches land for another colony, so one more harbor is useful although there is one on the same land
+BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsHarborAtSeaWithFreeLand, LandInInnerSeaFixture)
+{
+    BOOST_TEST(runUntilSite(5000, BuildingType::HarborBuilding));
+    BOOST_TEST(world.getSpecObj<noBuildingSite>(innerPos));
+}
+
+BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsShipyardAtSeaWithFreeLand, LandInInnerSeaFixture)
+{
+    addHarbor(innerPos);
+    world.initAfterLoad();
+    BOOST_TEST(runUntilSite(5000, BuildingType::Shipyard));
+}
+
 // Nobody can walk to the enemy, but a catapult can reach the building
 BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsCatapultAgainstUnreachableEnemy, FewMilitaryBuildingsFixture)
 {
