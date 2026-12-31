@@ -216,6 +216,8 @@ struct AIParams
     int lookoutTowers = 1;     // Spähturm, wenn nahe Ziele nicht zu sehen sind
     int keepNetworkWhole = 1;  // kein Militärgebäude aufgeben, das die Wege zwischen zwei Lagern hält
     int spareTroopsForOre = 1; // überzählige Soldaten zu einem leeren Gebäude am fehlenden Erz schicken
+    int mineBesideGold = 1;    // Erstes Goldbergwerk neben dem Gold, wenn darauf kein Platz ist, 0 = aus
+    int goldMineAtOwnFlag = 1; // ... und an einer Fahne, die schon an einer eigenen Straße steht
     int ignorePoorOre = 1;     // Erz, das kein Bergwerk lohnt, zählt nicht als eigenes Vorkommen
     int minOreWithoutMine = 3; // Ohne Bergwerk dieser Art genügt so viel Erz am Platz, 0 = immer 8
     int reconnectSites = 1;    // abgeschnittene Baustellen wieder anschließen oder aufgeben
@@ -681,6 +683,8 @@ private:
         getI("catapultsPerTarget", p.catapultsPerTarget);
         getI("keepNetworkWhole", p.keepNetworkWhole);
         getI("spareTroopsForOre", p.spareTroopsForOre);
+        getI("mineBesideGold", p.mineBesideGold);
+        getI("goldMineAtOwnFlag", p.goldMineAtOwnFlag);
         getI("ignorePoorOre", p.ignorePoorOre);
         getI("minOreWithoutMine", p.minOreWithoutMine);
         getI("reconnectSites", p.reconnectSites);

@@ -2171,6 +2171,90 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsOneMintPerGoldMine, LargeWorldWithGCExec
 }
 
 namespace {
+struct FirstGoldMineFixture : LargeWorldWithGCExecution
+{
+    const MapPoint spot = world.makeMapPoint(hqPos - Position(5, 0));
+
+    /// A mountain around the spot with rocks on all points in the radius around it except for the given ones
+    void addMountain(unsigned rockRadius, const std::vector<MapPoint>& freePoints);
+    /// Does the AI build a gold mine soon if it has everything it needs?
+    bool buildsGoldMine();
+};
+
+void FirstGoldMineFixture::addMountain(const unsigned rockRadius, const std::vector<MapPoint>& freePoints)
+{
+    const auto mountain = world.getDescription().terrain.find(
+      [](const TerrainDesc& desc) { return desc.kind == TerrainKind::Mountain && desc.is(ETerrain::Mineable); });
+    BOOST_TEST_REQUIRE(!!mountain);
+    for(const MapPoint& pt : world.getPointsInRadiusWithCenter(spot, 3))
+        world.getNodeWriteable(pt).t1 = world.getNodeWriteable(pt).t2 = mountain;
+    for(const MapPoint& pt : world.getPointsInRadiusWithCenter(spot, rockRadius))
+    {
+        if(!helpers::contains(freePoints, pt))
+            world.setNO(pt, new noStaticObject(pt, 500));
+    }
+    world.initAfterLoad();
+}
+
+bool FirstGoldMineFixture::buildsGoldMine()
+{
+    GoodsAndPeopleCounts goods;
+    goods.goods[GoodType::Boards] = 200;
+    goods.goods[GoodType::Stones] = 200;
+    goods.goods[GoodType::Coal] = 60;
+    goods.people[Job::Helper] = 50;
+    goods.people[Job::Builder] = 10;
+    goods.people[Job::Planer] = 10;
+    goods.people[Job::Miner] = 8;
+    world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
+
+    const auto& goldMines = world.getPlayer(curPlayer).getBuildingRegister().getBuildings(BuildingType::GoldMine);
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    for(unsigned gf = 0; gf < 10000 && goldMines.empty(); gf++)
+    {
+        em.executeNextGF();
+        ai.runGF(em.getCurrentGF(), true);
+        for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+            gc->execute(world, curPlayer);
+    }
+    return !goldMines.empty();
+}
+} // namespace
+
+// Miners dig around the mine too, so it doesn't have to stand on the gold
+BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsGoldMineBesideGold, FirstGoldMineFixture)
+{
+    addMountain(1, {});
+    for(const MapPoint& pt : world.getPointsInRadiusWithCenter(spot, 1))
+    {
+        world.setResource(pt, Resource(ResourceType::Gold, 7));
+        BOOST_TEST_REQUIRE(world.getBQ(pt, curPlayer) != BuildingQuality::Mine);
+    }
+    BOOST_TEST(buildsGoldMine());
+}
+
+// The flag of the mine is already there, and there is no room for another road from it
+BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsGoldMineAtFlagOfRoad, FirstGoldMineFixture)
+{
+    const MapPoint flag = world.getNeighbour(spot, Direction::SouthEast);
+    std::vector<MapPoint> freePoints = {spot};
+    for(int x = -3; x <= 3; x++)
+        freePoints.push_back(world.makeMapPoint(flag + Position(x, 0)));
+    addMountain(2, freePoints);
+    // The road leads on to another building, so it is still needed
+    BuildingFactory::createBuilding(world, BuildingType::Woodcutter, world.makeMapPoint(spot - Position(3, 0)),
+                                    curPlayer, Nation::Romans);
+    world.SetFlag(flag, curPlayer);
+    world.BuildRoad(curPlayer, false, flag, std::vector<Direction>(5, Direction::East));
+    world.BuildRoad(curPlayer, false, flag, std::vector<Direction>(3, Direction::West));
+    for(const Direction dir : {Direction::East, Direction::West})
+        BOOST_TEST_REQUIRE(world.getPointRoad(flag, dir) != PointRoad::None);
+    world.setResource(spot, Resource(ResourceType::Gold, 15));
+    BOOST_TEST_REQUIRE(world.getBQ(spot, curPlayer) == BuildingQuality::Mine);
+    BOOST_TEST(buildsGoldMine());
+}
+
+namespace {
 struct NextGoldMineFixture : LargeWorldWithGCExecution
 {
     /// There is one gold mine, space for more and everything needed to build them

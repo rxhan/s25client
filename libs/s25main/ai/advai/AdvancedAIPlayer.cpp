@@ -1564,6 +1564,8 @@ int AdvancedAIPlayer::totalToolPressure() const
     return pressure;
 }
 
+constexpr int kMinOre = 8; // Weniger Erz lohnt kein Bergwerk
+
 int AdvancedAIPlayer::mineableSpots(AIResource res) const
 {
     // Wird je Planungslauf dutzendfach gefragt: alle Erze in einem Durchgang zählen
@@ -1591,8 +1593,28 @@ int AdvancedAIPlayer::mineableSpots(AIResource res) const
                         ++mineableSpots_[r];
             }
         }
+        // Ein Bergwerk gräbt auch ringsum. Liegt auf dem Gold selbst kein Bauplatz, reicht für das erste einer daneben
+        if(mineableSpots_[AIResource::Gold] == 0 && mayMineBesideGold(BuildingType::GoldMine)
+           && hasSpotBesideOre(BuildingType::GoldMine))
+            mineableSpots_[AIResource::Gold] = 1;
     }
     return mineableSpots_[res];
+}
+
+bool AdvancedAIPlayer::mayMineBesideGold(const BuildingType mine) const
+{
+    return AIParams::get().mineBesideGold != 0 && mine == BuildingType::GoldMine && total(mine) == 0;
+}
+
+bool AdvancedAIPlayer::hasSpotBesideOre(const BuildingType mine) const
+{
+    RTTR_FOREACH_PT(MapPoint, gwb.getSize())
+    {
+        if(aii.isOwnTerritory(pt) && canUseBq(aii.getBuildingQuality(pt), BuildingQuality::Mine)
+           && minableOre(mine, pt) >= kMinOre)
+            return true;
+    }
+    return false;
 }
 
 int AdvancedAIPlayer::goldMinesForPrivates() const
@@ -2177,8 +2199,6 @@ bool AdvancedAIPlayer::placeNear(BuildingType bt, const std::vector<MapPoint>& c
     return false;
 }
 
-constexpr int kMinOre = 8; // Weniger Erz lohnt kein Bergwerk
-
 int AdvancedAIPlayer::scorePlacement(BuildingType bt, MapPoint pt, MapPoint center) const
 {
     if(bt == BuildingType::Storehouse)
@@ -2564,7 +2584,10 @@ bool AdvancedAIPlayer::placeAt(BuildingType bt, MapPoint pt, bool immediate, uns
       || (claimsHarborSpot(bt, pt)
           && planConnectionOverShipyardSpot(bldFlag, probe, nullptr, nullptr, roadRadius, newBuilding));
     // Eine Fahne an einer eigenen Straße braucht keinen neuen Weg, in engem Gelände wäre für einen zweiten kein Platz
-    if(!roadOk && (AIParams::get().useConnectedFlags == 0 || !wasHemmedIn_ || !isFlagConnected(bldFlag)))
+    const bool isFirstGoldMine = bt == BuildingType::GoldMine && total(bt) == 0;
+    const bool mayUseFlag = (AIParams::get().useConnectedFlags != 0 && wasHemmedIn_)
+                            || (AIParams::get().goldMineAtOwnFlag != 0 && isFirstGoldMine);
+    if(!roadOk && (!mayUseFlag || !isFlagConnected(bldFlag)))
         return false; // nicht anbindbar -> Aufrufer probiert nÃ¤chsten Kandidaten
 
     if(!aii.SetBuildingSite(pt, bt))
@@ -3988,6 +4011,8 @@ bool AdvancedAIPlayer::hasSpotForMine(const BuildingType mine, const AIResource 
         return false;
     if(AIParams::get().ignorePoorOre == 0 || AIParams::get().miningPlan == 0)
         return true;
+    if(mayMineBesideGold(mine))
+        return hasSpotBesideOre(mine);
     // An Plätzen mit zu wenig Erz entsteht nie ein Bergwerk
     RTTR_FOREACH_PT(MapPoint, gwb.getSize())
     {

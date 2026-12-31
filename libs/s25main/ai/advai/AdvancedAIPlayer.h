@@ -332,6 +332,8 @@ private:
     int minableOre(BuildingType bt, MapPoint pt) const;
     /// Freie eigene Bergbauplätze, unter denen dieses Erz liegt
     int mineableSpots(AIResource res) const;
+    bool mayMineBesideGold(BuildingType mine) const;
+    bool hasSpotBesideOre(BuildingType mine) const;
     /// Weitere Schmieden für Eisen und Kohle, die ungenutzt im Lager liegen
     int armoriesForUnusedIron() const;
     /// Für diese Schmieden fehlt noch ein Waffenschmied
