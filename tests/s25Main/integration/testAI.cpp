@@ -4252,6 +4252,26 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIRetakesLostBuilding, FrontFixture)
     BOOST_TEST(runUntil(500, isAttacked));
 }
 
+// Buildings waiting for soldiers prevent new ones, but without them a superior army might never reach anyone
+BOOST_FIXTURE_TEST_CASE(AdvancedAIAdvancesWithoutAttacksForLong, FrontFixture)
+{
+    constexpr int numBuildings = 12;
+    for(int i = 0; i < numBuildings; i++)
+        addMilitary(BuildingType::Barracks, world.makeMapPoint(hqPos + Position((i % 4) * 4, 14 + (i / 4) * 4)),
+                    curPlayer, 0, 0);
+    // Not in the warehouse, so they are not idle
+    world.getPlayer(curPlayer).increaseInventoryJob(Job::Private, numBuildings + 1);
+    const auto addsMilitary = [&] {
+        return helpers::containsIf(
+          world.getPlayer(curPlayer).getBuildingRegister().getBuildingSites(),
+          [](const noBuildingSite* site) { return BuildingProperties::isMilitary(site->getBuildingType()); });
+    };
+    elapsedGFs = 100000;
+    BOOST_TEST(!runUntil(5000, addsMilitary));
+    elapsedGFs = 150000;
+    BOOST_TEST(runUntil(3000, addsMilitary));
+}
+
 namespace {
 /// The enemy in the west can be reached and is too strong, while the own garrison there is not complete
 struct WeakFrontFixture : HinterlandAtSeaFixture

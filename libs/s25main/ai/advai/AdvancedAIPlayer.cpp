@@ -3766,6 +3766,14 @@ bool AdvancedAIPlayer::hasIdleArmy() const
     return P.idleSoldiers > 0 && idleSoldiers() >= P.idleSoldiers && isSuperior() && !hasEnemyOnlyBySea();
 }
 
+bool AdvancedAIPlayer::isArmyStuck() const
+{
+    const AIParams& P = AIParams::get();
+    return P.stuckArmyGF > 0 && currentGF_ >= static_cast<unsigned>(P.stuckArmyFromGF)
+           && currentGF_ >= lastAttackGF_ + static_cast<unsigned>(P.stuckArmyGF) && !hasEnemyOnlyBySea() && isSuperior()
+           && strengthPercent().value_or(0) >= static_cast<unsigned>(P.stuckArmyStrengthPct);
+}
+
 void AdvancedAIPlayer::adjustMidGarrisons()
 {
     if(AIParams::get().fillMidGarrisons == 0)
@@ -4154,7 +4162,7 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
     if(scarce && totalMilitary() >= soldiersAvailable() + kUnmannedReserve)
         return false;
     // Warten Soldaten im Lager, fehlt es nur an Gebäuden in Reichweite des Gegners
-    const bool advance = !isOpeningBuilding && AIParams::get().advanceToEnemy != 0 && hasIdleArmy();
+    const bool advance = !isOpeningBuilding && AIParams::get().advanceToEnemy != 0 && (hasIdleArmy() || isArmyStuck());
     // Reicht am Brückenkopf kein Angriff mehr bis zum Gegner, geht es nur mit neuen Militärgebäuden weiter
     const bool advanceOverseas =
       !isOpeningBuilding && AIParams::get().bridgeheadHarbor != 0 && numLandTargets_ == 0 && hasBridgeheadHarbor();
