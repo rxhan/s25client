@@ -1194,9 +1194,19 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAISendsSoldiersFromCoastToFrontOverseas, Bridgeh
     BOOST_TEST_REQUIRE((bridgehead->getFrontierDistance() == FrontierDistance::Near));
     constexpr unsigned coastSetting = 6;
     const GamePlayer& player = world.getPlayer(curPlayer);
-    runUntil(8000, [&] { return false; });
+    BOOST_TEST_REQUIRE(bridgehead->getNumTroops() < bridgehead->getMaxTroopsCt());
+    runUntil(8000, [&] { return player.getMilitarySetting(coastSetting) == 0u; });
     BOOST_TEST_REQUIRE((bridgehead->getFrontierDistance() == FrontierDistance::Near));
     BOOST_TEST(player.getMilitarySetting(coastSetting) == 0u);
+
+    // If there is no room left at the front, the others are more useful at the harbors than in the warehouse
+    GoodsAndPeopleCounts army;
+    army[Job::Private] = 60;
+    world.getSpecObj<nobBaseWarehouse>(player.getHQPos())->addToInventory(army, true);
+    runUntil(20000, [&] { return bridgehead->getNumTroops() == bridgehead->getMaxTroopsCt(); });
+    BOOST_TEST_REQUIRE(bridgehead->getNumTroops() == bridgehead->getMaxTroopsCt());
+    runUntil(4000, [&] { return player.getMilitarySetting(coastSetting) > 0u; });
+    BOOST_TEST(player.getMilitarySetting(coastSetting) > 0u);
 }
 
 // But not if nobody can walk from there to the enemy
@@ -1497,8 +1507,14 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpHinterlandForFrontOverseas, ShipAndHarb
     BOOST_TEST(isGivenUp());
 }
 
-// With a single soldier in each building nobody can go aboard, however strong the army is
-BOOST_FIXTURE_TEST_CASE(AdvancedAIGathersSoldiersForLanding, ShipAndHarborsReadyFixture<2>)
+namespace {
+struct GarrisonsAtHarborFixture : ShipAndHarborsReadyFixture<2>
+{
+    /// Does the AI give up one of the buildings with a single soldier if it can see an enemy building at the coast?
+    bool givesUpGarrison(unsigned numSoldiersInTower, unsigned numDefenders);
+};
+
+bool GarrisonsAtHarborFixture::givesUpGarrison(const unsigned numSoldiersInTower, const unsigned numDefenders)
 {
     initGameRNG();
     ggs.setSelection(AddonId::SEA_ATTACK, 0);
@@ -1547,12 +1563,11 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIGathersSoldiersForLanding, ShipAndHarborsReady
         occupy(garrisons.back(), BuildingType::Barracks, curPlayer, 1, 4);
     }
     // Only these soldiers can take part in the first attack
-    constexpr unsigned numSoldiers = 4;
     const auto* tower = occupy(world.makeMapPoint(player.getHQPos() + Position(0, -4)), BuildingType::Watchtower,
-                               curPlayer, numSoldiers, 4);
+                               curPlayer, numSoldiersInTower, 4);
     // The headquarters of the enemy is too strong, but not the building next to it
     GoodsAndPeopleCounts defenders;
-    defenders[Job::General] = 5;
+    defenders[Job::General] = numDefenders;
     world.getSpecObj<nobBaseWarehouse>(world.getPlayer(1).getHQPos())->addToInventory(defenders, true);
     const MapPoint target = world.makeMapPoint(world.getPlayer(1).getHQPos() - Position(4, 0));
     occupy(target, BuildingType::Barracks, 1, 1, 0);
@@ -1572,12 +1587,33 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIGathersSoldiersForLanding, ShipAndHarborsReady
     const auto isAnyGivenUp = [&] {
         return helpers::containsIf(garrisons, [&](const MapPoint pos) { return !world.getSpecObj<nobMilitary>(pos); });
     };
-    runUntil(2000, [&] { return tower->getNumTroops() < numSoldiers; });
-    BOOST_TEST_REQUIRE(tower->getNumTroops() < numSoldiers);
-    // The attack fails, so there is no front overseas which needs the soldiers
-    destroyBldAndFire(world, target);
+    if(numSoldiersInTower > 1)
+    {
+        runUntil(2000, [&] { return tower->getNumTroops() < numSoldiersInTower; });
+        BOOST_TEST_REQUIRE(tower->getNumTroops() < numSoldiersInTower);
+        // The attack fails, so there is no front overseas which needs the soldiers
+        destroyBldAndFire(world, target);
+    } else
+    {
+        // Enough soldiers for an attack, but everywhere only one
+        for(const int x : {-4, -2, 0, 2, 4})
+            occupy(world.makeMapPoint(player.getHQPos() + Position(x, 3)), BuildingType::Barracks, curPlayer, 1, 4);
+    }
     runUntil(20000, isAnyGivenUp);
-    BOOST_TEST(isAnyGivenUp());
+    return isAnyGivenUp();
+}
+} // namespace
+
+// With a single soldier in each building nobody can go aboard, however strong the army is
+BOOST_FIXTURE_TEST_CASE(AdvancedAIGathersSoldiersForLanding, GarrisonsAtHarborFixture)
+{
+    BOOST_TEST(givesUpGarrison(4, 5));
+}
+
+// That is also the case before the very first attack
+BOOST_FIXTURE_TEST_CASE(AdvancedAIGathersSoldiersForFirstLanding, GarrisonsAtHarborFixture)
+{
+    BOOST_TEST(givesUpGarrison(1, 5));
 }
 
 using ShipReadyFixtureLongWay = ShipReadyFixture<2, 1, 100, 102>;

@@ -1764,6 +1764,15 @@ bool AdvancedAIPlayer::hasSuppliedFrontOverseas() const
     });
 }
 
+bool AdvancedAIPlayer::isFrontOverseasFull() const
+{
+    return !helpers::containsIf(aii.getMilitaryBuildings(), [&](const nobMilitary* building) {
+        return building->getFrontierDistance() == FrontierDistance::Near
+               && !onSameLand(building->getPos(), startPositions_[playerId])
+               && building->getNumTroops() < building->getMaxTroopsCt();
+    });
+}
+
 void AdvancedAIPlayer::connectHarborGarrisons()
 {
     if(AIParams::get().bridgeheadHarbor == 0)
@@ -1827,7 +1836,10 @@ void AdvancedAIPlayer::gatherSoldiersForLanding()
         return;
     // Kommt die Armee an Land nicht mehr zum Gegner, bleibt auch dort nur der Weg über See
     const bool isOnlyBySea = hasEnemyOnlyBySea();
-    const unsigned lastSuccessGF = isOnlyBySea ? nextSeaAttackGF_ : std::max(nextSeaAttackGF_, lastAttackGF_);
+    unsigned lastSuccessGF = isOnlyBySea ? nextSeaAttackGF_ : std::max(nextSeaAttackGF_, lastAttackGF_);
+    // Ohne genug Soldaten an den Häfen gelingt auch der erste Angriff nie
+    if(P.gatherForFirstLanding != 0 && lastSuccessGF == 0)
+        lastSuccessGF = firstSeaTargetGF_;
     const auto patienceGF = static_cast<unsigned>(P.seaGatherGF);
     const unsigned calmGF = currentGF_ - std::min(currentGF_, lastSuccessGF);
     constexpr unsigned kGatheringGF = 12000;
@@ -2098,6 +2110,8 @@ void AdvancedAIPlayer::updateSeaTargets(const std::vector<const nobBaseMilitary*
                     landingsWithoutShip_.push_back(landing);
         }
     }
+    if(numSeaTargets_ > 0 && firstSeaTargetGF_ == 0)
+        firstSeaTargetGF_ = currentGF_;
 }
 
 bool AdvancedAIPlayer::trySeaAttack()

@@ -100,9 +100,10 @@ struct AIParams
     int landSeaHarbor = 2;
     int attackFromColonies = 1; // Angreifen, sobald Kolonien an Gegner grenzen, 0 = nur mit Weg von daheim
     int fillFrontOverseas =
-      1;                 // Ohne Seeziele die Soldaten von den Häfen an die Front jenseits des Meeres holen, 0 = aus
-    int keepHammers = 2; // so viele Hämmer vor dem ersten Schiffsbauer nicht für Geologen verbrauchen, 0 = aus
-    int shipsPerSea = 2; // so viele Schiffe auf jedem Meer zum Gegner, Angriffe nur mit Schiff dort, 0 = aus
+      1; // Ohne Seeziele die Soldaten von den Häfen an die Front jenseits des Meeres holen, 0 = aus
+    int spareForHarbors = 30; // ... außer so viele warten trotzdem im Lager, 0 = aus
+    int keepHammers = 2;      // so viele Hämmer vor dem ersten Schiffsbauer nicht für Geologen verbrauchen, 0 = aus
+    int shipsPerSea = 2;      // so viele Schiffe auf jedem Meer zum Gegner, Angriffe nur mit Schiff dort, 0 = aus
     int concentrateOverseas = 1;   // Hinterland auch dann räumen, wenn die Front jenseits des Meeres liegt
     int harmlessStrengthPct = 400; // ab dieser Übermacht hält kein fremder Hafen mehr Soldaten daheim fest, 0 = aus
     int reserveStock = 8;          // so viele Bretter und Steine auch in einem zweiten Lager halten, 0 = aus
@@ -420,7 +421,9 @@ struct AIParams
     int seaWaves = 1;         // 1 = mehrere Ziele nacheinander mit passenden Gruppen angreifen, 0 = alle auf eins
     int seaGatherGF =
       6000; // ohne Seeangriff so lange warten, dann bei Übermacht Soldaten an den Häfen sammeln, 0 = nie
-    int seaStrengthPct = 150; // wie attackStrengthPct, mit Reserve: Nachschub kommt nur per Schiff
+    int gatherForFirstLanding = 1; // ... auch wenn noch nie ein Angriff gelang, gezählt ab dem ersten Ziel
+    int gatherBeforeExpanding = 1; // ... und so lange keine neuen Militärgebäude, sie nähmen die Soldaten auf
+    int seaStrengthPct = 150;      // wie attackStrengthPct, mit Reserve: Nachschub kommt nur per Schiff
     int bridgeheadHarbor = 1; // 1 = Hafen auf erobertem Land jenseits des Meers bauen, für Nachschub (Default), 0 = aus
     int minColonyValue = 60;  // so viele freie Bauplätze (Gold zählt mehr) braucht eine Kolonie
 
@@ -564,6 +567,7 @@ private:
         getI("landSeaHarbor", p.landSeaHarbor);
         getI("attackFromColonies", p.attackFromColonies);
         getI("fillFrontOverseas", p.fillFrontOverseas);
+        getI("spareForHarbors", p.spareForHarbors);
         getI("keepHammers", p.keepHammers);
         getI("shipsPerSea", p.shipsPerSea);
         getI("harmlessStrengthPct", p.harmlessStrengthPct);
@@ -857,6 +861,8 @@ private:
         getI("goldYieldsToCoal", p.goldYieldsToCoal);
         getI("seaWaves", p.seaWaves);
         getI("seaGatherGF", p.seaGatherGF);
+        getI("gatherForFirstLanding", p.gatherForFirstLanding);
+        getI("gatherBeforeExpanding", p.gatherBeforeExpanding);
         getI("seaStrengthPct", p.seaStrengthPct);
         getI("bridgeheadHarbor", p.bridgeheadHarbor);
         getI("minColonyValue", p.minColonyValue);

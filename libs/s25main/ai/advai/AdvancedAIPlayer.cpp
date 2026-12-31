@@ -4211,6 +4211,9 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
     // Sind die Soldaten verbraucht, bevor Eisen im eigenen Land liegt, bleibt alles stehen. Das geht dem Gold vor
     const bool claimsFirstIron = scarce && AIParams::get().claimFirstIron != 0
                                  && lacksOre(BuildingType::IronMine, AIResource::Ironore) && hasIronInReach(true);
+    // Jedes neue Gebäude nähme einen Soldaten auf, der an den Häfen für die Landung fehlt
+    if(scarce && !claimsFirstIron && AIParams::get().gatherBeforeExpanding != 0 && gathersForLanding())
+        return false;
     const bool denseEnough = !isOpeningBuilding && spreadsSoldiersTooThin()
                              && (!claimsFirstIron || AIParams::get().ironDespiteFewSoldiers == 0);
     // Neue Gebäude daheim binden Soldaten, die auf der anderen Insel fehlen
@@ -5046,7 +5049,12 @@ void AdvancedAIPlayer::adjustMilitarySettings()
         // Kommt sie von dieser Front aus nicht weiter, geht es nur mit einer Landung weiter
         const bool attacksByLanding = numSeaTargets_ > 0 && currentGF_ >= lastAttackGF_ + 2 * kLandFrontGF;
         ms[5] = MILITARY_SETTINGS_SCALE[5];
-        ms[6] = attacksByLanding ? MILITARY_SETTINGS_SCALE[6] : 0;
+        // Ist die Front voll, sitzt der Rest sonst stundenlang im Lager und ist für keine Landung bereit
+        constexpr unsigned kSpareGF = 12000;
+        if(P.spareForHarbors > 0 && numStoredSoldiers() >= static_cast<unsigned>(P.spareForHarbors)
+           && isFrontOverseasFull())
+            spareSoldiersUntil_ = currentGF_ + kSpareGF;
+        ms[6] = attacksByLanding || currentGF_ < spareSoldiersUntil_ ? MILITARY_SETTINGS_SCALE[6] : 0;
     }
     // Besatzung nach Frontentfernung (mil4=Inland .. mil7=Grenze) kommt jetzt aus
     // AIParams und ist damit OPTIMIERBAR. Default {â€¦,4,6,8,8}: Inland klein, Front
