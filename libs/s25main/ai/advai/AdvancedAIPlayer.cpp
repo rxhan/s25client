@@ -781,7 +781,7 @@ Situation AdvancedAIPlayer::assessSituation() const
             s.enemyBySea = true;
     }
     // Von einer Kolonie aus geht es womöglich zu Fuß weiter, auch wenn die Heimat selbst abgeschnitten ist
-    if(s.attacksUseful && !s.enemyDistance && P.attackFromColonies != 0 && hasWalkableLandTarget())
+    if(s.attacksUseful && !s.enemyDistance && !s.enemyBySea && P.attackFromColonies != 0 && hasWalkableLandTarget())
         s.enemyDistance = BASE_ATTACKING_DISTANCE;
     s.strengthPercent = strengthPercent();
 
