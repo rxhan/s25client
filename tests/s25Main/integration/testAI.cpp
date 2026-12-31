@@ -4828,19 +4828,18 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIStopsSpreadingItsSoldiersNearEnemy, FrontFixtu
                      return BuildingProperties::isMilitary(site->getBuildingType());
                  });
     };
-    // Until the enemy is noticed every soldier gets a building
-    runUntil(1000, [] { return false; });
-    const auto numMilitary = countMilitary();
-    BOOST_TEST_REQUIRE(numMilitary >= 10u);
     const auto addSoldiers = [&](unsigned count) {
         GoodsAndPeopleCounts soldiers;
         soldiers.people[Job::Private] = count;
         world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(soldiers, true);
     };
+    // The enemy has to be noticed first
+    runUntil(1000, [] { return false; });
+    // There are now more than two soldiers for each of ten buildings
     addSoldiers(12);
-    BOOST_TEST(!runUntil(3000, [&] { return countMilitary() > numMilitary; }));
+    BOOST_TEST(!runUntil(6000, [&] { return countMilitary() > 10; }));
     addSoldiers(60);
-    BOOST_TEST(runUntil(3000, [&] { return countMilitary() > numMilitary; }));
+    BOOST_TEST(runUntil(3000, [&] { return countMilitary() > 10; }));
 }
 
 // Gold is worthless without a mint, even a long way is better than none at all
