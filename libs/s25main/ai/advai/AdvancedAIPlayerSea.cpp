@@ -296,15 +296,19 @@ std::vector<MapPoint> AdvancedAIPlayer::harborSpotsToClaim() const
 {
     std::vector<MapPoint> spots;
     const bool missesHarborToEnemy = !hasHarborToEnemy();
-    const bool onlyForGold = hasHarborOrSite() && !missesHarborToEnemy;
-    if(usefulHarbors_.empty() || (onlyForGold && AIParams::get().goldSeaHarbor < 2)
+    const bool onlyForLand = hasHarborOrSite() && !missesHarborToEnemy;
+    const bool claimsGold = AIParams::get().goldSeaHarbor >= 2;
+    const bool claimsNewLand = AIParams::get().landSeaHarbor >= 2 && !hasHarborToNewLand();
+    if(usefulHarbors_.empty() || (onlyForLand && !claimsGold && !claimsNewLand)
        || (!hasEnemyOnlyBySea() && static_cast<int>(numMilitary()) < AIParams::get().seaMinMilitaryLand))
         return spots;
     for(const HarborId harborId : usefulHarbors_)
     {
         const MapPoint pt = gwb.getHarborPoint(harborId);
         if(!onSameLand(pt, startPositions_[playerId]) || (missesHarborToEnemy && !leadsToEnemy(harborId))
-           || (onlyForGold && (!isFreeHarborSpot(harborId) || !leadsToNeededGold(harborId))))
+           || (onlyForLand
+               && (!isFreeHarborSpot(harborId)
+                   || !((claimsGold && leadsToNeededGold(harborId)) || (claimsNewLand && leadsToNewLand(harborId))))))
             continue;
         if(aii.isOwnTerritory(pt))
         {
@@ -471,6 +475,7 @@ void AdvancedAIPlayer::runSea()
     const AIParams& P = AIParams::get();
     updateEnemyPositions();
     updateCutOffGarrisons();
+    updateHarborsToNewLand();
     clearHarborSpots();
     removeHutsOnHarborSpots();
     clearObstaclesAtHarborSpot();
@@ -868,6 +873,7 @@ bool AdvancedAIPlayer::buildOnHarborSpot()
         BASE_ATTACKING_DISTANCE :
         2 * BASE_ATTACKING_DISTANCE;
     const bool missesHarborToEnemy = !aii.getHarbors().empty() && !hasHarborToEnemy();
+    const bool missesHarborToNewLand = !hasHarborToNewLand();
     for(const HarborId harborId : usefulHarbors_)
     {
         const MapPoint pt = gwb.getHarborPoint(harborId);
@@ -879,15 +885,16 @@ bool AdvancedAIPlayer::buildOnHarborSpot()
             continue;
         // Weitere Häfen auf demselben Land nur mit Abstand, sonst binden sie bloß Material
         const bool isFirstToEnemy = missesHarborToEnemy && leadsToEnemy(harborId);
-        const bool isFirstToGold = !isFirst && leadsToNeededGold(harborId);
-        if(!isFirstToEnemy && !isFirstToGold
+        const bool isFirstToLand =
+          !isFirst && (leadsToNeededGold(harborId) || (missesHarborToNewLand && leadsToNewLand(harborId)));
+        if(!isFirstToEnemy && !isFirstToLand
            && std::any_of(aii.getHarbors().begin(), aii.getHarbors().end(), [&](const nobHarborBuilding* harbor) {
                   return onSameLand(harbor->getPos(), pt) && gwb.calcDistance(harbor->getPos(), pt) < minDistance;
               }))
             continue;
         // Für den ersten Hafen lohnt sich auch eine lange Straße
         if(placeAt(BuildingType::HarborBuilding, pt)
-           || ((isFirst || isFirstToGold) && placeAt(BuildingType::HarborBuilding, pt, false, kLongConnectRadius)))
+           || ((isFirst || isFirstToLand) && placeAt(BuildingType::HarborBuilding, pt, false, kLongConnectRadius)))
             return true;
     }
     return false;
@@ -1016,9 +1023,51 @@ bool AdvancedAIPlayer::leadsToNeededGold(HarborId harborId) const
     });
 }
 
+bool AdvancedAIPlayer::leadsToNewLand(HarborId harborId) const
+{
+    return helpers::contains(harborsToNewLand_, harborId);
+}
+
+bool AdvancedAIPlayer::hasHarborToNewLand() const
+{
+    return helpers::containsIf(
+      aii.getHarbors(), [&](const nobHarborBuilding* harbor) { return leadsToNewLand(harbor->getHarborPosID()); });
+}
+
+void AdvancedAIPlayer::updateHarborsToNewLand()
+{
+    harborsToNewLand_.clear();
+    if(AIParams::get().landSeaHarbor == 0 || aii.getHarbors().empty() || aii.getNumShips() == 0)
+        return;
+    std::vector<HarborId> reachable;
+    for(const nobHarborBuilding* harbor : aii.getHarbors())
+    {
+        if(countShipsAtHarbor(harbor->getHarborPosID()) == 0)
+            continue;
+        for(const HarborId harborId : harborsAcrossSea(harbor->getHarborPosID()))
+        {
+            if(!helpers::contains(reachable, harborId))
+                reachable.push_back(harborId);
+        }
+    }
+    if(helpers::containsIf(reachable, [&](const HarborId harborId) { return colonyValue(harborId) > 0; }))
+        return;
+    std::vector<HarborId> landings;
+    std::copy_if(
+      usefulHarbors_.begin(), usefulHarbors_.end(), std::back_inserter(landings),
+      [&](const HarborId harborId) { return !helpers::contains(reachable, harborId) && colonyValue(harborId) > 0; });
+    std::copy_if(usefulHarbors_.begin(), usefulHarbors_.end(), std::back_inserter(harborsToNewLand_),
+                 [&](const HarborId harborId) {
+                     const std::vector<HarborId> others = harborsAcrossSea(harborId);
+                     return helpers::containsIf(
+                       landings, [&](const HarborId landing) { return helpers::contains(others, landing); });
+                 });
+}
+
 bool AdvancedAIPlayer::needsOwnShipyard(HarborId harborId) const
 {
-    return !canShipsReach(harborId) && (leadsToEnemy(harborId) || leadsToNeededGold(harborId))
+    return !canShipsReach(harborId)
+           && (leadsToEnemy(harborId) || leadsToNeededGold(harborId) || leadsToNewLand(harborId))
            && !helpers::containsIf(positionsOf(BuildingType::Shipyard),
                                    [&](const MapPoint yard) { return isShipyardAtHarbor(yard, harborId); });
 }
@@ -1403,7 +1452,7 @@ void AdvancedAIPlayer::manageShipyards()
             const HarborId harborId = harbor->getHarborPosID();
             const unsigned numShips = countShipsAtHarbor(harborId);
             return ((static_cast<int>(numShips) < P.shipsPerSea && leadsToEnemy(harborId))
-                    || (numShips == 0 && leadsToNeededGold(harborId)))
+                    || (numShips == 0 && (leadsToNeededGold(harborId) || leadsToNewLand(harborId))))
                    && isShipyardAtHarbor(shipyard->getPos(), harborId);
         });
         const bool needShips = !needsBoardsForColonies

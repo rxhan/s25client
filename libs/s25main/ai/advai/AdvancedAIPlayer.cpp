@@ -756,6 +756,7 @@ bool AdvancedAIPlayer::hasTimeForEconomy() const
 
 Situation AdvancedAIPlayer::assessSituation() const
 {
+    const AIParams& P = AIParams::get();
     constexpr unsigned kOreDistance = 50; // weiter entfernte Vorkommen nützen lange nichts
 
     Situation s;
@@ -779,6 +780,9 @@ Situation AdvancedAIPlayer::assessSituation() const
         else if(isReachableBySea(startPositions_[i]))
             s.enemyBySea = true;
     }
+    // Von einer Kolonie aus geht es womöglich zu Fuß weiter, auch wenn die Heimat selbst abgeschnitten ist
+    if(s.attacksUseful && !s.enemyDistance && !s.enemyBySea && P.attackFromColonies != 0 && hasWalkableLandTarget())
+        s.enemyDistance = BASE_ATTACKING_DISTANCE;
     s.strengthPercent = strengthPercent();
 
     RTTR_FOREACH_PT(MapPoint, gwb.getSize())
@@ -3161,7 +3165,10 @@ bool AdvancedAIPlayer::planConnection(MapPoint bldFlag, std::vector<Direction>& 
     const auto* site = gwb.getSpecObj<noBuildingSite>(buildingPos);
     const bool leadsToHarborSpot = newBuilding ? claimsHarborSpot(*newBuilding, buildingPos) :
                                                  site && claimsHarborSpot(site->getBuildingType(), buildingPos);
-    const bool mayUseMilitaryFlag = isHarborOrShipyard
+    // Ein Spähturm steht immer nahe am Militärgebäude, dem er die Ziele zeigt
+    const bool isLookoutTower = newBuilding ? *newBuilding == BuildingType::LookoutTower :
+                                              aii.isBuildingOnNode(buildingPos, BuildingType::LookoutTower);
+    const bool mayUseMilitaryFlag = isHarborOrShipyard || isLookoutTower
                                     || (AIParams::get().roadOverShipyardSpot != 0 && leadsToHarborSpot)
                                     || (AIParams::get().roadsViaOutposts != 0
                                         && (hasIdleArmy() || (!hasRoomForMilitary_ && totalMilitary() < kFewMilitary)));
@@ -3262,8 +3269,12 @@ bool AdvancedAIPlayer::planConnection(MapPoint bldFlag, std::vector<Direction>& 
         if(!aii.findFreePathForNewRoad(bldFlag, pt, &route, &length))
         {
             constexpr unsigned kMaxLength = 20;
-            const unsigned maxLength = mayLackFlags ? kMaxLength : maxShortRoad;
-            isShortRoad = (mayLackFlags || isHarborOrShipyard) && gwb.calcDistance(bldFlag, pt) <= maxLength
+            // Zum Spähturm werden nur einmal Baustoffe getragen, da genügt ein einzelner Träger
+            constexpr unsigned kMaxLengthToLookout = 12;
+            const unsigned maxLengthOther = isLookoutTower ? kMaxLengthToLookout : maxShortRoad;
+            const unsigned maxLength = mayLackFlags ? kMaxLength : maxLengthOther;
+            isShortRoad = (mayLackFlags || isHarborOrShipyard || isLookoutTower)
+                          && gwb.calcDistance(bldFlag, pt) <= maxLength
                           && gwb.getFreePathFinder().findPath(bldFlag, pt, false, maxLength, &route, &length, nullptr,
                                                               makePathConditionRoad(gwb, false));
             if(!isShortRoad)
@@ -3273,9 +3284,15 @@ bool AdvancedAIPlayer::planConnection(MapPoint bldFlag, std::vector<Direction>& 
             continue;
         if(blocksHarborSpot(bldFlag, route) && !findRoadAroundHarborSpots(bldFlag, pt, route, length))
             continue;
+        // Der Weg um die Äcker darf nicht wieder über den Bauplatz führen
+        const std::vector<Direction> routeOverFarmland = route;
+        const unsigned lengthOverFarmland = length;
         avoidFarmland(bldFlag, pt, route, length);
         if(crossesNewBuilding(route))
-            continue;
+        {
+            route = routeOverFarmland;
+            length = lengthOverFarmland;
+        }
         const unsigned maxNon = routeFlaggable(route);
         if(maxNon > 2 && !isShortRoad)
             continue;
@@ -4739,6 +4756,16 @@ std::vector<const nobBaseMilitary*> AdvancedAIPlayer::findLandTargets() const
         }
     }
     return targets;
+}
+
+bool AdvancedAIPlayer::hasWalkableLandTarget() const
+{
+    return helpers::containsIf(findLandTargets(), [&](const nobBaseMilitary* target) {
+        return helpers::containsIf(aii.getMilitaryBuildings(), [&](const nobMilitary* own) {
+            return gwb.calcDistance(own->getPos(), target->getPos()) < BASE_ATTACKING_DISTANCE
+                   && gwb.findHumanPath(own->getFlagPos(), target->getFlagPos(), MAX_ATTACKING_RUN_DISTANCE);
+        });
+    });
 }
 
 std::vector<unsigned> AdvancedAIPlayer::attackerStrengths(const nobBaseMilitary& target) const

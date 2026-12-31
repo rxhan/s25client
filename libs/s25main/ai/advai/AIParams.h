@@ -96,6 +96,9 @@ struct AIParams
     int recallShips = 2; // Schiffe zurückholen, die vor einer fremden Küste liegen und dort die Erkundung verhindern
     // Ohne Goldmine auch an Meeren, hinter denen freies Gold liegt, Hafen und Werft bauen, 2 = Platz dafür erobern
     int goldSeaHarbor = 2;
+    // Auch an Meeren mit freiem Land, wenn die Schiffe sonst keines mehr erreichen, 2 = Platz dafür erobern
+    int landSeaHarbor = 2;
+    int attackFromColonies = 1; // Angreifen, sobald Kolonien an Gegner grenzen, 0 = nur mit Weg von daheim
     int fillFrontOverseas =
       1;                 // Ohne Seeziele die Soldaten von den Häfen an die Front jenseits des Meeres holen, 0 = aus
     int keepHammers = 2; // so viele Hämmer vor dem ersten Schiffsbauer nicht für Geologen verbrauchen, 0 = aus
@@ -556,6 +559,8 @@ private:
         getI("clearBridgehead", p.clearBridgehead);
         getI("recallShips", p.recallShips);
         getI("goldSeaHarbor", p.goldSeaHarbor);
+        getI("landSeaHarbor", p.landSeaHarbor);
+        getI("attackFromColonies", p.attackFromColonies);
         getI("fillFrontOverseas", p.fillFrontOverseas);
         getI("keepHammers", p.keepHammers);
         getI("shipsPerSea", p.shipsPerSea);

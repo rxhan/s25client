@@ -1114,13 +1114,17 @@ struct BridgeheadFixture : ShipAndHarborsReadyFixture<2>
         });
     }
 
-    nobMilitary* occupy(const MapPoint pos, const BuildingType type, const unsigned char player)
+    nobMilitary* occupy(const MapPoint pos, const BuildingType type, const unsigned char player,
+                        const unsigned numSoldiers = 1, const unsigned rank = 0)
     {
         auto* bld =
           static_cast<nobMilitary*>(BuildingFactory::createBuilding(world, type, pos, player, Nation::Romans));
-        auto& soldier = world.addFigure(pos, std::make_unique<nofPassiveSoldier>(pos, player, bld, bld, 0));
-        world.getPlayer(player).increaseInventoryJob(soldier.getJobType(), 1);
-        soldier.walkToGoal();
+        for(unsigned i = 0; i < numSoldiers; i++)
+        {
+            auto& soldier = world.addFigure(pos, std::make_unique<nofPassiveSoldier>(pos, player, bld, bld, rank));
+            world.getPlayer(player).increaseInventoryJob(soldier.getJobType(), 1);
+            soldier.walkToGoal();
+        }
         return bld;
     }
 
@@ -1185,7 +1189,8 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAISendsSoldiersFromCoastToFrontOverseas, Bridgeh
             enemyPos = pt;
     }
     BOOST_TEST_REQUIRE(enemyPos.isValid());
-    occupy(enemyPos, BuildingType::Barracks, curPlayer + 1);
+    // Strong enough to hold the building
+    occupy(enemyPos, BuildingType::Barracks, curPlayer + 1, 2, 4);
     BOOST_TEST_REQUIRE((bridgehead->getFrontierDistance() == FrontierDistance::Near));
     constexpr unsigned coastSetting = 6;
     const GamePlayer& player = world.getPlayer(curPlayer);
@@ -2802,6 +2807,70 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsShipyardAtSeaWithGold, GoldInInnerSeaFix
     addHarbor(innerPos);
     world.initAfterLoad();
     BOOST_TEST(runUntilSite(5000, BuildingType::Shipyard));
+}
+
+namespace {
+/// Only the inner sea leads to free land. There is no gold anywhere, so just the land counts
+struct LandInInnerSeaFixture : GoldInInnerSeaFixture
+{
+    LandInInnerSeaFixture()
+    {
+        const MapPoint islandPos = world.getHarborPoint(HarborId(5));
+        for(const MapPoint pt : world.getPointsInRadiusWithCenter(islandPos, 8))
+            world.setResource(pt, Resource());
+    }
+};
+} // namespace
+
+// No ship reaches land for another colony, so one more harbor is useful although there is one on the same land
+BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsHarborAtSeaWithFreeLand, LandInInnerSeaFixture)
+{
+    BOOST_TEST(runUntilSite(5000, BuildingType::HarborBuilding));
+    BOOST_TEST(world.getSpecObj<noBuildingSite>(innerPos));
+}
+
+BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsShipyardAtSeaWithFreeLand, LandInInnerSeaFixture)
+{
+    addHarbor(innerPos);
+    world.initAfterLoad();
+    BOOST_TEST(runUntilSite(5000, BuildingType::Shipyard));
+}
+
+// No land route leads from home to the enemy, but the colony next to them has enough soldiers
+BOOST_FIXTURE_TEST_CASE(AdvancedAIAttacksFromColony, FewMilitaryBuildingsFixture)
+{
+    // Otherwise the enemy could be reached by sea
+    ggs.setSelection(AddonId::SEA_ATTACK, 2);
+    const auto water = world.getNode(MapPoint(0, 0)).t1;
+    for(const MapCoord y : {hqPos.y + 10, hqPos.y + 11, hqPos.y + 12})
+    {
+        for(MapPoint pt(0, y); pt.x < world.getWidth(); ++pt.x)
+            world.getNodeWriteable(pt).t1 = world.getNodeWriteable(pt).t2 = water;
+    }
+    const auto addBuilding = [&](const MapPoint pos, const unsigned char player, const unsigned numSoldiers) {
+        auto* bld = static_cast<nobMilitary*>(
+          BuildingFactory::createBuilding(world, BuildingType::Watchtower, pos, player, Nation::Romans));
+        const unsigned rank = player == curPlayer ? 4 : 0;
+        for(unsigned i = 0; i < numSoldiers; i++)
+        {
+            auto& soldier = world.addFigure(pos, std::make_unique<nofPassiveSoldier>(pos, player, bld, bld, rank));
+            world.getPlayer(player).increaseInventoryJob(soldier.getJobType(), 1);
+            soldier.walkToGoal();
+        }
+        return bld;
+    };
+    const MapPoint colonyPos = world.makeMapPoint(hqPos + Position(-6, 28));
+    const MapPoint enemyPos = world.makeMapPoint(hqPos + Position(6, 28));
+    addBuilding(colonyPos, curPlayer, 6);
+    const nobMilitary* enemyBld = addBuilding(enemyPos, curPlayer + 1, 1);
+    GoodsAndPeopleCounts goods;
+    goods[Job::General] = 20;
+    world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
+    world.initAfterLoad();
+    world.setVisibility(enemyPos, curPlayer, Visibility::Visible);
+    BOOST_TEST_REQUIRE(!world.findHumanPath(world.getPlayer(curPlayer).getHQPos(), colonyPos, 100));
+    runUntil(5000, [&] { return enemyBld->isUnderAttack(); });
+    BOOST_TEST(enemyBld->isUnderAttack());
 }
 
 // Nobody can walk to the enemy, but a catapult can reach the building
