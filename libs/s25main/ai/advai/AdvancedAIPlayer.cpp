@@ -4045,10 +4045,10 @@ void AdvancedAIPlayer::relocateSoldiers()
     for(const nobMilitary* mb : aii.getMilitaryBuildings())
     {
         const FrontierDistance frontier = mb->getFrontierDistance();
-        if(mb->isNewBuilt()
-           || (frontier != FrontierDistance::Far && !(mayLeaveCoast && frontier == FrontierDistance::Harbor))
-           || !mb->isDemolitionAllowed() || mb->isUnderAttack() || mb->getPos() == upgradeBldPos_
-           || isPromotionHub(mb->getPos()))
+        const bool isHinterland =
+          frontier == FrontierDistance::Far || (mayLeaveCoast && frontier == FrontierDistance::Harbor);
+        if(mb->isNewBuilt() || !isHinterland || !mb->isDemolitionAllowed() || mb->isUnderAttack()
+           || mb->getPos() == upgradeBldPos_ || isPromotionHub(mb->getPos()))
             continue;
         const std::optional<int> loss = landLostWithout(*mb, leadsToOre ? buildingCost : 0);
         if(loss && (!cheapest || *loss < lowestLoss))
