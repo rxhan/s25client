@@ -1543,11 +1543,22 @@ unsigned AdvancedAIPlayer::bridgeheadBuildings(HarborId harborId) const
     return enemyNearby ? numOwn : 0;
 }
 
+bool AdvancedAIPlayer::hasCutOffGarrisonNearby(const MapPoint spot) const
+{
+    // Solange Angriffe gelingen, kommt der Nachschub mit den Angreifern
+    const int stuckGF = AIParams::get().secondBridgeheadGF;
+    return stuckGF > 0 && currentGF_ > lastAttackGF_ + stuckGF
+           && helpers::containsIf(cutOffGarrisons_, [&](const MapPoint pos) {
+                  return gwb.calcDistance(pos, spot) < BASE_ATTACKING_DISTANCE && onSameLand(pos, spot);
+              });
+}
+
 bool AdvancedAIPlayer::isNextToHarbor(const nobHarborBuilding& harbor, MapPoint spot) const
 {
-    // Auf dem eigenen Land kann eine eroberte Gegend auch weitab vom eigenen Wegenetz liegen
+    // Auf dem eigenen Land kann eine eroberte Gegend auch weitab vom eigenen Wegenetz liegen, jenseits des Meeres auch
+    // weitab vom ersten Hafen
     return onSameLand(harbor.getPos(), spot)
-           && (!onSameLand(spot, startPositions_[playerId])
+           && ((!onSameLand(spot, startPositions_[playerId]) && !hasCutOffGarrisonNearby(spot))
                || gwb.calcDistance(harbor.getPos(), spot) < BASE_ATTACKING_DISTANCE);
 }
 
@@ -1594,10 +1605,11 @@ int AdvancedAIPlayer::colonyValue(HarborId harborId) const
     // Wo schon ein Hafen in der Nähe steht oder das Land zu Fuß zu haben ist, lohnt sich keine Kolonie. Ein Hafen im
     // Bau geht vielleicht noch verloren, deshalb zählt er nur direkt nebenan
     constexpr unsigned kSiteRadius = 2 * HARBOR_RADIUS;
+    const unsigned harborDistance =
+      hasCutOffGarrisonNearby(spot) ? BASE_ATTACKING_DISTANCE : 2 * BASE_ATTACKING_DISTANCE;
     if(onSameLand(spot, startPositions_[playerId])
        || helpers::containsIf(positionsOf(BuildingType::HarborBuilding), [&](const MapPoint harborPos) {
-              const unsigned minDistance =
-                gwb.getSpecObj<nobHarborBuilding>(harborPos) ? 2 * BASE_ATTACKING_DISTANCE : kSiteRadius;
+              const unsigned minDistance = gwb.getSpecObj<nobHarborBuilding>(harborPos) ? harborDistance : kSiteRadius;
               return onSameLand(harborPos, spot) && gwb.calcDistance(harborPos, spot) < minDistance;
           }))
         return 0;
