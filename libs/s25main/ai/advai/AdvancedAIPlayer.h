@@ -807,6 +807,8 @@ private:
     void updateCutOffGarrisons();
     /// Ob der Hafen den Hafenplatz spot schon überflüssig macht
     bool isNextToHarbor(const nobHarborBuilding& harbor, MapPoint spot) const;
+    /// Stehen in der Nähe eigene Militärgebäude ohne Straße zu einem Lager?
+    bool hasCutOffGarrisonNearby(MapPoint spot) const;
     /// Alle Hafenplätze an diesem Meer
     std::vector<HarborId> harborsAtSea(SeaId seaId) const;
     /// Hafenplätze am selben Meer, ohne harborId selbst

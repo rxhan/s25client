@@ -435,7 +435,9 @@ struct AIParams
     int seaStrengthPct = 150; // wie attackStrengthPct, mit Reserve: Nachschub kommt nur per Schiff
     int seaAidPct = 100;      // so viel zählen Verteidiger, die aus Nachbargebäuden zu Hilfe kommen, 0 = gar nicht
     int bridgeheadHarbor = 1; // 1 = Hafen auf erobertem Land jenseits des Meers bauen, für Nachschub (Default), 0 = aus
-    int minColonyValue = 60;  // so viele freie Bauplätze (Gold zählt mehr) braucht eine Kolonie
+    int secondBridgeheadGF =
+      6000; // ... so lange ohne Angriff auch einen weiteren, wenn vom ersten keine Straße zur Front führt, 0 = nie
+    int minColonyValue = 60; // so viele freie Bauplätze (Gold zählt mehr) braucht eine Kolonie
 
     // Militär-Schieberegler (8 Werte). Maxima lt. MILITARY_SETTINGS_SCALE:
     // {10,5,5,5,8,8,8,8}. Alle 8 optimiert; [4]=Inland klein (Auslagerung an Front),
@@ -885,6 +887,7 @@ private:
         getI("seaStrengthPct", p.seaStrengthPct);
         getI("seaAidPct", p.seaAidPct);
         getI("bridgeheadHarbor", p.bridgeheadHarbor);
+        getI("secondBridgeheadGF", p.secondBridgeheadGF);
         getI("minColonyValue", p.minColonyValue);
         for(int i = 0; i < 8; ++i)
             getI(("mil" + std::to_string(i)).c_str(), p.milSettings[i]);

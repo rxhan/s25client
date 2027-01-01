@@ -2860,6 +2860,31 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIHoldsCapturedBuildingOverseas, AttackersAtHarb
     BOOST_TEST(minTroops == 3u);
 }
 
+// Without a road from the first harbor nobody can help the soldiers in a conquered building farther away
+BOOST_FIXTURE_TEST_CASE(AdvancedAIFoundsSecondBridgeheadHarbor, AttackersAtHarborFixture)
+{
+    separateEnemy();
+    const MapPoint firstHarbor = world.getHarborPoint(HarborId(8));
+    const MapPoint secondHarbor = world.getHarborPoint(HarborId(6));
+    BOOST_TEST_REQUIRE(world.calcDistance(firstHarbor, secondHarbor) < 2 * BASE_ATTACKING_DISTANCE);
+    BOOST_TEST_REQUIRE(
+      BuildingFactory::createBuilding(world, BuildingType::HarborBuilding, firstHarbor, curPlayer, Nation::Romans));
+    addTower(world.makeMapPoint(secondHarbor + Position(-5, 7)), curPlayer, 4, 1, BuildingType::Guardhouse);
+    world.initAfterLoad();
+    addShip(world.makeMapPoint(outerPos - Position(0, 4)));
+    GoodsAndPeopleCounts goods;
+    goods[GoodType::Boards] = 20;
+    goods[GoodType::Stones] = 20;
+    goods[Job::Builder] = 2;
+    world.getSpecObj<nobBaseWarehouse>(outerPos)->addToInventory(goods, true);
+    // More land at the first harbor could be connected by a road
+    for(const BuildingType type : BuildingProperties::militaryBldTypes)
+        world.getPlayer(curPlayer).disableBuilding(type);
+    const auto hasHarbor = [&] { return world.getSpecObj<nobHarborBuilding>(secondHarbor) != nullptr; };
+    runUntil(20000, hasHarbor);
+    BOOST_TEST(hasHarbor());
+}
+
 // The garrison of a harbor is unknown, the estimate for it already covers a few defenders next to it
 BOOST_FIXTURE_TEST_CASE(AdvancedAIAttacksHarborWithFewDefendersOfNeighbors, AttackersAtHarborFixture)
 {
