@@ -90,7 +90,8 @@ private:
     void calcWalkDistances();
     /// Schritte zu Fuß von den Startpunkten zu jedem Feld, UINT_MAX = nicht erreichbar
     std::vector<unsigned> walkDistancesFrom(std::vector<MapPoint> queue) const;
-    /// Schritte zum nächsten bekannten Land eines Gegners, sonst zu seinem Startplatz
+    /// Schritte zum nächsten bekannten Land eines Gegners, sonst zu seinem Startplatz oder, wenn der
+    /// verloren ist, zu seinem übrigen Land
     std::vector<unsigned> walkDistancesToEnemy() const;
     /// Laufweg je Feld zum nächsten Gold, das noch niemandem gehört
     std::vector<unsigned> walkDistancesToFreeOre(AIResource ore) const;
@@ -403,6 +404,9 @@ private:
     void saveMaterialForSawmill();
     /// Verteilt etwas Baumaterial auf ein zweites Lager, damit mit dem größten nicht alles verloren geht
     void spreadBuildingMaterial();
+    /// Liegt das Material weit hinter der Front, wartet dort jede Baustelle lange darauf: Welches Lager soll es
+    /// sammeln?
+    void chooseFrontWarehouse();
 
     // ---- Aufgeschobene Anbindung (korrekte Reihenfolge!) ----
     // Gebäude werden zuerst platziert; die Straße wird ERST gebaut, wenn die
@@ -1105,6 +1109,9 @@ private:
     std::vector<MapPoint> startPositions_; ///< je Spieler, auch nach Verlust des HQ
     std::vector<MapPoint> enemyPositions_; ///< je Spieler: start oder, wenn der verloren ist, übriges Land
     unsigned nextEnemyPositionsGF_ = 0;
+    MapPoint frontWarehouse_ = MapPoint::invalid(); // sammelt bis frontStockUntilGF_ Bretter und Steine
+    unsigned frontStockUntilGF_ = 0;
+    unsigned nextFrontStockGF_ = 0;
     std::vector<MapPoint> cutOffGarrisons_;
     unsigned explorationStartGF_ = 0;
     OpeningPlan openingPlan_;

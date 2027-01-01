@@ -4394,6 +4394,44 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIAdvancesWithoutAttacksForLong, FrontFixture)
     BOOST_TEST(runUntil(3000, addsMilitary));
 }
 
+// The last buildings of an enemy may be far away from its destroyed headquarters
+BOOST_FIXTURE_TEST_CASE(AdvancedAIAdvancesToLastLandOfEnemy, FrontFixture)
+{
+    const unsigned enemy = curPlayer + 1;
+    const MapPoint lastEnemyPos = world.makeMapPoint(hqPos - Position(0, 22));
+    addMilitary(BuildingType::Barracks, lastEnemyPos, enemy, 2, 0);
+    // The AI knows where every player started
+    runUntil(1, [] { return true; });
+    world.destroyNO(world.getPlayer(enemy).getHQPos());
+    BOOST_TEST_REQUIRE(!world.getPlayer(enemy).isDefeated());
+    // Too few soldiers for more buildings which don't lead to the enemy
+    constexpr int numBuildings = 14;
+    constexpr int spacing = 3;
+    for(const int x : {-4 * spacing, 4 * spacing})
+        addMilitary(BuildingType::Fortress, world.makeMapPoint(hqPos + Position(x, 0)), curPlayer, 1, 0);
+    for(int i = -numBuildings / 2; i <= numBuildings / 2; i++)
+    {
+        const MapPoint pos = world.makeMapPoint(hqPos + Position(i * spacing, 0));
+        if(!world.getSpecObj<noBuilding>(pos))
+            addMilitary(BuildingType::Barracks, pos, curPlayer, 0, 0);
+        if(i > -numBuildings / 2)
+            connectEastwards(world.makeMapPoint(pos - Position(spacing, 0)), spacing);
+    }
+    world.getPlayer(curPlayer).increaseInventoryJob(Job::Private, numBuildings + 1);
+    const noBuildingSite* site = nullptr;
+    const auto addsMilitary = [&] {
+        for(const noBuildingSite* curSite : world.getPlayer(curPlayer).getBuildingRegister().getBuildingSites())
+            if(BuildingProperties::isMilitary(curSite->getBuildingType()))
+                site = curSite;
+        return site != nullptr;
+    };
+    elapsedGFs = 100000;
+    BOOST_TEST_REQUIRE(!runUntil(5000, addsMilitary));
+    elapsedGFs = 150000;
+    BOOST_TEST_REQUIRE(runUntil(3000, addsMilitary));
+    BOOST_TEST(world.calcDistance(site->getPos(), lastEnemyPos) <= 16u);
+}
+
 namespace {
 /// The enemy in the west can be reached and is too strong, while the own garrison there is not complete
 struct WeakFrontFixture : HinterlandAtSeaFixture
@@ -5429,6 +5467,31 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpForesterWhereItClearsForest, CutOffLand
     runUntilConnected(25000);
     const auto* forester = world.getSpecObj<noBuilding>(foresterPos);
     BOOST_TEST((!forester || forester->getBuildingType() != BuildingType::Forester));
+}
+
+// From the headquarters every board takes ages to get to a building site at the front
+BOOST_FIXTURE_TEST_CASE(AdvancedAIStocksWarehouseAtFront, FrontFixture)
+{
+    for(const int distance : {14, 28, 42})
+        addMilitary(BuildingType::Fortress, world.makeMapPoint(hqPos + Position(distance, 4)), curPlayer, 2, 0);
+    constexpr unsigned distanceToStorehouse = 44;
+    const MapPoint storehousePos = world.makeMapPoint(hqPos + Position(distanceToStorehouse, 0));
+    auto* storehouse = static_cast<nobBaseWarehouse*>(
+      BuildingFactory::createBuilding(world, BuildingType::Storehouse, storehousePos, curPlayer, Nation::Romans));
+    BOOST_TEST_REQUIRE(storehouse);
+    // With many carriers
+    for(unsigned x = 0; x < distanceToStorehouse; x += 2)
+        connectEastwards(world.makeMapPoint(hqPos + Position(x, 0)), 2);
+    BOOST_TEST_REQUIRE(storehouse->getFlag()->getRoute(Direction::West));
+    GoodsAndPeopleCounts goods;
+    // Enough as a reserve in case of a lost headquarters
+    goods.goods[GoodType::Boards] = goods.goods[GoodType::Stones] = 25;
+    storehouse->addToInventory(goods, true);
+    goods.goods[GoodType::Boards] = 500;
+    goods.people[Job::General] = 30;
+    world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
+    world.initAfterLoad();
+    BOOST_TEST(runUntil(10000, [&] { return storehouse->getNumRealWares(GoodType::Boards) >= 50u; }));
 }
 
 // Soldiers in a warehouse without a connection to the others would never get to the front

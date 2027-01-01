@@ -106,6 +106,7 @@ struct AIParams
     int shipsPerSea = 2;      // so viele Schiffe auf jedem Meer zum Gegner, Angriffe nur mit Schiff dort, 0 = aus
     int concentrateOverseas = 1;   // Hinterland auch dann räumen, wenn die Front jenseits des Meeres liegt
     int harmlessStrengthPct = 400; // ab dieser Übermacht hält kein fremder Hafen mehr Soldaten daheim fest, 0 = aus
+    int frontStock = 30;           // so viele Bretter und Steine ins Lager an einer fernen Front bringen, 0 = aus
     int reserveStock = 8;          // so viele Bretter und Steine auch in einem zweiten Lager halten, 0 = aus
     int replaceLastSawmill = 1;    // Bretter zuerst in ein neues Sägewerk, wenn fast alle verloren sind
     int woodScarce = 10;      // bei weniger Holz in Aussicht zählt für Holzfäller und Förster nicht mehr der Weg
@@ -203,6 +204,7 @@ struct AIParams
     int fillMidGarrisons = 1;     // dann auch Gebäude in Angriffsreichweite des Gegners voll besetzen
     int connectFront = 1;      // auch eroberte Gebäude an der Front ans Wegenetz anschließen, 0 = nur im Hinterland
     int advanceToEnemy = 1;    // dann neue Militärgebäude in Richtung des Gegners bauen
+    int seekLastLand = 1;      // ... nach dem Verlust seines Hauptquartiers zum übrigen Land, 0 = aus
     int targetAccessGF = 2400; // ... und bis zu seinen Gebäuden, wenn sie so lange keiner erreicht, 0 = nur zur Grenze
     int advanceOverHarborSpots = 1; // ... und dafür auch Plätze für weitere Häfen hergeben
     int longRoadsToEnemy = 1;       // ... und dorthin auch lange Straßen
@@ -579,6 +581,7 @@ private:
         getI("shipsPerSea", p.shipsPerSea);
         getI("harmlessStrengthPct", p.harmlessStrengthPct);
         getI("concentrateOverseas", p.concentrateOverseas);
+        getI("frontStock", p.frontStock);
         getI("reserveStock", p.reserveStock);
         getI("woodScarce", p.woodScarce);
         getI("woodReserve", p.woodReserve);
@@ -674,6 +677,7 @@ private:
         getI("fillMidGarrisons", p.fillMidGarrisons);
         getI("connectFront", p.connectFront);
         getI("advanceToEnemy", p.advanceToEnemy);
+        getI("seekLastLand", p.seekLastLand);
         getI("advanceOverHarborSpots", p.advanceOverHarborSpots);
         getI("longRoadsToEnemy", p.longRoadsToEnemy);
         getI("openPassages", p.openPassages);

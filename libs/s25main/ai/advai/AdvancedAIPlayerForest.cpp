@@ -1222,11 +1222,57 @@ void AdvancedAIPlayer::saveMaterialForSawmill()
     }
 }
 
+void AdvancedAIPlayer::chooseFrontWarehouse()
+{
+    const unsigned wantedStock = static_cast<unsigned>(std::max(0, AIParams::get().frontStock));
+    // Was unterwegs ist, zählt noch nicht zum Bestand. Erst wenn es angekommen ist, darf mehr kommen
+    constexpr unsigned kIntervalGF = 12000;
+    if(wantedStock == 0 || currentGF_ < nextFrontStockGF_)
+        return;
+    frontWarehouse_ = MapPoint::invalid();
+    constexpr unsigned kRetryGF = 1000;
+    nextFrontStockGF_ = currentGF_ + kRetryGF;
+    if(hasEnemyOnlyBySea() || !isSuperior())
+        return;
+    const auto& warehouses = aii.getStorehouses();
+    const auto numBoards = [](const nobBaseWarehouse* wh) { return wh->getNumRealWares(GoodType::Boards); };
+    const auto largest = std::max_element(warehouses.begin(), warehouses.end(), [&](const auto* lhs, const auto* rhs) {
+        return numBoards(lhs) < numBoards(rhs);
+    });
+    if(largest == warehouses.end() || numBoards(*largest) < 4 * wantedStock)
+        return;
+    const std::vector<unsigned> enemyDistances = walkDistancesToEnemy();
+    // Nur wenn der Weg vom großen Lager wirklich lang ist
+    constexpr unsigned kMinAdvantage = 40;
+    unsigned closest = enemyDistances[gwb.getIdx((*largest)->getFlagPos())];
+    if(closest == UINT_MAX || closest <= kMinAdvantage)
+        return;
+    closest -= kMinAdvantage;
+    const nobBaseWarehouse* best = nullptr;
+    for(const nobBaseWarehouse* wh : warehouses)
+    {
+        const unsigned distance = enemyDistances[gwb.getIdx(wh->getFlagPos())];
+        if(distance < closest && isFlagConnected(wh->getFlagPos()))
+        {
+            closest = distance;
+            best = wh;
+        }
+    }
+    if(!best || numBoards(best) >= wantedStock)
+        return;
+    frontWarehouse_ = best->getPos();
+    // Jedes Lager bestellt alle 80 GF nur eine Ware, egal wie viele Sorten es sammelt
+    constexpr unsigned kOrderGF = 80;
+    frontStockUntilGF_ = currentGF_ + 2 * wantedStock * kOrderGF;
+    nextFrontStockGF_ = currentGF_ + kIntervalGF;
+}
+
 void AdvancedAIPlayer::spreadBuildingMaterial()
 {
     const unsigned reserve = static_cast<unsigned>(std::max(0, AIParams::get().reserveStock));
     if(reserve == 0)
         return;
+    chooseFrontWarehouse();
     // Häfen brauchen das Material selbst, für Schiffe und Expeditionen
     const bool isAllowed = !hasEnemyOnlyBySea() && total(BuildingType::HarborBuilding) == 0;
     for(const GoodType good : {GoodType::Boards, GoodType::Stones})
@@ -1246,10 +1292,15 @@ void AdvancedAIPlayer::spreadBuildingMaterial()
                               && largest->getNumRealWares(good) >= 4 * reserve;
         for(const nobBaseWarehouse* wh : aii.getStorehouses())
         {
-            if(wh->getBuildingType() == BuildingType::HarborBuilding)
+            const bool isAtFront = frontWarehouse_.isValid() && wh->getPos() == frontWarehouse_;
+            if(wh->getBuildingType() == BuildingType::HarborBuilding && !isAtFront)
                 continue;
-            const InventorySetting desired =
-              isNeeded && wh == second ? InventorySetting(EInventorySetting::Collect) : InventorySetting();
+            const bool fillsFront =
+              isAtFront && currentGF_ < frontStockUntilGF_
+              && largest->getNumRealWares(good) >= static_cast<unsigned>(AIParams::get().frontStock);
+            const InventorySetting desired = fillsFront || (isNeeded && wh == second) ?
+                                               InventorySetting(EInventorySetting::Collect) :
+                                               InventorySetting();
             if(wh->getInventorySetting(good) != desired)
                 aii.SetInventorySetting(wh->getPos(), good, desired);
         }
