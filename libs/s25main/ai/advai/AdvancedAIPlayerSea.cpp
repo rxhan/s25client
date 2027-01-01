@@ -1604,6 +1604,7 @@ int AdvancedAIPlayer::colonyValue(HarborId harborId) const
     if(numOwn > 0)
         return kBridgeheadValue + static_cast<int>(numOwn);
     int value = 0;
+    const bool wantsCoal = lacksCoalOverseas();
     for(const MapPoint pt : collectPoints(spot, HARBOR_RADIUS + 6))
     {
         if(gwb.getNode(pt).owner != 0 || !onSameLand(pt, spot))
@@ -1612,6 +1613,8 @@ int AdvancedAIPlayer::colonyValue(HarborId harborId) const
             ++value;
         if(aii.getResourceRating(pt, AIResource::Gold) > 0)
             value += kGoldValue;
+        if(wantsCoal && isFreeCoal(pt))
+            value += AIParams::get().colonyCoal;
     }
     return value >= AIParams::get().minColonyValue ? value : 0;
 }

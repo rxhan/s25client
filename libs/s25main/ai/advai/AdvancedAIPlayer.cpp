@@ -4182,6 +4182,19 @@ std::vector<MapPoint> AdvancedAIPlayer::coalFieldsToClaim() const
     return fields;
 }
 
+bool AdvancedAIPlayer::lacksCoalOverseas() const
+{
+    const AIParams& P = AIParams::get();
+    return P.colonyCoal > 0 && total(BuildingType::Ironsmelter) > 0 && hasEnemyOnlyBySea()
+           && total(BuildingType::CoalMine) + mineableSpots(AIResource::Coal) < total(BuildingType::Ironsmelter);
+}
+
+bool AdvancedAIPlayer::isFreeCoal(const MapPoint pt) const
+{
+    return gwb.getNode(pt).owner == 0 && aii.getResourceRating(pt, AIResource::Coal) > 0
+           && aii.getBuildingQualityAnyOwner(pt) == BuildingQuality::Mine;
+}
+
 /// So weit beansprucht ein Militärgebäude Land
 static unsigned milClaimRadius(const BuildingType bt)
 {
@@ -4230,7 +4243,8 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
     const bool onlyOverseas = !isOpeningBuilding && isFrontOverseas();
     // Kommt der Gegner nur per Schiff, braucht das eigene Land weniger Wachen als die Waffenschmieden Kohle
     const std::vector<MapPoint> freeCoal = isOpeningBuilding ? std::vector<MapPoint>{} : coalFieldsToClaim();
-    if(denseEnough && !advance && !advanceOverseas && freeCoal.empty())
+    const bool wantsColonyCoal = !isOpeningBuilding && lacksCoalOverseas();
+    if(denseEnough && !advance && !advanceOverseas && freeCoal.empty() && !wantsColonyCoal)
         return false;
     const bool anyLandForCoal = !freeCoal.empty() && hasEnemyOnlyBySea();
     const std::vector<unsigned> enemyDistances = advance ? walkDistancesToEnemy() : std::vector<unsigned>();
@@ -4373,6 +4387,12 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
                                     && (AIParams::get().claimFirstGold >= 2 || total(BuildingType::IronMine) > 0));
     const int goldWeight =
       claimsFirstOre || (missesGoldLand && goldMinesForPrivates() > 0) ? AIParams::get().goldLandWeight : 0;
+    // Auch die reichste Kolonie nützt nichts, wenn die Kohle knapp außerhalb ihrer Grenze liegt
+    const auto numFreeCoal = [&](MapPoint p, unsigned radius) {
+        const auto points = collectPoints(p, radius);
+        return static_cast<int>(
+          std::count_if(points.begin(), points.end(), [&](const MapPoint pt) { return isFreeCoal(pt); }));
+    };
     auto numCoalFields = [&](MapPoint p, unsigned radius) {
         return static_cast<int>(std::count_if(freeCoal.begin(), freeCoal.end(),
                                               [&](MapPoint coal) { return gwb.calcDistance(p, coal) <= radius; }));
@@ -4542,6 +4562,7 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
                 const bool approachesHarborSpot = harborApproach >= kMinHarborApproach;
                 const bool inColony = !colonies.empty() && walkDistances_[gwb.getIdx(pt)] == UINT_MAX;
                 const int coalFields = inColony ? 0 : numCoalFields(pt, claimR);
+                const int colonyCoal = inColony && wantsColonyCoal ? numFreeCoal(pt, claimR) : 0;
                 // Neben Bergen ist oft nur an wenigen Stellen Platz: Dann genügt der Mindestabstand der Spielregeln
                 const int goldLandValue = goldWeight > 0 ? goldValue(pt, claimR) : 0;
                 const int goldProgress = inColony ? 0 : goldApproach(pt);
@@ -4557,7 +4578,8 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
                     minD = std::min(minD, gwb.calcDistance(pt, mp));
                 const unsigned enemyDistance = advance ? enemyDistances[gwb.getIdx(pt)] : UINT_MAX;
                 const bool atSpearhead = advance && !inColony && (enemyDistance <= maxEnemyDistance || closesGap);
-                if(denseEnough && !atSpearhead && !(inColony ? advanceOverseas : anyLandForCoal || coalFields > 0))
+                if(denseEnough && !atSpearhead
+                   && !(inColony ? advanceOverseas || colonyCoal > 0 : anyLandForCoal || coalFields > 0))
                     continue;
                 if(onlyOverseas && !inColony && !claimsScarceSpot)
                     continue;
@@ -4592,7 +4614,7 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
                   + goldProgress * AIParams::get().goldApproachWeight + coalFields * AIParams::get().coalLandWeight
                   + (claimsHarborSpot ? AIParams::get().harborSpotWeight : 0)
                   + (approachesHarborSpot ? static_cast<int>(harborApproach) * kHarborApproachWeight : 0)
-                  + (inColony ? AIParams::get().colonyWeight : 0)
+                  + (inColony ? AIParams::get().colonyWeight : 0) + colonyCoal * AIParams::get().colonyCoal
                   + (advanceOverseas && inColony && bordersEnemy(pt, claimR) ? kAdvanceBonus : 0);
                 int score = frontier * 8 - dist - sectorPenalty - indirectPenalty + landValue;
                 // Eine geschlossene Lücke bringt Soldaten in alle Gebäude dahinter, das geht vor

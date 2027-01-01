@@ -568,6 +568,10 @@ private:
     /// Freie Kohle auf der eigenen Insel, wenn die im eigenen Land bald ausgeht. Leer, wenn der Gegner zu
     /// Fuß kommen kann und das neue Land verteidigt werden müsste
     std::vector<MapPoint> coalFieldsToClaim() const;
+    /// Geht die Kohle im eigenen Land zu Ende, sodass Kolonien mit Kohle mehr wert sind?
+    bool lacksCoalOverseas() const;
+    /// Gehört das Kohlefeld niemandem und passt ein Bergwerk darauf?
+    bool isFreeCoal(MapPoint pt) const;
     /// Ob Gold auf Inseln zurücksteht, weil Eisenerz ohne Kohle liegen bleibt: Ohne Waffen kommen keine
     /// Soldaten nach, die Münzen befördern könnten
     bool goldYieldsToCoal() const;
