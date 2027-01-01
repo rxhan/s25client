@@ -402,6 +402,9 @@ struct AIParams
     int shipSpotsAtYard = 3;    // so viele freie Uferplätze braucht eine Werft am Hafen in Reichweite, 0 = beliebig
     int harborSpotWeight = 80;  // Zuschlag für Militärgebäude, die den ersten Hafenplatz einnehmen
     int colonyWeight = 60;      // Zuschlag für Militärgebäude in Kolonien, sonst bleiben sie beim Hafen stehen
+    int harborToEnemyFirst = 1; // Auch der erste Hafen am Meer des Gegners wartet nicht auf übrige Steine, 0 = aus
+    int fellForApproach = 1;   // Wald auch vor Plätzen roden, die weit vor dem Hafenplatz näher heranführen, 0 = aus
+    int manNewHarbor = 1;      // Die Besatzung daneben zieht in einen neuen Hafen dicht am Gegner um, 0 = aus
     int fellForCoal = 1;       // Wald vor Plätzen für Kohlebergwerke roden, wenn den Schmelzen welche fehlen, 0 = aus
     int fellForGarrisons = 1;  // Wald zwischen einem Hafen in Übersee und eroberten Gebäuden roden, 0 = aus
     int slowRoadsOverseas = 1; // Straßen ohne Platz für Fahnen zu eroberten Gebäuden in Übersee, 0 = aus
@@ -863,6 +866,9 @@ private:
         getI("fellAtFullLandGF", p.fellAtFullLandGF);
         getI("slowRoadsOverseas", p.slowRoadsOverseas);
         getI("slowRoadsToCoal", p.slowRoadsToCoal);
+        getI("harborToEnemyFirst", p.harborToEnemyFirst);
+        getI("fellForApproach", p.fellForApproach);
+        getI("manNewHarbor", p.manNewHarbor);
         getI("fellForCoal", p.fellForCoal);
         getI("fellForGarrisons", p.fellForGarrisons);
         getI("colonyGuard", p.colonyGuard);

@@ -42,6 +42,7 @@
 #include "rttr/test/testHelpers.hpp"
 #include <boost/test/unit_test.hpp>
 #include <array>
+#include <functional>
 #include <iterator>
 #include <set>
 
@@ -2504,8 +2505,14 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIReplacesSiteBySawmillOnSmallIsland, SmallIslan
     BOOST_TEST(hasSiteOrBuilding(BuildingType::Sawmill));
 }
 
-// The enemy lives at the outer sea, so a harbor at the inner sea is of no use against them
-BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsHarborAtSeaOfEnemy, SeaWorldWithGCExecution<2>)
+namespace {
+/// The enemy lives at the outer sea, so the harbor at the inner sea is of no use against them
+struct HarborAtInnerSeaFixture : SeaWorldWithGCExecution<2>
+{
+    void testBuildsHarborAtOuterSea(unsigned numStones);
+};
+
+void HarborAtInnerSeaFixture::testBuildsHarborAtOuterSea(const unsigned numStones)
 {
     initGameRNG();
     ggs.setSelection(AddonId::SEA_ATTACK, 0);
@@ -2551,7 +2558,7 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsHarborAtSeaOfEnemy, SeaWorldWithGCExecut
 
     GoodsAndPeopleCounts goods;
     goods[GoodType::Boards] = 100;
-    goods[GoodType::Stones] = 100;
+    goods[GoodType::Stones] = numStones;
     goods[Job::Builder] = 5;
     goods[Job::Planer] = 5;
     goods[Job::Helper] = 50;
@@ -2568,6 +2575,18 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsHarborAtSeaOfEnemy, SeaWorldWithGCExecut
     }
     BOOST_TEST_REQUIRE(hasSite());
     BOOST_TEST(world.getSpecObj<noBaseBuilding>(outerPos)->getBuildingType() == BuildingType::HarborBuilding);
+}
+} // namespace
+
+BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsHarborAtSeaOfEnemy, HarborAtInnerSeaFixture)
+{
+    testBuildsHarborAtOuterSea(100);
+}
+
+// Other construction sites would use up all stones otherwise
+BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsHarborAtSeaOfEnemyDespiteLackOfStones, HarborAtInnerSeaFixture)
+{
+    testBuildsHarborAtOuterSea(0);
 }
 
 namespace {
@@ -2950,16 +2969,25 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIHoldsCapturedBuildingOverseas, AttackersAtHarb
     BOOST_TEST(minTroops == 3u);
 }
 
-// Without a road from the first harbor nobody can help the soldiers in a conquered building farther away
-BOOST_FIXTURE_TEST_CASE(AdvancedAIFoundsSecondBridgeheadHarbor, AttackersAtHarborFixture)
+namespace {
+/// A garrison is cut off next to a free harbor spot on the land of the enemy
+struct CutOffBridgeheadFixture : AttackersAtHarborFixture
+{
+    const MapPoint secondHarbor, garrisonPos;
+
+    CutOffBridgeheadFixture();
+    nobHarborBuilding* getSecondHarbor() const { return world.getSpecObj<nobHarborBuilding>(secondHarbor); }
+};
+
+CutOffBridgeheadFixture::CutOffBridgeheadFixture()
+    : secondHarbor(world.getHarborPoint(HarborId(6))), garrisonPos(world.makeMapPoint(secondHarbor + Position(-5, 7)))
 {
     separateEnemy();
     const MapPoint firstHarbor = world.getHarborPoint(HarborId(8));
-    const MapPoint secondHarbor = world.getHarborPoint(HarborId(6));
     BOOST_TEST_REQUIRE(world.calcDistance(firstHarbor, secondHarbor) < 2 * BASE_ATTACKING_DISTANCE);
     BOOST_TEST_REQUIRE(
       BuildingFactory::createBuilding(world, BuildingType::HarborBuilding, firstHarbor, curPlayer, Nation::Romans));
-    addTower(world.makeMapPoint(secondHarbor + Position(-5, 7)), curPlayer, 4, 1, BuildingType::Guardhouse);
+    addTower(garrisonPos, curPlayer, 4, 1, BuildingType::Guardhouse);
     world.initAfterLoad();
     addShip(world.makeMapPoint(outerPos - Position(0, 4)));
     GoodsAndPeopleCounts goods;
@@ -2970,9 +2998,28 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIFoundsSecondBridgeheadHarbor, AttackersAtHarbo
     // More land at the first harbor could be connected by a road
     for(const BuildingType type : BuildingProperties::militaryBldTypes)
         world.getPlayer(curPlayer).disableBuilding(type);
-    const auto hasHarbor = [&] { return world.getSpecObj<nobHarborBuilding>(secondHarbor) != nullptr; };
-    runUntil(20000, hasHarbor);
-    BOOST_TEST(hasHarbor());
+}
+} // namespace
+
+// Without a road from the first harbor nobody can help the soldiers in a conquered building farther away
+BOOST_FIXTURE_TEST_CASE(AdvancedAIFoundsSecondBridgeheadHarbor, CutOffBridgeheadFixture)
+{
+    runUntil(20000, [this] { return getSecondHarbor() != nullptr; });
+    BOOST_TEST(getSecondHarbor());
+}
+
+// Soldiers from home need a ship, and a single attacker of the enemy is faster
+BOOST_FIXTURE_TEST_CASE(AdvancedAIMovesGarrisonIntoNewHarborNextToEnemy, CutOffBridgeheadFixture)
+{
+    // Without the second garrison there would be no more attacks from here
+    addTower(world.makeMapPoint(garrisonPos - Position(5, 0)), curPlayer, 4, 1, BuildingType::Guardhouse);
+    runUntil(20000, [this] { return getSecondHarbor() != nullptr; });
+    BOOST_TEST_REQUIRE(getSecondHarbor());
+    BOOST_TEST_REQUIRE(!getSecondHarbor()->defendersAvailable());
+    constexpr unsigned maxAttackGF = 600;
+    runUntil(maxAttackGF, [this] { return getSecondHarbor()->defendersAvailable(); });
+    BOOST_TEST(getSecondHarbor()->defendersAvailable());
+    BOOST_TEST(!world.getSpecObj<nobMilitary>(garrisonPos));
 }
 
 // The garrison of a harbor is unknown, the estimate for it already covers a few defenders next to it
@@ -3278,7 +3325,25 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIAdvancesToDistantHarborSpot, SeaWorldWide)
 }
 
 // There is enough space in all other directions, but only the site behind the trees leads to the harbor
-BOOST_FIXTURE_TEST_CASE(AdvancedAIFellsTreesOnWayToHarborSpot, SeaWorldWide)
+namespace {
+/// Trees block the only way from the HQ to the only site for a military building towards the harbor spot
+struct TreesBeforeHarborSpotFixture : SeaWorldWide
+{
+    MapPoint harborPos, sitePos;
+    std::vector<MapPoint> trees;
+    unsigned forestRadius = 3;
+    unsigned numWoodcutters = 4;
+    unsigned maxGF = 10000;
+    /// These points are blocked until the AI chose the places for its first woodcutters
+    std::vector<MapPoint> latePts;
+
+    void runAi(unsigned hqDistance, unsigned siteDistance, const std::function<bool(MapPoint)>& isBlocked,
+               const std::function<bool()>& isDone);
+};
+
+void TreesBeforeHarborSpotFixture::runAi(const unsigned hqDistance, const unsigned siteDistance,
+                                         const std::function<bool(MapPoint)>& isBlocked,
+                                         const std::function<bool()>& isDone)
 {
     initGameRNG();
     ggs.setSelection(AddonId::SEA_ATTACK, 0);
@@ -3290,32 +3355,32 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIFellsTreesOnWayToHarborSpot, SeaWorldWide)
         for(MapPoint pt(0, y); pt.x < world.getWidth(); ++pt.x)
             world.getNodeWriteable(pt).t1 = world.getNodeWriteable(pt).t2 = water;
     }
-    const MapPoint harborPos = world.getHarborPoint(HarborId(1));
+    harborPos = world.getHarborPoint(HarborId(1));
     const MapPoint otherHarborPos = world.getHarborPoint(HarborId(2));
     world.setNO(otherHarborPos, new noStaticObject(otherHarborPos, 500));
-    const MapPoint hqPos = world.makeMapPoint(harborPos + Position(-15, 0));
+    const MapPoint hqPos = world.makeMapPoint(harborPos - Position(hqDistance, 0));
     BuildingFactory::createBuilding(world, BuildingType::Headquarters, hqPos, curPlayer, Nation::Romans);
     destroyBldAndFire(world, oldHQPos);
     BOOST_TEST_REQUIRE(world.getPlayer(curPlayer).getHQPos() == hqPos);
-    const MapPoint sitePos = world.makeMapPoint(harborPos - Position(7, 0));
+    sitePos = world.makeMapPoint(harborPos - Position(siteDistance, 0));
     std::vector<MapPoint> lane = {world.getNeighbour(hqPos, Direction::SouthEast)};
-    for(const Direction dir : findRoadPath(lane.front(), world.getNeighbour(sitePos, Direction::SouthEast), world))
-        lane.push_back(world.getNeighbour(lane.back(), dir));
+    while(lane.back() != world.getNeighbour(sitePos, Direction::SouthEast))
+        lane.push_back(world.getNeighbour(lane.back(), Direction::East));
     BOOST_TEST_REQUIRE(lane.size() > 5u);
-    const std::vector<MapPoint> trees(lane.end() - 3, lane.end() - 1);
+    trees.assign(lane.end() - 3, lane.end() - 1);
     // The harbor spot belongs to the same land
     while(world.calcDistance(lane.back(), harborPos) > 2)
         lane.push_back(world.getNeighbour(lane.back(), Direction::East));
-    for(const MapPoint pt : world.getPointsInRadius(harborPos, 10))
+    RTTR_FOREACH_PT(MapPoint, world.getSize())
     {
-        if(world.calcDistance(harborPos, pt) > 2 && !world.isWaterPoint(pt) && !helpers::contains(lane, pt)
-           && pt != sitePos && world.getNO(pt)->getType() == NodalObjectType::Nothing)
+        if(isBlocked(pt) && world.calcDistance(harborPos, pt) > 2 && !world.isWaterPoint(pt)
+           && !helpers::contains(lane, pt) && pt != sitePos && world.getNO(pt)->getType() == NodalObjectType::Nothing)
             world.setNO(pt, new noStaticObject(pt, 500));
     }
     for(const MapPoint pt : trees)
         world.setNO(pt, new noTree(pt, 0, 3));
     // Woodcutters find more trees elsewhere
-    for(const MapPoint pt : world.getPointsInRadius(world.makeMapPoint(hqPos - Position(9, 0)), 3))
+    for(const MapPoint pt : world.getPointsInRadius(world.makeMapPoint(hqPos - Position(9, 0)), forestRadius))
     {
         if(world.getNO(pt)->getType() == NodalObjectType::Nothing && !world.isWaterPoint(pt))
             world.setNO(pt, new noTree(pt, 0, 3));
@@ -3328,18 +3393,58 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIFellsTreesOnWayToHarborSpot, SeaWorldWide)
     goods[GoodType::Stones] = 200;
     goods[Job::Builder] = 10;
     goods[Job::Helper] = 50;
-    goods[Job::Woodcutter] = 4;
+    goods[Job::Woodcutter] = numWoodcutters;
     goods[Job::Private] = 100;
     world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
     advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
-    for(unsigned gf = 0; gf < 10000 && world.getNode(harborPos).owner == 0; gf++)
+    for(unsigned gf = 0; gf < maxGF && !isDone(); gf++)
     {
+        if(gf == 1000)
+        {
+            for(const MapPoint pt : latePts)
+            {
+                if(world.getNO(pt)->getType() == NodalObjectType::Object)
+                    world.destroyNO(pt);
+                world.recalcBQAroundPoint(pt);
+            }
+        }
         em.executeNextGF();
         ai.runGF(em.getCurrentGF(), true);
         for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
             gc->execute(world, curPlayer);
     }
-    BOOST_TEST(world.getNode(harborPos).owner == curPlayer + 1u);
+}
+} // namespace
+
+BOOST_FIXTURE_TEST_CASE(AdvancedAIFellsTreesOnWayToHarborSpot, TreesBeforeHarborSpotFixture)
+{
+    const auto isClaimed = [&]() noexcept { return world.getNode(harborPos).owner == curPlayer + 1u; };
+    runAi(
+      15, 7, [&](const MapPoint pt) { return world.calcDistance(harborPos, pt) <= 10; }, isClaimed);
+    BOOST_TEST(isClaimed());
+}
+
+// Several military buildings have to lead to the harbor spot one after the other
+BOOST_FIXTURE_TEST_CASE(AdvancedAIFellsTreesFarFromHarborSpot, TreesBeforeHarborSpotFixture)
+{
+    const auto hasWoodcutter = [&] {
+        return helpers::containsIf(world.getPlayer(curPlayer).getBuildingRegister().getBuildingSites(),
+                                   [&](const noBuildingSite* site) {
+                                       return site->getBuildingType() == BuildingType::Woodcutter
+                                              && world.calcDistance(site->getPos(), trees.front()) <= 6;
+                                   });
+    };
+    const MapPoint gapPos = world.makeMapPoint(world.getHarborPoint(HarborId(1)) - Position(19, 0));
+    latePts = world.getPointsInRadiusWithCenter(gapPos, 1);
+    const auto isBlocked = [&](const MapPoint pt) {
+        return pt.x > world.getPlayer(curPlayer).getHQPos().x && world.calcDistance(sitePos, pt) > 1;
+    };
+    forestRadius = 6;
+    numWoodcutters = 6;
+    // Without need they get there much later
+    maxGF = 2000;
+    runAi(22, 14, isBlocked, hasWoodcutter);
+    BOOST_TEST(hasWoodcutter());
 }
 
 // A flag next to the position of the harbor flag prevents the harbor

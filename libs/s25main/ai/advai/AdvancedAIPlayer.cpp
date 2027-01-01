@@ -256,7 +256,10 @@ void AdvancedAIPlayer::runGF(unsigned gf, bool gfisnwf)
     if((gf + off) % P.seaInterval == 0)
         runSea();
     if((gf + off) % kSeaAttackInterval == 0)
+    {
+        manNewHarbors();
         trySeaAttack();
+    }
     if((gf + off) % P.settingsInterval == 0)
         adjustSettings();
     else if((gf + off) % kHubInterval == 0 && P.promotionHub != 0)
@@ -4565,7 +4568,6 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
                    && wantedHarborSpots.size() == 1 && aii.isOwnTerritory(wantedHarborSpots.front())
                    && gwb.calcDistance(pt, wantedHarborSpots.front()) + 1 < claimR + kHarborSpotMargin)
                     continue;
-                constexpr unsigned kMinHarborApproach = 7;
                 constexpr unsigned kMaxHarborApproach = 16;
                 const unsigned harborSpotDistance = approachHarborSpots ? distanceToHarborSpot(pt) : UINT_MAX;
                 const unsigned harborApproach =

@@ -677,15 +677,18 @@ void AdvancedAIPlayer::clearWayToHarborSpot()
     {
         for(const MapPoint pt : collectPoints(spot, kMaxDistance))
         {
-            const NodalObjectType type = gwb.getNO(pt)->getType();
-            if(aii.isOwnTerritory(pt) && !gwb.getNode(pt).boundary_stones[BorderStonePos::OnPoint]
-               && (type == NodalObjectType::Nothing || type == NodalObjectType::Environment || isWoodTree(pt))
-               && isBuildableWithoutObstacles(pt) && isMilitaryAllowedAt(pt))
+            if(isMilitarySiteWithoutTrees(pt))
                 sites.push_back(pt);
         }
     }
     if(sites.empty())
+    {
+        if(AIParams::get().fellForApproach != 0)
+            sites = sitesTowardsHarborSpots();
+        if(!sites.empty())
+            clearWayToOneOf(sites);
         return;
+    }
     // Sobald dort etwas passt, geht das jedem anderen Militärgebäude vor
     constexpr int kMaxTries = 8;
     int tries = 0;
@@ -712,6 +715,47 @@ void AdvancedAIPlayer::clearWayToHarborSpot()
             break;
     }
     clearWayToOneOf(sites);
+}
+
+bool AdvancedAIPlayer::isMilitarySiteWithoutTrees(const MapPoint pt) const
+{
+    const NodalObjectType type = gwb.getNO(pt)->getType();
+    return aii.isOwnTerritory(pt) && !gwb.getNode(pt).boundary_stones[BorderStonePos::OnPoint]
+           && (type == NodalObjectType::Nothing || type == NodalObjectType::Environment || isWoodTree(pt))
+           && isBuildableWithoutObstacles(pt) && isMilitaryAllowedAt(pt);
+}
+
+std::vector<MapPoint> AdvancedAIPlayer::sitesTowardsHarborSpots() const
+{
+    const std::vector<MapPoint> spots = harborSpotsToClaim();
+    if(spots.empty() || !hasEnemyOnlyBySea())
+        return {};
+    const std::vector<unsigned> distances = walkDistancesFrom(spots);
+    unsigned closest = UINT_MAX;
+    if(const nobHQ* hq = aii.getHeadquarter())
+        closest = distances[gwb.getIdx(hq->getPos())];
+    for(const nobMilitary* building : aii.getMilitaryBuildings())
+        closest = std::min(closest, distances[gwb.getIdx(building->getPos())]);
+    for(const noBuildingSite* site : aii.getBuildingSites())
+    {
+        if(BuildingProperties::isMilitary(site->getBuildingType()))
+            closest = std::min(closest, distances[gwb.getIdx(site->getPos())]);
+    }
+    if(closest == UINT_MAX)
+        return {};
+    std::vector<MapPoint> sites;
+    RTTR_FOREACH_PT(MapPoint, gwb.getSize())
+    {
+        const unsigned distance = distances[gwb.getIdx(pt)];
+        if(distance >= closest || closest - distance < kMinHarborApproach || !isMilitarySiteWithoutTrees(pt))
+            continue;
+        // Dort lässt sich schon bauen
+        if(canUseBq(aii.getBuildingQuality(pt), BuildingQuality::Hut)
+           && !isCutOff(gwb.getNeighbour(pt, Direction::SouthEast)))
+            return {};
+        sites.push_back(pt);
+    }
+    return sites;
 }
 
 bool AdvancedAIPlayer::clearWayToOneOf(const std::vector<MapPoint>& sites, std::vector<MapPoint>* treesOnWay)
@@ -866,7 +910,9 @@ bool AdvancedAIPlayer::buildOnHarborSpot()
         return false;
     // Fehlen Steine, nehmen die vielen anderen Bauten dem ersten Hafen sonst stundenlang jeden weg
     const bool isFirst = (aii.getHarbors().empty() || isHomeCutOff) && AIParams::get().firstHarborFirst != 0;
-    if(!isFirst && !canAfford(BuildingType::HarborBuilding))
+    const bool missesHarborToEnemy = !aii.getHarbors().empty() && !hasHarborToEnemy();
+    const bool mayBuildAnywhere = isFirst || canAfford(BuildingType::HarborBuilding);
+    if(!mayBuildAnywhere && (!missesHarborToEnemy || AIParams::get().harborToEnemyFirst == 0))
         return false;
     // Nur aus dem Umkreis eines Hafens fahren Soldaten mit. Warten viele im Lager, hilft ein zweiter Hafen
     constexpr unsigned kManyStoredSoldiers = 20;
@@ -874,7 +920,6 @@ bool AdvancedAIPlayer::buildOnHarborSpot()
       AIParams::get().maxHarborGarrison > 0 && hasEnemyOnlyBySea() && numStoredSoldiers() >= kManyStoredSoldiers ?
         BASE_ATTACKING_DISTANCE :
         2 * BASE_ATTACKING_DISTANCE;
-    const bool missesHarborToEnemy = !aii.getHarbors().empty() && !hasHarborToEnemy();
     const bool missesHarborToNewLand = !hasHarborToNewLand();
     for(const HarborId harborId : usefulHarbors_)
     {
@@ -887,6 +932,8 @@ bool AdvancedAIPlayer::buildOnHarborSpot()
             continue;
         // Weitere Häfen auf demselben Land nur mit Abstand, sonst binden sie bloß Material
         const bool isFirstToEnemy = missesHarborToEnemy && leadsToEnemy(harborId);
+        if(!mayBuildAnywhere && !isFirstToEnemy)
+            continue;
         const bool isFirstToLand =
           !isFirst && (leadsToNeededGold(harborId) || (missesHarborToNewLand && leadsToNewLand(harborId)));
         if(!isFirstToEnemy && !isFirstToLand
@@ -1913,6 +1960,59 @@ void AdvancedAIPlayer::clearWayToGarrisons(const nobHarborBuilding& harbor)
     }
     if(!cutOff.empty())
         clearWayToOneOf(cutOff);
+}
+
+void AdvancedAIPlayer::manNewHarbors()
+{
+    if(AIParams::get().manNewHarbor == 0)
+        return;
+    constexpr unsigned kMaxBuildingGF = 3000;
+    const BuildingCost& cost = BUILDING_COSTS[BuildingType::HarborBuilding];
+    for(const noBuildingSite* site : aii.getBuildingSites())
+    {
+        const MapPoint pos = site->getPos();
+        // Soldaten ohne Haus irren erst umher, bevor sie ein Lager suchen. Bis dahin ist der Hafen fertig
+        if(!site->isHarborBuildingSiteFromSea()
+           || site->getUsedBoards() + site->getUsedStones() < cost.boards + cost.stones
+           || (pos == mannedHarborPos_ && currentGF_ < mannedHarborGF_ + kMaxBuildingGF))
+            continue;
+        if(const nobMilitary* garrison = garrisonForNewHarbor(pos))
+        {
+            mannedHarborPos_ = pos;
+            mannedHarborGF_ = currentGF_;
+            aii.DestroyBuilding(garrison->getPos());
+        }
+    }
+}
+
+const nobMilitary* AdvancedAIPlayer::garrisonForNewHarbor(const MapPoint pos) const
+{
+    // Soldaten von daheim brauchen Minuten, ein einzelner Angreifer ist vorher da und zerstört den leeren Hafen
+    const nobMilitary* nearest = nullptr;
+    unsigned nearestDistance = HARBOR_RADIUS + 2;
+    unsigned numGarrisons = 0;
+    bool isThreatened = false;
+    for(const nobBaseMilitary* building : gwb.lookForMilitaryBuildings(pos, 2))
+    {
+        if(!onSameLand(building->getPos(), pos))
+            continue;
+        const unsigned distance = gwb.calcDistance(building->getPos(), pos);
+        if(aii.isPlayerAttackable(building->getPlayer()))
+            isThreatened |= distance <= 2 * BASE_ATTACKING_DISTANCE;
+        else if(building->getPlayer() == playerId && distance <= BASE_ATTACKING_DISTANCE
+                && BuildingProperties::isMilitary(building->getBuildingType())
+                && static_cast<const nobMilitary*>(building)->getNumTroops() > 0)
+        {
+            ++numGarrisons;
+            if(distance < nearestDistance)
+            {
+                nearest = static_cast<const nobMilitary*>(building);
+                nearestDistance = distance;
+            }
+        }
+    }
+    // Angreifen können Soldaten nur aus Militärgebäuden, eines davon muss also bleiben
+    return isThreatened && numGarrisons > 1 ? nearest : nullptr;
 }
 
 bool AdvancedAIPlayer::isDecidedAtSea() const
