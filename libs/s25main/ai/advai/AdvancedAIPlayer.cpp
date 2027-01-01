@@ -3184,8 +3184,10 @@ bool AdvancedAIPlayer::planConnection(MapPoint bldFlag, std::vector<Direction>& 
     // Ein Hafen hat nur diesen einen Platz und auch seine Werft kaum andere. Dort reicht notfalls ein kurzer Weg ohne
     // Platz für eine weitere Fahne
     const MapPoint buildingPos = gwb.getNeighbour(bldFlag, Direction::NorthWest);
-    const auto maxShortRoad = static_cast<unsigned>(std::max(0, AIParams::get().shortHarborRoads));
-    const bool isHarborOrShipyard = gwb.getNode(buildingPos).harborId
+    const bool isHarbor = gwb.getNode(buildingPos).harborId.isValid();
+    const auto maxShortRoad = static_cast<unsigned>(
+      std::max(0, isHarbor ? AIParams::get().shortRoadToHarbor : AIParams::get().shortHarborRoads));
+    const bool isHarborOrShipyard = isHarbor
                                     || (maxShortRoad > 0
                                         && (newBuilding ? *newBuilding == BuildingType::Shipyard :
                                                           aii.isBuildingOnNode(buildingPos, BuildingType::Shipyard)));

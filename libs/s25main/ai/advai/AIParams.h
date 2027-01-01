@@ -397,7 +397,8 @@ struct AIParams
     int shipyardClearing =
       1; // 1 = ist am Hafen alles verbaut, weicht ein mehrfach vorhandener Betrieb der Werft, 0 = aus
     int shipyardForestHuts = 2;  // so viele Holzfäller roden, wenn nur Wald die erste Werft verhindert, 0 = aus
-    int shortHarborRoads = 4;    // so lang darf die Straße zu Hafen und Werft ohne Platz für eine weitere Fahne sein
+    int shortHarborRoads = 4;    // so lang darf die Straße zur Werft ohne Platz für eine weitere Fahne sein
+    int shortRoadToHarbor = 7;   // ... und die zum Hafen, für den es keinen anderen Platz gibt
     int shipSpotsAtYard = 3;     // so viele freie Uferplätze braucht eine Werft am Hafen in Reichweite, 0 = beliebig
     int harborSpotWeight = 80;   // Zuschlag für Militärgebäude, die den ersten Hafenplatz einnehmen
     int colonyWeight = 60;       // Zuschlag für Militärgebäude in Kolonien, sonst bleiben sie beim Hafen stehen
@@ -853,6 +854,7 @@ private:
         getI("shipyardClearing", p.shipyardClearing);
         getI("shipyardForestHuts", p.shipyardForestHuts);
         getI("shortHarborRoads", p.shortHarborRoads);
+        getI("shortRoadToHarbor", p.shortRoadToHarbor);
         getI("shipSpotsAtYard", p.shipSpotsAtYard);
         getI("harborSpotWeight", p.harborSpotWeight);
         getI("homeReserve", p.homeReserve);
