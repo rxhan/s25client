@@ -5775,6 +5775,124 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIReplacesLostSawmill, WoodSupplyFixture)
     BOOST_TEST(runUntil(10000, [&]() { return !sawmills.empty(); }));
 }
 
+// More woodcutters would take every board of the only sawmill although it already has more wood than it can use
+BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsSawmillForPiledUpWood, WoodSupplyFixture)
+{
+    addGoods(GoodType::Stones, 40);
+    addGoods(GoodType::Wood, 100);
+    addGoods(GoodType::Axe, 10);
+    for(const Position offset : {Position(-4, 0), Position(0, 5)})
+        BuildingFactory::createBuilding(world, BuildingType::Woodcutter, world.makeMapPoint(hqPos + offset), curPlayer,
+                                        Nation::Romans);
+    BuildingFactory::createBuilding(world, BuildingType::Sawmill, world.makeMapPoint(hqPos + Position(4, 0)), curPlayer,
+                                    Nation::Romans);
+    world.BuildRoad(curPlayer, false, world.getNeighbour(hqPos, Direction::SouthEast),
+                    std::vector<Direction>(4, Direction::East));
+    // The more military buildings there are the more woodcutters the AI wants to have
+    for(const int y : {-9, 9})
+    {
+        for(const int x : {-8, -5, -2, 1, 4, 7})
+            BuildingFactory::createBuilding(world, BuildingType::Barracks, world.makeMapPoint(hqPos + Position(x, y)),
+                                            curPlayer, Nation::Romans);
+    }
+    for(const int x : {-9, 9})
+        plantTrees(world.makeMapPoint(hqPos + Position(x, 0)), 2);
+    const BuildingRegister& blds = world.getPlayer(curPlayer).getBuildingRegister();
+    BOOST_TEST_REQUIRE(runUntil(20000, [&]() {
+        return helpers::containsIf(blds.getBuildingSites(), [](const noBuildingSite* site) {
+            return site->getBuildingType() == BuildingType::Sawmill;
+        });
+    }));
+    BOOST_TEST(blds.getBuildings(BuildingType::Woodcutter).size() <= 3u);
+}
+
+// Without space for another sawmill saving the boards for it only delays all other buildings
+BOOST_FIXTURE_TEST_CASE(AdvancedAISavesNoBoardsForSawmillWithoutSpot, WoodSupplyFixture)
+{
+    addGoods(GoodType::Stones, 40);
+    addGoods(GoodType::Wood, 100);
+    for(const Position offset : {Position(-4, 0), Position(0, 5), Position(-3, 5)})
+        BuildingFactory::createBuilding(world, BuildingType::Woodcutter, world.makeMapPoint(hqPos + offset), curPlayer,
+                                        Nation::Romans);
+    BuildingFactory::createBuilding(world, BuildingType::Forester, world.makeMapPoint(hqPos + Position(4, 5)),
+                                    curPlayer, Nation::Romans);
+    BuildingFactory::createBuilding(world, BuildingType::Sawmill, world.makeMapPoint(hqPos + Position(4, 0)), curPlayer,
+                                    Nation::Romans);
+    // Only huts fit
+    RTTR_FOREACH_PT(MapPoint, world.getSize())
+    {
+        if(world.calcDistance(pt, hqPos) > 2)
+            world.getNodeWriteable(pt).altitude = 10 + (pt.x % 2) * 3;
+    }
+    plantTrees(world.makeMapPoint(hqPos + Position(2, 9)), 2);
+    // The first boards of the sawmill are enough for a hut
+    const auto& sites = world.getPlayer(curPlayer).getBuildingRegister().getBuildingSites();
+    BOOST_TEST(runUntil(1000, [&] { return !sites.empty(); }));
+}
+
+// Sawmills without wood make no boards, so planning with them leaves many sites without material
+BOOST_FIXTURE_TEST_CASE(AdvancedAIPlansOnlyWithSuppliedSawmills, WoodSupplyFixture)
+{
+    addGoods(GoodType::Boards, 20);
+    addGoods(GoodType::Stones, 100);
+    addGoods(GoodType::Saw, 2);
+    GoodsAndPeopleCounts soldiers;
+    soldiers.people[Job::Private] = 30;
+    world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(soldiers, true);
+    BuildingFactory::createBuilding(world, BuildingType::Woodcutter, world.makeMapPoint(hqPos + Position(0, 5)),
+                                    curPlayer, Nation::Romans);
+    for(const Position offset : {Position(4, 0), Position(-4, 0), Position(-5, 5)})
+        BuildingFactory::createBuilding(world, BuildingType::Sawmill, world.makeMapPoint(hqPos + offset), curPlayer,
+                                        Nation::Romans);
+    plantTrees(world.makeMapPoint(hqPos + Position(0, 9)), 3);
+    const GamePlayer& player = world.getPlayer(curPlayer);
+    int minFreeBoards = 0;
+    runUntil(6000, [&]() {
+        int freeBoards = player.getInventory()[GoodType::Boards];
+        for(const noBuildingSite* site : player.getBuildingRegister().getBuildingSites())
+            freeBoards -= BUILDING_COSTS[site->getBuildingType()].boards - site->getBoards() - site->getUsedBoards();
+        minFreeBoards = std::min(minFreeBoards, freeBoards);
+        return false;
+    });
+    BOOST_TEST(minFreeBoards >= -4);
+}
+
+// Woodcutters alone use up the few trees. Then there are no boards for a mine either
+BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsFirstForesterBeforeMine, WoodSupplyFixture)
+{
+    addGoods(GoodType::Stones, 100);
+    GoodsAndPeopleCounts miners;
+    miners.people[Job::Miner] = 2;
+    world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(miners, true);
+    for(const Position offset : {Position(0, 5), Position(4, 5)})
+        BuildingFactory::createBuilding(world, BuildingType::Woodcutter, world.makeMapPoint(hqPos + offset), curPlayer,
+                                        Nation::Romans);
+    BuildingFactory::createBuilding(world, BuildingType::Sawmill, world.makeMapPoint(hqPos + Position(4, 0)), curPlayer,
+                                    Nation::Romans);
+    const auto mountain = world.getDescription().terrain.find(
+      [](const TerrainDesc& desc) { return desc.kind == TerrainKind::Mountain && desc.is(ETerrain::Mineable); });
+    BOOST_TEST_REQUIRE(!!mountain);
+    for(const MapPoint pt : world.getPointsInRadiusWithCenter(world.makeMapPoint(hqPos - Position(6, 0)), 3))
+    {
+        world.getNodeWriteable(pt).t1 = world.getNodeWriteable(pt).t2 = mountain;
+        world.setResource(pt, Resource(ResourceType::Iron, 7));
+    }
+    plantTrees(world.makeMapPoint(hqPos + Position(2, 9)), 1);
+    // The opening always includes a forester
+    const MapPoint foresterPos = world.makeMapPoint(hqPos + Position(-4, 5));
+    BuildingFactory::createBuilding(world, BuildingType::Forester, foresterPos, curPlayer, Nation::Romans);
+    runUntil(500, [] { return false; });
+    world.DestroyBuilding(foresterPos, curPlayer);
+    const auto& sites = world.getPlayer(curPlayer).getBuildingRegister().getBuildingSites();
+    BOOST_TEST_REQUIRE(runUntil(2000, [&] {
+        // One by one, so that they are enough for a forester first
+        if(em.getCurrentGF() % 50 == 0)
+            addGoods(GoodType::Boards, 1);
+        return !sites.empty();
+    }));
+    BOOST_TEST((sites.front()->getBuildingType() == BuildingType::Forester));
+}
+
 // In an emergency no other site gets boards, but as long as they wait for the last ones there are none for a sawmill
 BOOST_FIXTURE_TEST_CASE(AdvancedAIGivesUpSitesForFirstSawmill, WoodSupplyFixture)
 {
