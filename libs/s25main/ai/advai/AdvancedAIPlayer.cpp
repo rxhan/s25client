@@ -946,6 +946,9 @@ void AdvancedAIPlayer::runEconomy()
 
     balanceMines();
 
+    if(needsFirstForester() && canAfford(BuildingType::Forester))
+        buildBuilding(BuildingType::Forester);
+
     // Alle Betriebe zusammen brauchen anfangs mehr Bretter, als da sind: Ohne Vorrang wartet das erste Eisen lange
     mineBoardReserve_ = 0;
     if(AIParams::get().firstMinesFirst != 0)
@@ -1195,7 +1198,7 @@ bool AdvancedAIPlayer::canAfford(BuildingType bt, bool isOpeningBuilding) const
     auto [boards, stones] = uncommittedMaterial();
     // Laufende Produktion darf verplant werden: das Material kommt an, bis der
     // Bauplatz angebunden und planiert ist.
-    const int sawmills = countBuildings(BuildingType::Sawmill);
+    const int sawmills = countSuppliedSawmills();
     const bool steadyProduction = openingPlaced_ && sawmills >= 2;
     int boardsAhead = sawmills * (steadyProduction ? P.boardsAheadAfterOpening : P.boardsAheadPerSawmill);
     const bool givesWood =
@@ -1216,7 +1219,9 @@ bool AdvancedAIPlayer::canAfford(BuildingType bt, bool isOpeningBuilding) const
         stones -= openingStoneReserve_;
     }
     // Ohne neues Holz kommen auch die Bretter für die Bergwerke nie zusammen
-    if(bt != BuildingType::IronMine && bt != BuildingType::CoalMine && !(givesWood && isWoodShort()) && !isNextSawmill)
+    const bool isBeforeMines =
+      isNextSawmill || (givesWood && isWoodShort()) || (bt == BuildingType::Forester && needsFirstForester());
+    if(bt != BuildingType::IronMine && bt != BuildingType::CoalMine && !isBeforeMines)
         boards -= mineBoardReserve_;
     if(bt != BuildingType::HarborBuilding && bt != BuildingType::Shipyard && !isOpeningBuilding)
     {
@@ -2066,6 +2071,8 @@ bool AdvancedAIPlayer::buildBuilding(BuildingType bt)
         missingHouseSpotGF_ = currentGF_;
     if(!placed && bt == BuildingType::Farm)
         missingFarmSpotGF_ = currentGF_;
+    if(!placed && bt == BuildingType::Sawmill)
+        missingSawmillSpotGF_ = currentGF_;
     return placed;
 }
 

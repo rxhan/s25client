@@ -127,9 +127,10 @@ struct AIParams
     // ... und nach der Eröffnung mit mindestens zwei Sägewerken. Zu streng geplant kommen sonst
     // Bergwerke und Schmelzen zu spät, weil Militärgebäude jedes freie Brett verbrauchen.
     int boardsAheadAfterOpening = 8;
-    int stonesAheadPerQuarry = 3;  // dasselbe für Steine je Steinbruch
-    int maxOpenSites = 8;          // höchstens so viele offene Baustellen zu Beginn, 0 = unbegrenzt
-    int buildingsPerExtraSite = 4; // je so viele fertige Gebäude eine Baustelle mehr
+    int woodPerSuppliedSawmill = 10; // dabei zählt ein Sägewerk nur mit Holzfällern oder so viel Holz, 0 = immer
+    int stonesAheadPerQuarry = 3;    // dasselbe für Steine je Steinbruch
+    int maxOpenSites = 8;            // höchstens so viele offene Baustellen zu Beginn, 0 = unbegrenzt
+    int buildingsPerExtraSite = 4;   // je so viele fertige Gebäude eine Baustelle mehr
     // Mit so vielen unverplanten Brettern und so vielen Soldaten je Militärgebäude
     // wird dichter gebaut (Abstand milSpacingSurplus statt milSpacing).
     int surplusBoards = 12;
@@ -213,6 +214,8 @@ struct AIParams
     int spareHarborSpots = 6;  // so weit um einen Hafen keine Plätze am selben Ufer für weitere freihalten, 0 = immer
     int trappedLandGF = 12000; // ... mit Militärgebäuden erst, wenn so lange keines mehr dazukam, 0 = nie
     int colonyBoards = 25;     // ... und mit weniger Brettern im Lager keine weiteren Schiffe bauen, 0 = aus
+    int woodGlut = 15;         // ab so viel Holz im Lager je Sägewerk geht ein weiteres vor, 0 = nie
+    int foresterMinWood = 30;  // bei weniger Holz in Aussicht geht der erste Förster vor, 0 = nie
     int strandedGarrisons = 1; // abgeschnittene Gebäude jenseits des Meeres aufgeben, 0 = aus
     int lookoutTowers = 1;     // Spähturm, wenn nahe Ziele nicht zu sehen sind
     int keepNetworkWhole = 1;  // kein Militärgebäude aufgeben, das die Wege zwischen zwei Lagern hält
@@ -592,6 +595,7 @@ private:
         getI("openingPlan", p.openingPlan);
         getI("boardsAheadPerSawmill", p.boardsAheadPerSawmill);
         getI("boardsAheadAfterOpening", p.boardsAheadAfterOpening);
+        getI("woodPerSuppliedSawmill", p.woodPerSuppliedSawmill);
         getI("stonesAheadPerQuarry", p.stonesAheadPerQuarry);
         getI("maxOpenSites", p.maxOpenSites);
         getI("surplusBoards", p.surplusBoards);
@@ -680,6 +684,8 @@ private:
         getI("spareHarborSpots", p.spareHarborSpots);
         getI("trappedLandGF", p.trappedLandGF);
         getI("colonyBoards", p.colonyBoards);
+        getI("woodGlut", p.woodGlut);
+        getI("foresterMinWood", p.foresterMinWood);
         getI("strandedGarrisons", p.strandedGarrisons);
         getI("lookoutTowers", p.lookoutTowers);
         getI("catapults", p.catapults);

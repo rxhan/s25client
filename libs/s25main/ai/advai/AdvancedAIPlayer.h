@@ -197,7 +197,8 @@ private:
     /// Räumt Bäume und Granit weg, wenn der Platz für mittlere Häuser fehlt
     void clearWorkplaceSites();
     std::optional<unsigned> missingHouseSpotGF_;
-    std::optional<unsigned> missingFarmSpotGF_; // dasselbe für einen Bauernhof
+    std::optional<unsigned> missingFarmSpotGF_;    // dasselbe für einen Bauernhof
+    std::optional<unsigned> missingSawmillSpotGF_; ///< Zuletzt fehlte ein Platz für ein Sägewerk
     unsigned nextWellCheckGF_ = 0;
     unsigned nextWorkplaceClearingGF_ = 0;
     std::vector<MapPoint> workplaceClearings_; ///< Hütten, die dafür gebaut wurden
@@ -388,8 +389,14 @@ private:
     /// Sind alle Sägewerke verloren oder von vielen nur noch eines übrig? Dann sind die übrigen Bretter vielleicht die
     /// letzten.
     bool hasLostSawmills() const;
-    /// Fehlt nach dem Verlust der Sägewerke noch die Baustelle für ein neues?
+    /// Fehlt nach dem Verlust der Sägewerke oder für zu viel Holz noch die Baustelle für ein neues?
     bool needsNewSawmill() const;
+    /// Liegt mehr Holz herum, als die Sägewerke schaffen? Mit weiteren Holzfällern gäbe es keine Bretter mehr
+    bool hasUnsawnWood() const;
+    /// Gibt es ohne einen Förster bald kein Holz mehr?
+    bool needsFirstForester() const;
+    /// Sägewerke, für die es Holz gibt: Aus den übrigen kommen vorerst keine Bretter
+    int countSuppliedSawmills() const;
     /// Without a woodcutter and a sawmill the warehouses do not deliver to any other site when boards or stones are low
     void endEmergencyProgram();
     /// Gibt andere Baustellen auf, bis die Bretter und Steine für ein Sägewerk reichen

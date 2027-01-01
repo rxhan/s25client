@@ -1117,7 +1117,38 @@ bool AdvancedAIPlayer::hasLostSawmills() const
 
 bool AdvancedAIPlayer::needsNewSawmill() const
 {
-    return hasLostSawmills() && total(BuildingType::Sawmill) < std::max(1, sawmillsToKeep_);
+    return (hasLostSawmills() && total(BuildingType::Sawmill) < std::max(1, sawmillsToKeep_)) || hasUnsawnWood();
+}
+
+bool AdvancedAIPlayer::hasUnsawnWood() const
+{
+    constexpr BuildingType bt = BuildingType::Sawmill;
+    const int glut = AIParams::get().woodGlut;
+    const int numSawmills = countBuildings(bt);
+    // Ohne Platz für das Sägewerk hielte die Rücklage nur andere Gebäude auf
+    constexpr unsigned kRecentGF = 1500;
+    const bool lacksSpot = missingSawmillSpotGF_ && currentGF_ - *missingSawmillSpotGF_ < kRecentGF;
+    return !lacksSpot && glut > 0 && numSawmills > 0 && total(bt) == numSawmills
+           && stock(GoodType::Wood) >= glut * numSawmills
+           && numSawmills < std::min(desiredCount(bt), staffableCount(bt));
+}
+
+bool AdvancedAIPlayer::needsFirstForester() const
+{
+    return canMakeBoards() && total(BuildingType::Forester) == 0 && total(BuildingType::Woodcutter) > 0
+           && boardOutlook() < AIParams::get().foresterMinWood && desiredCount(BuildingType::Forester) > 0;
+}
+
+int AdvancedAIPlayer::countSuppliedSawmills() const
+{
+    const int sawmills = countBuildings(BuildingType::Sawmill);
+    const int woodPerSawmill = AIParams::get().woodPerSuppliedSawmill;
+    if(woodPerSawmill <= 0)
+        return sawmills;
+    const auto& woodcutters = aii.getBuildings(BuildingType::Woodcutter);
+    const auto numWorking = static_cast<int>(
+      std::count_if(woodcutters.begin(), woodcutters.end(), [](const nobUsual* bld) { return bld->hasWorker(); }));
+    return std::min(sawmills, (numWorking + 1) / 2 + stock(GoodType::Wood) / woodPerSawmill);
 }
 
 void AdvancedAIPlayer::endEmergencyProgram()
