@@ -41,6 +41,7 @@
 #include <cstdlib>
 #include <functional>
 #include <iostream>
+#include <map>
 #include <numeric>
 
 namespace advai {
@@ -652,6 +653,7 @@ void AdvancedAIPlayer::clearWayToHarborSpot()
        || !needsShipsToExpand())
         return;
     nextHarborWayGF_ = currentGF_ + kInterval;
+    watchHarborApproach();
     std::vector<MapPoint> spots;
     for(const HarborId harborId : usefulHarbors_)
     {
@@ -725,12 +727,37 @@ bool AdvancedAIPlayer::isMilitarySiteWithoutTrees(const MapPoint pt) const
            && isBuildableWithoutObstacles(pt) && isMilitaryAllowedAt(pt);
 }
 
-std::vector<MapPoint> AdvancedAIPlayer::sitesTowardsHarborSpots() const
+std::vector<unsigned> AdvancedAIPlayer::landsWithoutNeedForGarrisons() const
 {
-    const std::vector<MapPoint> spots = harborSpotsToClaim();
-    if(spots.empty() || !hasEnemyOnlyBySea())
+    const int maxGarrisons = AIParams::get().maxIdleColony;
+    if(maxGarrisons <= 0 || !hasEnemyOnlyBySea())
         return {};
-    const std::vector<unsigned> distances = walkDistancesFrom(spots);
+    std::map<unsigned, int> numGarrisons;
+    for(const nobMilitary* building : aii.getMilitaryBuildings())
+        ++numGarrisons[landRegions_[gwb.getIdx(building->getPos())]];
+    for(const noBuildingSite* site : aii.getBuildingSites())
+    {
+        if(BuildingProperties::isMilitary(site->getBuildingType()))
+            ++numGarrisons[landRegions_[gwb.getIdx(site->getPos())]];
+    }
+    for(unsigned player = 0; player < gwb.getNumPlayers(); ++player)
+    {
+        if(!aii.isPlayerAttackable(player))
+            continue;
+        for(const nobMilitary* building : gwb.getPlayer(player).getBuildingRegister().getMilitaryBuildings())
+            numGarrisons.erase(landRegions_[gwb.getIdx(building->getPos())]);
+    }
+    std::vector<unsigned> result;
+    for(const auto& land : numGarrisons)
+    {
+        if(land.second >= maxGarrisons && land.first != landRegions_[gwb.getIdx(startPositions_[playerId])])
+            result.push_back(land.first);
+    }
+    return result;
+}
+
+unsigned AdvancedAIPlayer::closestMilitaryTo(const std::vector<unsigned>& distances) const
+{
     unsigned closest = UINT_MAX;
     if(const nobHQ* hq = aii.getHeadquarter())
         closest = distances[gwb.getIdx(hq->getPos())];
@@ -741,16 +768,47 @@ std::vector<MapPoint> AdvancedAIPlayer::sitesTowardsHarborSpots() const
         if(BuildingProperties::isMilitary(site->getBuildingType()))
             closest = std::min(closest, distances[gwb.getIdx(site->getPos())]);
     }
+    return closest;
+}
+
+void AdvancedAIPlayer::watchHarborApproach()
+{
+    const std::vector<MapPoint> spots = harborSpotsToClaim();
+    if(spots.empty() || !hasEnemyOnlyBySea())
+        return;
+    const unsigned closest = closestMilitaryTo(walkDistancesFrom(spots));
+    if(closest < closestHarborApproach_)
+    {
+        closestHarborApproach_ = closest;
+        harborApproachGF_ = currentGF_;
+    }
+}
+
+unsigned AdvancedAIPlayer::minHarborApproach() const
+{
+    const AIParams& params = AIParams::get();
+    const bool isStuck = params.stuckApproach > 0 && closestHarborApproach_ != UINT_MAX && !hasHarborOrSite()
+                         && currentGF_ >= harborApproachGF_ + static_cast<unsigned>(params.stuckApproachGF);
+    return isStuck ? static_cast<unsigned>(params.stuckApproach) : kMinHarborApproach;
+}
+
+std::vector<MapPoint> AdvancedAIPlayer::sitesTowardsHarborSpots() const
+{
+    const std::vector<MapPoint> spots = harborSpotsToClaim();
+    if(spots.empty() || !hasEnemyOnlyBySea())
+        return {};
+    const std::vector<unsigned> distances = walkDistancesFrom(spots);
+    const unsigned closest = closestMilitaryTo(distances);
     if(closest == UINT_MAX)
         return {};
     std::vector<MapPoint> sites;
     RTTR_FOREACH_PT(MapPoint, gwb.getSize())
     {
         const unsigned distance = distances[gwb.getIdx(pt)];
-        if(distance >= closest || closest - distance < kMinHarborApproach || !isMilitarySiteWithoutTrees(pt))
+        if(distance >= closest || closest - distance < minHarborApproach() || !isMilitarySiteWithoutTrees(pt))
             continue;
         // Dort lässt sich schon bauen
-        if(canUseBq(aii.getBuildingQuality(pt), BuildingQuality::Hut)
+        if(!isKnownUnreachable(pt) && canUseBq(aii.getBuildingQuality(pt), BuildingQuality::Hut)
            && !isCutOff(gwb.getNeighbour(pt, Direction::SouthEast)))
             return {};
         sites.push_back(pt);

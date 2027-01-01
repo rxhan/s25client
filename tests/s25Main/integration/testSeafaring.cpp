@@ -3333,7 +3333,18 @@ struct TreesBeforeHarborSpotFixture : SeaWorldWide
     std::vector<MapPoint> trees;
     unsigned forestRadius = 3;
     unsigned numWoodcutters = 4;
+    unsigned numBoards = 200;
     unsigned maxGF = 10000;
+    bool hasTreesOnWay = true;
+    /// There is water next to the way, so new military buildings gain hardly any land
+    bool isWayNarrow = false;
+    /// Without space for other military buildings it has to go there
+    const std::function<bool(MapPoint)> isOutsideHome = [this](const MapPoint pt) {
+        const MapPoint hqPos = world.getPlayer(curPlayer).getHQPos();
+        return pt.y < hqPos.y + 10 && world.calcDistance(pt, hqPos) > 4;
+    };
+    /// Changes the finished world before the AI starts
+    std::function<void()> prepareWorld;
     /// These points are blocked until the AI chose the places for its first woodcutters
     std::vector<MapPoint> latePts;
 
@@ -3377,8 +3388,27 @@ void TreesBeforeHarborSpotFixture::runAi(const unsigned hqDistance, const unsign
            && !helpers::contains(lane, pt) && pt != sitePos && world.getNO(pt)->getType() == NodalObjectType::Nothing)
             world.setNO(pt, new noStaticObject(pt, 500));
     }
+    if(isWayNarrow)
+    {
+        constexpr int narrowWidth = 3;
+        for(const MapPoint wayPt : lane)
+        {
+            for(int y = narrowWidth; y < 10; y++)
+            {
+                for(const int dy : {-y, y})
+                {
+                    const MapPoint pt = world.makeMapPoint(Position(wayPt) + Position(0, dy));
+                    if(isBlocked(pt) && world.calcDistance(harborPos, pt) > 4)
+                        world.getNodeWriteable(pt).t1 = world.getNodeWriteable(pt).t2 = water;
+                }
+            }
+        }
+    }
     for(const MapPoint pt : trees)
-        world.setNO(pt, new noTree(pt, 0, 3));
+    {
+        if(hasTreesOnWay)
+            world.setNO(pt, new noTree(pt, 0, 3));
+    }
     // Woodcutters find more trees elsewhere
     for(const MapPoint pt : world.getPointsInRadius(world.makeMapPoint(hqPos - Position(9, 0)), forestRadius))
     {
@@ -3387,9 +3417,11 @@ void TreesBeforeHarborSpotFixture::runAi(const unsigned hqDistance, const unsign
     }
     world.initAfterLoad();
     BOOST_TEST_REQUIRE(world.getNode(harborPos).owner == 0u);
+    if(prepareWorld)
+        prepareWorld();
 
     GoodsAndPeopleCounts goods;
-    goods[GoodType::Boards] = 200;
+    goods[GoodType::Boards] = numBoards;
     goods[GoodType::Stones] = 200;
     goods[Job::Builder] = 10;
     goods[Job::Helper] = 50;
@@ -3445,6 +3477,58 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIFellsTreesFarFromHarborSpot, TreesBeforeHarbor
     maxGF = 2000;
     runAi(22, 14, isBlocked, hasWoodcutter);
     BOOST_TEST(hasWoodcutter());
+}
+
+// There is no space for a building which leads much closer to the harbor spot
+BOOST_FIXTURE_TEST_CASE(AdvancedAIAdvancesToHarborSpotInSmallSteps, TreesBeforeHarborSpotFixture)
+{
+    hasTreesOnWay = false;
+    isWayNarrow = true;
+    numBoards = 20;
+    maxGF = 30000;
+    const auto isSiteUsed = [&]() { return world.isMilitaryBuildingOnNode(sitePos, true); };
+    runAi(17, 12, isOutsideHome, isSiteUsed);
+    BOOST_TEST(isSiteUsed());
+}
+
+// The shortest way to the next flag leads over the site. Next to it there is no space for a flag on the road around it
+BOOST_FIXTURE_TEST_CASE(AdvancedAIKeepsSiteTowardsHarborSpotWithoutSpaceForFlag, TreesBeforeHarborSpotFixture)
+{
+    hasTreesOnWay = false;
+    const auto isBlocked = [&](const MapPoint pt) {
+        return isOutsideHome(pt) && pt.y + 1 != sitePos.y && pt != world.getNeighbour(sitePos, Direction::West);
+    };
+    prepareWorld = [&]() {
+        const MapPoint hqFlagPos = world.getNeighbour(world.getPlayer(curPlayer).getHQPos(), Direction::SouthEast);
+        const MapPoint siteFlagPos = world.getNeighbour(sitePos, Direction::SouthEast);
+        for(MapPoint pt = world.makeMapPoint(siteFlagPos - Position(2, 0)); isOutsideHome(pt);
+            pt = world.getNeighbour(pt, Direction::West))
+        {
+            world.setNO(pt, new noStaticObject(pt, 500));
+            world.recalcBQAroundPoint(pt);
+        }
+        const MapPoint flagPos = world.getNeighbour(sitePos, Direction::NorthWest);
+        const MapPoint wellPos = world.getNeighbour(flagPos, Direction::NorthWest);
+        world.destroyNO(wellPos, false);
+        // The AI removes unused roads
+        BuildingFactory::createBuilding(world, BuildingType::Well, wellPos, curPlayer, Nation::Romans);
+        const std::vector<Direction> road = findRoadPath(hqFlagPos, flagPos, world);
+        BOOST_TEST_REQUIRE(!road.empty());
+        this->BuildRoad(hqFlagPos, false, road);
+        BOOST_TEST_REQUIRE(world.getPointRoad(hqFlagPos, road.front()) != PointRoad::None);
+        MapPoint pt = hqFlagPos;
+        for(const Direction dir : road)
+        {
+            pt = world.getNeighbour(pt, dir);
+            this->SetFlag(pt);
+        }
+    };
+    const auto isConnected = [&]() {
+        const auto* site = world.getSpecObj<noBaseBuilding>(sitePos);
+        return site && helpers::countIf(site->getFlag()->getRoutes(), [](const RoadSegment* road) { return road; }) > 1;
+    };
+    runAi(21, 14, isBlocked, isConnected);
+    BOOST_TEST(isConnected());
 }
 
 // A flag next to the position of the harbor flag prevents the harbor
@@ -4617,6 +4701,63 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIExpandsColonyToCoal, CoalOverseasFixture)
     BOOST_TEST(!runAiUntil(3000, expandsColony));
     addCoal();
     BOOST_TEST(runAiUntil(3000, expandsColony));
+}
+
+// Each military building needs a soldier, who is missing on the way to the enemy
+BOOST_FIXTURE_TEST_CASE(AdvancedAILimitsGarrisonsInColonyWithoutEnemy, CoalOverseasFixture)
+{
+    const auto water = world.getNode(MapPoint(0, 0)).t1;
+    for(const int x : {-30, -29, -28, 28, 29, 30})
+    {
+        for(MapPoint pt(world.makeMapPoint(colonyPos + Position(x, 0)).x, hqPos.y + 12); pt.y < world.getHeight();
+            ++pt.y)
+            world.getNodeWriteable(pt).t1 = world.getNodeWriteable(pt).t2 = water;
+    }
+    world.initAfterLoad();
+    GoodsAndPeopleCounts goods;
+    goods[GoodType::Boards] = 50;
+    goods[GoodType::Stones] = 50;
+    goods[Job::Builder] = 5;
+    goods[Job::Helper] = 20;
+    goods[Job::Private] = 50;
+    world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
+    auto* colony = static_cast<nobHarborBuilding*>(
+      BuildingFactory::createBuilding(world, BuildingType::HarborBuilding, colonyPos, curPlayer, Nation::Romans));
+    BOOST_TEST_REQUIRE(colony);
+    colony->addToInventory(goods, true);
+    world.recalcBQAroundPointBig(colonyPos);
+    const auto& sites = world.getPlayer(curPlayer).getBuildingRegister().getBuildingSites();
+    const auto findSite = [&] {
+        return helpers::findIf(sites, [&](const noBuildingSite* site) {
+            return BuildingProperties::isMilitary(site->getBuildingType())
+                   && world.calcDistance(site->getPos(), colonyPos) < 20;
+        });
+    };
+    const auto expandsColony = [&] { return findSite() != sites.end(); };
+    BOOST_TEST_REQUIRE(runAiUntil(3000, expandsColony));
+    const auto removeSites = [&] {
+        while(expandsColony())
+            world.destroyNO((*findSite())->getPos());
+    };
+    removeSites();
+
+    constexpr unsigned numGarrisons = 12;
+    unsigned numBuilt = 0;
+    for(const MapPoint pt : world.getPointsInRadius(colonyPos, 7))
+    {
+        if(numBuilt < numGarrisons && world.getBQ(pt, curPlayer) >= BuildingQuality::Hut
+           && world.getBQ(pt, curPlayer) != BuildingQuality::Mine)
+        {
+            BuildingFactory::createBuilding(world, BuildingType::Barracks, pt, curPlayer, Nation::Romans);
+            world.recalcBQAroundPointBig(pt);
+            ++numBuilt;
+        }
+    }
+    BOOST_TEST_REQUIRE(numBuilt == numGarrisons);
+    // The AI ordered some sites before
+    runAiUntil(200, [] { return false; });
+    removeSites();
+    BOOST_TEST(!runAiUntil(6000, expandsColony));
 }
 
 namespace {

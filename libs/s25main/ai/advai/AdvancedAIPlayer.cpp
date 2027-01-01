@@ -2731,12 +2731,17 @@ void AdvancedAIPlayer::runConnect()
           AIParams::get().slowRoadsOverseas != 0
           && gwb.isMilitaryBuildingOnNode(gwb.getNeighbour(e.flag, Direction::NorthWest), false)
           && !onSameLand(e.flag, startPositions_[playerId]);
+        const auto* site = gwb.getSpecObj<noBuildingSite>(gwb.getNeighbour(e.flag, Direction::NorthWest));
+        // Neben der neuen Baustelle fehlt manchmal der Platz für die Fahne, mit der die Straße geplant war. Ohne die
+        // Ausnahme verschwände die Baustelle immer wieder, und die KI käme nie zum Hafenplatz
+        const bool leadsToFirstHarbor = AIParams::get().slowRoadsToHarbor != 0 && site
+                                        && BuildingProperties::isMilitary(site->getBuildingType()) && !hasHarborOrSite()
+                                        && hasEnemyOnlyBySea();
         const bool mayLackFlags =
           issued == 0 && e.fails >= kFailsBeforeSlowRoad
-          && (isGarrisonOverseas || needsSlowRoad(e.flag)
+          && (isGarrisonOverseas || leadsToFirstHarbor || needsSlowRoad(e.flag)
               || (aii.isBuildingOnNode(gwb.getNeighbour(e.flag, Direction::NorthWest), BuildingType::CoalMine)
                   && needsSlowRoadToCoal()));
-        const auto* site = gwb.getSpecObj<noBuildingSite>(gwb.getNeighbour(e.flag, Direction::NorthWest));
         if((planConnection(e.flag, route, &target, &junction, radius)
             || (mayLackFlags && planConnection(e.flag, route, &target, &junction, radius, nullptr, true))
             || (site && claimsHarborSpot(site->getBuildingType(), site->getPos())
@@ -4323,6 +4328,7 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
     // zu Baustellen und zum Hafen: Ihr erstes Land ist zu klein für mehr
     std::vector<MapPoint> centers = milPos;
     centers.insert(centers.end(), colonies.begin(), colonies.end());
+    const std::vector<unsigned> fullLands = colonies.empty() ? std::vector<unsigned>() : landsWithoutNeedForGarrisons();
     const std::vector<MapPoint> wantedHarborSpots = harborSpotsToClaim();
     // Liegt der Hafenplatz weiter weg, führen erst mehrere Gebäude nacheinander dorthin. Das lohnt sich nur, wenn
     // der Gegner bloß per Schiff erreichbar ist: Sonst fehlen diese Gebäude im Krieg an Land
@@ -4331,6 +4337,7 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
     const std::vector<unsigned> harborSpotDistances =
       approachHarborSpots ? walkDistancesFrom(wantedHarborSpots) : std::vector<unsigned>();
     const auto distanceToHarborSpot = [&](MapPoint pt) { return harborSpotDistances[gwb.getIdx(pt)]; };
+    const unsigned minApproach = minHarborApproach();
     unsigned closestToHarborSpot = UINT_MAX;
     if(approachHarborSpots)
     {
@@ -4574,10 +4581,12 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
                   harborSpotDistance < closestToHarborSpot ?
                     std::min(closestToHarborSpot - harborSpotDistance, kMaxHarborApproach) :
                     0;
-                const bool approachesHarborSpot = harborApproach >= kMinHarborApproach;
+                const bool approachesHarborSpot = harborApproach >= minApproach;
                 const bool inColony = !colonies.empty() && walkDistances_[gwb.getIdx(pt)] == UINT_MAX;
                 const int coalFields = inColony ? 0 : numCoalFields(pt, claimR);
                 const int colonyCoal = inColony && wantsColonyCoal ? numFreeCoal(pt, claimR) : 0;
+                if(inColony && colonyCoal == 0 && helpers::contains(fullLands, landRegions_[gwb.getIdx(pt)]))
+                    continue;
                 // Neben Bergen ist oft nur an wenigen Stellen Platz: Dann genügt der Mindestabstand der Spielregeln
                 const int goldLandValue = goldWeight > 0 ? goldValue(pt, claimR) : 0;
                 const int goldProgress = inColony ? 0 : goldApproach(pt);
@@ -4716,6 +4725,7 @@ bool AdvancedAIPlayer::placeMilitaryInSecondRow(const std::vector<BuildingType>&
         const unsigned distance = enemyDistances.empty() ? 0 : enemyDistances[gwb.getIdx(pt)];
         return distance == UINT_MAX ? 1000 : kEnemyDistanceWeight * static_cast<int>(distance);
     };
+    const std::vector<unsigned> fullLands = landsWithoutNeedForGarrisons();
     using Spot = std::tuple<int, MapPoint, BuildingType>;
     std::vector<Spot> cands;
     std::vector<Spot> unreachable;
@@ -4745,7 +4755,8 @@ bool AdvancedAIPlayer::placeMilitaryInSecondRow(const std::vector<BuildingType>&
         {
             if(!aii.isOwnTerritory(pt) || !canUseBq(aii.getBuildingQuality(pt), size) || isKnownUnreachable(pt)
                || isNearPendingSite(pt) || isReservedForHarbor(bt, pt) || !isMilitaryAllowedAt(pt)
-               || isCutOff(gwb.getNeighbour(pt, Direction::SouthEast)))
+               || isCutOff(gwb.getNeighbour(pt, Direction::SouthEast))
+               || helpers::contains(fullLands, landRegions_[gwb.getIdx(pt)]))
                 continue;
             const int gain = neutralLandValue(pt, radius);
             if(gain >= minGain)

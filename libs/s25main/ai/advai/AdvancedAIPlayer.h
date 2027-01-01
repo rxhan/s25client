@@ -833,6 +833,13 @@ private:
     bool isMilitarySiteWithoutTrees(MapPoint pt) const;
     /// Own points far away from the harbor spots, from which a military building would lead towards them
     std::vector<MapPoint> sitesTowardsHarborSpots() const;
+    /// Gebiete jenseits des Meeres ohne Gegner, in denen schon genug eigene Militärgebäude stehen
+    std::vector<unsigned> landsWithoutNeedForGarrisons() const;
+    /// Kürzester Weg von einem eigenen Militärgebäude oder dessen Baustelle zu den Plätzen dieser Entfernungen
+    unsigned closestMilitaryTo(const std::vector<unsigned>& distances) const;
+    void watchHarborApproach();
+    /// So viel näher am Hafenplatz muss ein Militärgebäude stehen, damit es als Schritt dorthin zählt
+    unsigned minHarborApproach() const;
     /// Fällt die Bäume auf dem Weg zu dem Platz, vor dem die wenigsten stehen
     bool clearWayToOneOf(const std::vector<MapPoint>& sites, std::vector<MapPoint>* treesOnWay = nullptr);
     /// Bäume, die gefällt werden müssen, damit eine Straße zum freien Hafenplatz passt
@@ -1102,6 +1109,8 @@ private:
     bool needsSoldiersForOre_ = false; // ein leeres Gebäude am fehlenden Erz wartet auf einen Soldaten
     unsigned lastAttackGF_ = 0;
     unsigned nextHarborWayGF_ = 0;
+    unsigned closestHarborApproach_ = UINT_MAX; // kürzester Weg von einem Militärgebäude zum Hafenplatz bisher
+    unsigned harborApproachGF_ = 0;             // seit wann es dabei geblieben ist
     int lastArmySize_ = 0;
     unsigned lastArmyGrowthGF_ = 0; // zuletzt ein Soldat dazugekommen
     unsigned lastContactGF_ = 0;    // zuletzt ein Angriffsziel in Reichweite eigener Soldaten, auch per Schiff
