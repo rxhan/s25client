@@ -3418,7 +3418,7 @@ void TreesBeforeHarborSpotFixture::runAi(const unsigned hqDistance, const unsign
 
 BOOST_FIXTURE_TEST_CASE(AdvancedAIFellsTreesOnWayToHarborSpot, TreesBeforeHarborSpotFixture)
 {
-    const auto isClaimed = [&] { return world.getNode(harborPos).owner == curPlayer + 1u; };
+    const auto isClaimed = [&]() noexcept { return world.getNode(harborPos).owner == curPlayer + 1u; };
     runAi(
       15, 7, [&](const MapPoint pt) { return world.calcDistance(harborPos, pt) <= 10; }, isClaimed);
     BOOST_TEST(isClaimed());
