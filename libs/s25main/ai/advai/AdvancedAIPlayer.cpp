@@ -4256,7 +4256,7 @@ bool AdvancedAIPlayer::placeMilitary(bool isOpeningBuilding)
     const bool claimsFirstIron = scarce && AIParams::get().claimFirstIron != 0
                                  && lacksOre(BuildingType::IronMine, AIResource::Ironore) && hasIronInReach(true);
     // Jedes neue Gebäude nähme einen Soldaten auf, der an den Häfen für die Landung fehlt
-    if(scarce && !claimsFirstIron && AIParams::get().gatherBeforeExpanding != 0 && gathersForLanding())
+    if(scarce && AIParams::get().gatherBeforeExpanding > (claimsFirstIron ? 1 : 0) && gathersForLanding())
         return false;
     const bool denseEnough = !isOpeningBuilding && spreadsSoldiersTooThin()
                              && (!claimsFirstIron || AIParams::get().ironDespiteFewSoldiers == 0);

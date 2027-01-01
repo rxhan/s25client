@@ -442,7 +442,9 @@ struct AIParams
     int seaGatherGF =
       6000; // ohne Seeangriff so lange warten, dann bei Übermacht Soldaten an den Häfen sammeln, 0 = nie
     int gatherForFirstLanding = 1; // ... auch wenn noch nie ein Angriff gelang, gezählt ab dem ersten Ziel
-    int gatherBeforeExpanding = 1; // ... und so lange keine neuen Militärgebäude, sie nähmen die Soldaten auf
+    /// ... und so lange keine neuen Militärgebäude, sie nähmen die Soldaten auf (1 = außer für fehlendes Eisen: Sind
+    /// die Bergwerke daheim leer, gälte das für immer, 2 = auch dafür nicht)
+    int gatherBeforeExpanding = 2;
     int seaShareShips = 1;  // 1 = weitere Ziele am selben Landeplatz angreifen, das Schiff nimmt die Soldaten mit
     int seaFullShips = 20;  // fahren alle Schiffe schon, mindestens so viele Soldaten je Angriff
     int holdBridgehead = 1; // 1 = kleine Besatzungen am Brückenkopf bleiben sitzen, solange Seeangriffe möglich sind

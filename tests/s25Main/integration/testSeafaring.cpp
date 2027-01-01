@@ -1515,6 +1515,8 @@ struct GarrisonsAtHarborFixture : ShipAndHarborsReadyFixture<2>
 {
     /// Does the AI give up one of the buildings with a single soldier if it can see an enemy building at the coast?
     bool givesUpGarrison(unsigned numSoldiersInTower, unsigned numDefenders);
+    /// Military sites of the AI while it gathers soldiers and there is iron next to its land
+    unsigned numSitesNextToIron = 0;
 };
 
 bool GarrisonsAtHarborFixture::givesUpGarrison(const unsigned numSoldiersInTower, const unsigned numDefenders)
@@ -1523,6 +1525,19 @@ bool GarrisonsAtHarborFixture::givesUpGarrison(const unsigned numSoldiersInTower
     ggs.setSelection(AddonId::SEA_ATTACK, 0);
     const GamePlayer& player = world.getPlayer(curPlayer);
     const BuildingRegister& buildings = player.getBuildingRegister();
+    // More land next to the territory of the AI with a mountain in it
+    constexpr unsigned kMountainRadius = 2;
+    const auto land = world.getNode(player.getHQPos()).t1;
+    const auto mountain = world.getDescription().terrain.find(
+      [](const TerrainDesc& desc) { return desc.kind == TerrainKind::Mountain && desc.is(ETerrain::Mineable); });
+    BOOST_TEST_REQUIRE(!!mountain);
+    const MapPoint mountainPos = world.makeMapPoint(player.getHQPos() + Position(10, 10));
+    for(const MapPoint pt : world.getPointsInRadiusWithCenter(mountainPos, 5))
+    {
+        const bool isMountain = world.calcDistance(pt, mountainPos) <= kMountainRadius;
+        world.getNodeWriteable(pt).t1 = world.getNodeWriteable(pt).t2 = isMountain ? mountain : land;
+    }
+    world.initAfterLoad();
     GoodsAndPeopleCounts goods;
     goods[GoodType::Boards] = 200;
     goods[GoodType::Stones] = 200;
@@ -1603,6 +1618,13 @@ bool GarrisonsAtHarborFixture::givesUpGarrison(const unsigned numSoldiersInTower
             occupy(world.makeMapPoint(player.getHQPos() + Position(x, 3)), BuildingType::Barracks, curPlayer, 1, 4);
     }
     runUntil(20000, isAnyGivenUp);
+    for(const MapPoint pt : world.getPointsInRadiusWithCenter(mountainPos, kMountainRadius))
+        world.setResource(pt, Resource(ResourceType::Iron, 7));
+    // With fewer buildings left there are enough soldiers for new ones
+    runUntil(1500, [] { return false; });
+    numSitesNextToIron = helpers::countIf(buildings.getBuildingSites(), [](const noBuildingSite* site) {
+        return BuildingProperties::isMilitary(site->getBuildingType());
+    });
     return isAnyGivenUp();
 }
 } // namespace
@@ -1617,6 +1639,8 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIGathersSoldiersForLanding, GarrisonsAtHarborFi
 BOOST_FIXTURE_TEST_CASE(AdvancedAIGathersSoldiersForFirstLanding, GarrisonsAtHarborFixture)
 {
     BOOST_TEST(givesUpGarrison(1, 5));
+    // New buildings would take the soldiers, even if they claim the only iron
+    BOOST_TEST(numSitesNextToIron == 0u);
 }
 
 using ShipReadyFixtureLongWay = ShipReadyFixture<2, 1, 100, 102>;
