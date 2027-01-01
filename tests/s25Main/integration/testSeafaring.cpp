@@ -4278,4 +4278,125 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIShipsIdleSoldiersToColony, CutOffHomeHarborFix
     BOOST_TEST(colony->getNumSoldiers() >= 10u);
 }
 
+namespace {
+/// An ironsmelter without coal. The only mountain is on the other side of the sea
+struct CoalOverseasFixture : CutOffHomeHarborFixture
+{
+    const MapPoint colonyPos = world.getHarborPoint(HarborId(7));
+    std::vector<MapPoint> mountainPts;
+    advai::AdvancedAIPlayer ai;
+
+    CoalOverseasFixture() : ai(curPlayer, world, AI::Level::Hard)
+    {
+        const MapPoint smelterPos = world.makeMapPoint(hqPos - Position(4, 0));
+        BOOST_TEST_REQUIRE(
+          BuildingFactory::createBuilding(world, BuildingType::Ironsmelter, smelterPos, curPlayer, Nation::Romans));
+        addGoods(0);
+    }
+
+    void createMountain(const MapPoint pos)
+    {
+        const auto mountain =
+          world.getDescription().terrain.find([](const TerrainDesc& t) { return t.is(ETerrain::Mineable); });
+        BOOST_TEST_REQUIRE(!!mountain);
+        mountainPts = world.getPointsInRadiusWithCenter(pos, 2);
+        for(const MapPoint& pt : mountainPts)
+            world.getNodeWriteable(pt).t1 = world.getNodeWriteable(pt).t2 = mountain;
+    }
+
+    void addCoal()
+    {
+        for(const MapPoint& pt : mountainPts)
+            world.setResource(pt, Resource(ResourceType::Coal, 7));
+    }
+
+    template<class T_Predicate>
+    bool runAiUntil(unsigned maxGFs, T_Predicate&& predicate)
+    {
+        for(unsigned gf = 0; gf < maxGFs && !predicate(); gf++)
+        {
+            em.executeNextGF();
+            ai.runGF(em.getCurrentGF(), true);
+            for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+                gc->execute(world, curPlayer);
+        }
+        return predicate();
+    }
+};
+} // namespace
+
+// Land with so little space is only worth a harbor if it has the missing coal
+BOOST_FIXTURE_TEST_CASE(AdvancedAIFoundsColonyForCoal, CoalOverseasFixture)
+{
+    const auto water = world.getNode(MapPoint(0, 0)).t1;
+    const auto isNextToHarborSpot = [&](const MapPoint pt) {
+        return helpers::containsIf(helpers::idRange<HarborId>(world.getNumHarborPoints()), [&](const HarborId id) {
+            return world.calcDistance(pt, world.getHarborPoint(id)) <= 2;
+        });
+    };
+    RTTR_FOREACH_PT(MapPoint, world.getSize())
+    {
+        if(pt.y > hqPos.y + 12 && world.getNode(pt).owner == 0 && !isNextToHarborSpot(pt))
+            world.getNodeWriteable(pt).t1 = world.getNodeWriteable(pt).t2 = water;
+    }
+    createMountain(world.makeMapPoint(colonyPos + Position(0, 5)));
+    world.initAfterLoad();
+    BOOST_TEST_REQUIRE(world.getBQ(colonyPos, curPlayer) == BuildingQuality::Nothing);
+    const HarborId homeId = world.getHarborPointID(harborPos);
+    MapPoint shipPos = MapPoint::invalid();
+    for(const Direction dir : helpers::enumRange<Direction>())
+    {
+        if(const SeaId seaId = world.getSeaId(homeId, dir))
+            shipPos = world.getCoastalPoint(homeId, seaId);
+    }
+    BOOST_TEST_REQUIRE(shipPos.isValid());
+    world.getPlayer(curPlayer).registerShip(world.addFigure(shipPos, std::make_unique<noShip>(shipPos, curPlayer)));
+
+    const auto* harbor = world.getSpecObj<nobHarborBuilding>(harborPos);
+    const noShip& ship = *world.getPlayer(curPlayer).getShipByID(0);
+    const auto startsExpedition = [&] { return harbor->isExpeditionActive() || ship.isOnExpedition(); };
+    BOOST_TEST(!runAiUntil(5000, startsExpedition));
+    addCoal();
+    BOOST_TEST(runAiUntil(5000, startsExpedition));
+}
+
+// Too many military buildings for the few soldiers, but the colony doesn't reach the coal yet
+BOOST_FIXTURE_TEST_CASE(AdvancedAIExpandsColonyToCoal, CoalOverseasFixture)
+{
+    createMountain(world.makeMapPoint(colonyPos + Position(14, 7)));
+    world.initAfterLoad();
+    for(const int x : {-20, -18, -16, -14, -12, -10})
+    {
+        for(const int y : {-5, -2, 1, 4})
+        {
+            BuildingFactory::createBuilding(world, BuildingType::Barracks, world.makeMapPoint(hqPos + Position(x, y)),
+                                            curPlayer, Nation::Romans);
+        }
+    }
+    GoodsAndPeopleCounts soldiers;
+    soldiers[Job::Private] = 28;
+    world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(soldiers, true);
+    auto* colony = static_cast<nobHarborBuilding*>(
+      BuildingFactory::createBuilding(world, BuildingType::HarborBuilding, colonyPos, curPlayer, Nation::Romans));
+    BOOST_TEST_REQUIRE(colony);
+    GoodsAndPeopleCounts goods;
+    goods[GoodType::Boards] = 50;
+    goods[GoodType::Stones] = 50;
+    goods[Job::Builder] = 5;
+    goods[Job::Helper] = 20;
+    colony->addToInventory(goods, true);
+    world.recalcBQAroundPointBig(colonyPos);
+
+    const auto& sites = world.getPlayer(curPlayer).getBuildingRegister().getBuildingSites();
+    const auto expandsColony = [&] {
+        return helpers::containsIf(sites, [&](const noBuildingSite* site) {
+            return BuildingProperties::isMilitary(site->getBuildingType())
+                   && world.calcDistance(site->getPos(), colonyPos) < 15;
+        });
+    };
+    BOOST_TEST(!runAiUntil(3000, expandsColony));
+    addCoal();
+    BOOST_TEST(runAiUntil(3000, expandsColony));
+}
+
 BOOST_AUTO_TEST_SUITE_END()

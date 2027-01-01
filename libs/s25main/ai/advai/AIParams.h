@@ -418,6 +418,7 @@ struct AIParams
     int maxSitesOverseas = 8; // Betriebe, die jenseits des Meeres gleichzeitig im Bau sein dürfen (0 = beliebig viele)
     int seaMinAttackers = 5;  // kleinere Landungen lohnen die Überfahrt nicht
     int coalLandWeight = 3;   // Zuschlag je freiem Kohlefeld, wenn der Gegner nur per Schiff kommt, 0 = aus
+    int colonyCoal = 12; // ... für die Wahl der Kolonien, wenn daheim nicht jede Schmelze ein Bergwerk hat, 0 = aus
     int replaceUsedUpCoal = 1; // ... oder wenn im eigenen Land keine Kohle mehr zu fördern ist
     int coalSpotsWanted = 25;  // ... solange Kohlebergwerke und freie Plätze dafür zusammen weniger sind
     int coalPerUser =
@@ -869,6 +870,7 @@ private:
         getI("maxSitesOverseas", p.maxSitesOverseas);
         getI("seaMinAttackers", p.seaMinAttackers);
         getI("coalLandWeight", p.coalLandWeight);
+        getI("colonyCoal", p.colonyCoal);
         getI("replaceUsedUpCoal", p.replaceUsedUpCoal);
         getI("coalSpotsWanted", p.coalSpotsWanted);
         getI("coalPerUser", p.coalPerUser);
