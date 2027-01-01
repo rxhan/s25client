@@ -423,7 +423,11 @@ struct AIParams
       6000; // ohne Seeangriff so lange warten, dann bei Übermacht Soldaten an den Häfen sammeln, 0 = nie
     int gatherForFirstLanding = 1; // ... auch wenn noch nie ein Angriff gelang, gezählt ab dem ersten Ziel
     int gatherBeforeExpanding = 1; // ... und so lange keine neuen Militärgebäude, sie nähmen die Soldaten auf
-    int seaStrengthPct = 150;      // wie attackStrengthPct, mit Reserve: Nachschub kommt nur per Schiff
+    int seaShareShips = 1;  // 1 = weitere Ziele am selben Landeplatz angreifen, das Schiff nimmt die Soldaten mit
+    int seaFullShips = 20;  // fahren alle Schiffe schon, mindestens so viele Soldaten je Angriff
+    int holdBridgehead = 1; // 1 = kleine Besatzungen am Brückenkopf bleiben sitzen, solange Seeangriffe möglich sind
+    int seaStrengthPct = 150; // wie attackStrengthPct, mit Reserve: Nachschub kommt nur per Schiff
+    int seaAidPct = 100;      // so viel zählen Verteidiger, die aus Nachbargebäuden zu Hilfe kommen, 0 = gar nicht
     int bridgeheadHarbor = 1; // 1 = Hafen auf erobertem Land jenseits des Meers bauen, für Nachschub (Default), 0 = aus
     int minColonyValue = 60;  // so viele freie Bauplätze (Gold zählt mehr) braucht eine Kolonie
 
@@ -863,7 +867,11 @@ private:
         getI("seaGatherGF", p.seaGatherGF);
         getI("gatherForFirstLanding", p.gatherForFirstLanding);
         getI("gatherBeforeExpanding", p.gatherBeforeExpanding);
+        getI("seaShareShips", p.seaShareShips);
+        getI("seaFullShips", p.seaFullShips);
+        getI("holdBridgehead", p.holdBridgehead);
         getI("seaStrengthPct", p.seaStrengthPct);
+        getI("seaAidPct", p.seaAidPct);
         getI("bridgeheadHarbor", p.bridgeheadHarbor);
         getI("minColonyValue", p.minColonyValue);
         for(int i = 0; i < 8; ++i)

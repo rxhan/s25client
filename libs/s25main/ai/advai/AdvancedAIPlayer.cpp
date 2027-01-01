@@ -4805,6 +4805,11 @@ std::vector<unsigned> AdvancedAIPlayer::attackerStrengths(const nobBaseMilitary&
            || own->isUnderAttack())
             continue;
         const auto* ownMilitary = static_cast<const nobMilitary*>(own);
+        // Ohne Nachschub fiele das eroberte Gebäude gleich wieder, die nächsten kommen besser per Schiff
+        if(AIParams::get().holdBridgehead != 0 && numSeaTargets_ > 0 && isSuperior()
+           && ownMilitary->getMaxTroopsCt() <= 3 && !onSameLand(own->getPos(), startPositions_[playerId])
+           && !isFlagConnected(own->getFlagPos()))
+            continue;
         for(const nofPassiveSoldier* soldier : ownMilitary->getSoldiersForAttack(target.getPos()))
             strengths.push_back(soldierStrength(*soldier));
     }

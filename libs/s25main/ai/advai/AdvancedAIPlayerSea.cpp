@@ -2114,6 +2114,34 @@ void AdvancedAIPlayer::updateSeaTargets(const std::vector<const nobBaseMilitary*
         firstSeaTargetGF_ = currentGF_;
 }
 
+unsigned AdvancedAIPlayer::aidStrength(const nobBaseMilitary& target, const unsigned numAttackers) const
+{
+    constexpr unsigned kMaxDistance = 14; // von so weit schickt das Spiel Verteidiger
+    unsigned numHelpers = 0;
+    unsigned strength = 0;
+    for(const nobBaseMilitary* other : gwb.lookForMilitaryBuildings(target.getPos(), 2))
+    {
+        if(other == &target || other->getPlayer() != target.getPlayer()
+           || !BuildingProperties::isMilitary(other->getBuildingType()) || !aii.isVisible(other->getPos())
+           || gwb.calcDistance(other->getPos(), target.getPos()) > kMaxDistance)
+            continue;
+        const auto* helper = static_cast<const nobMilitary*>(other);
+        const unsigned numTroops = helper->getNumTroops();
+        if(numTroops <= 1)
+            continue;
+        unsigned garrison = 0;
+        for(const nofPassiveSoldier& soldier : helper->getTroops())
+            garrison += soldierStrength(soldier);
+        // Einer bleibt immer zurück
+        strength += garrison * (numTroops - 1) / numTroops;
+        numHelpers += numTroops - 1;
+    }
+    // Jedem Angreifer stellt sich höchstens einer entgegen
+    if(numHelpers > numAttackers)
+        strength = strength * numAttackers / numHelpers;
+    return strength * static_cast<unsigned>(std::max(0, AIParams::get().seaAidPct)) / 100;
+}
+
 bool AdvancedAIPlayer::trySeaAttack()
 {
     const AIParams& P = AIParams::get();
@@ -2121,6 +2149,8 @@ bool AdvancedAIPlayer::trySeaAttack()
        || aii.getNumShips() == 0 || aii.getHarbors().empty() || !ggs.isEnabled(AddonId::SEA_ATTACK)
        || soldiersAvailable() < P.attackMinSoldiers * static_cast<int>(profile_.attackMinSoldiersPct) / 100)
         return false;
+    bool mustShareShip = false;
+    bool mustFillShip = false;
     if(P.seaWaves != 0)
     {
         // Ohne Schiff warten die Soldaten nur im Hafen und fehlen für lohnendere Ziele
@@ -2135,8 +2165,13 @@ bool AdvancedAIPlayer::trySeaAttack()
         const auto numBoarding = std::count_if(seaTargets_.begin(), seaTargets_.end(), [&](const SeaTarget& target) {
             return currentGF_ < target.gf + boardingGF;
         });
+        mustFillShip = numIdle == 0 && isSuperior();
         if(numBoarding >= (numIdle > 0 ? numIdle : (hasTransporter ? 1 : 0)))
-            return false;
+        {
+            if(P.seaShareShips == 0 || numBoarding == 0 || !isSuperior())
+                return false;
+            mustShareShip = true;
+        }
     }
 
     std::vector<const nobBaseMilitary*> targets;
@@ -2153,6 +2188,24 @@ bool AdvancedAIPlayer::trySeaAttack()
     }
 
     updateSeaTargets(targets);
+    if(mustShareShip)
+    {
+        // Ein Schiff nimmt alle mit, die am selben Hafenplatz landen wollen
+        constexpr unsigned kBoardingGF = 400;
+        std::vector<HarborId> landings;
+        for(const SeaTarget& boarding : seaTargets_)
+        {
+            if(currentGF_ < boarding.gf + kBoardingGF)
+            {
+                const auto near = gwb.getHarborPointsAroundMilitaryBuilding(boarding.pos);
+                landings.insert(landings.end(), near.begin(), near.end());
+            }
+        }
+        helpers::eraseIf(targets, [&](const nobBaseMilitary* target) {
+            return !helpers::containsIf(gwb.getHarborPointsAroundMilitaryBuilding(target->getPos()),
+                                        [&](const HarborId landing) { return helpers::contains(landings, landing); });
+        });
+    }
     const nobBaseMilitary* best = nullptr;
     unsigned bestRatio = 0;
     unsigned bestAttackers = 0;
@@ -2207,6 +2260,9 @@ bool AdvancedAIPlayer::trySeaAttack()
                 continue;
             defence = std::max(1u, strength * 100 / static_cast<unsigned>(std::max(1, P.seaStrengthPct)));
         }
+        const unsigned aid = aidStrength(*target, attackers.size());
+        // Ist die Besatzung nur angenommen, muss die Annahme die Helfer mit abdecken, sonst käme es nie zum Angriff
+        defence = isMilitary || !defended ? defence + aid : std::max(defence, aid);
         const unsigned ratio = strength * 100 / defence;
         if(std::getenv("RTTR_AI_DEBUG"))
             std::cerr << "[seatarget] type=" << static_cast<int>(target->getBuildingType()) << " n=" << attackers.size()
@@ -2229,6 +2285,9 @@ bool AdvancedAIPlayer::trySeaAttack()
                 unsigned sentStrength = 0;
                 while(sent < strengths.size() && (sent < minAttackers || sentStrength < kSafety * defence))
                     sentStrength += strengths[sent++];
+                // Die nächste Welle muss lange auf ein Schiff warten, da soll keines fast leer fahren
+                if(mustFillShip)
+                    sent = std::max(sent, std::min<unsigned>(attackers.size(), std::max(0, P.seaFullShips)));
                 bestAttackers = sent;
             }
         }

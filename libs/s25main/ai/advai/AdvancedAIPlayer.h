@@ -970,6 +970,8 @@ private:
     /// Ob jenseits des Meeres ein Gebäude am Gegner steht, zu dem ein eigener Hafen Soldaten bringen kann
     bool hasSuppliedFrontOverseas() const;
     bool isFrontOverseasFull() const;
+    /// Stärke der Soldaten, die dem Ziel aus anderen Gebäuden zu Hilfe kommen, wenn so viele angreifen
+    unsigned aidStrength(const nobBaseMilitary& target, unsigned numAttackers) const;
     /// Reißt eigene Flaggen ab, die einen Hafenplatz blockieren
     void clearHarborSpots();
     /// Reißt ein Militärgebäude ab, das am Brückenkopf den Bau eines Hafens verhindert
