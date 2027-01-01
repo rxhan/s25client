@@ -2504,8 +2504,14 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIReplacesSiteBySawmillOnSmallIsland, SmallIslan
     BOOST_TEST(hasSiteOrBuilding(BuildingType::Sawmill));
 }
 
-// The enemy lives at the outer sea, so a harbor at the inner sea is of no use against them
-BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsHarborAtSeaOfEnemy, SeaWorldWithGCExecution<2>)
+namespace {
+/// The enemy lives at the outer sea, so the harbor at the inner sea is of no use against them
+struct HarborAtInnerSeaFixture : SeaWorldWithGCExecution<2>
+{
+    void testBuildsHarborAtOuterSea(unsigned numStones);
+};
+
+void HarborAtInnerSeaFixture::testBuildsHarborAtOuterSea(const unsigned numStones)
 {
     initGameRNG();
     ggs.setSelection(AddonId::SEA_ATTACK, 0);
@@ -2551,7 +2557,7 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsHarborAtSeaOfEnemy, SeaWorldWithGCExecut
 
     GoodsAndPeopleCounts goods;
     goods[GoodType::Boards] = 100;
-    goods[GoodType::Stones] = 100;
+    goods[GoodType::Stones] = numStones;
     goods[Job::Builder] = 5;
     goods[Job::Planer] = 5;
     goods[Job::Helper] = 50;
@@ -2568,6 +2574,18 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsHarborAtSeaOfEnemy, SeaWorldWithGCExecut
     }
     BOOST_TEST_REQUIRE(hasSite());
     BOOST_TEST(world.getSpecObj<noBaseBuilding>(outerPos)->getBuildingType() == BuildingType::HarborBuilding);
+}
+} // namespace
+
+BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsHarborAtSeaOfEnemy, HarborAtInnerSeaFixture)
+{
+    testBuildsHarborAtOuterSea(100);
+}
+
+// Other construction sites would use up all stones otherwise
+BOOST_FIXTURE_TEST_CASE(AdvancedAIBuildsHarborAtSeaOfEnemyDespiteLackOfStones, HarborAtInnerSeaFixture)
+{
+    testBuildsHarborAtOuterSea(0);
 }
 
 namespace {

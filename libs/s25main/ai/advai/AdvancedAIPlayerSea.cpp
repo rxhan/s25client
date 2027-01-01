@@ -866,7 +866,9 @@ bool AdvancedAIPlayer::buildOnHarborSpot()
         return false;
     // Fehlen Steine, nehmen die vielen anderen Bauten dem ersten Hafen sonst stundenlang jeden weg
     const bool isFirst = (aii.getHarbors().empty() || isHomeCutOff) && AIParams::get().firstHarborFirst != 0;
-    if(!isFirst && !canAfford(BuildingType::HarborBuilding))
+    const bool missesHarborToEnemy = !aii.getHarbors().empty() && !hasHarborToEnemy();
+    const bool mayBuildAnywhere = isFirst || canAfford(BuildingType::HarborBuilding);
+    if(!mayBuildAnywhere && (!missesHarborToEnemy || AIParams::get().harborToEnemyFirst == 0))
         return false;
     // Nur aus dem Umkreis eines Hafens fahren Soldaten mit. Warten viele im Lager, hilft ein zweiter Hafen
     constexpr unsigned kManyStoredSoldiers = 20;
@@ -874,7 +876,6 @@ bool AdvancedAIPlayer::buildOnHarborSpot()
       AIParams::get().maxHarborGarrison > 0 && hasEnemyOnlyBySea() && numStoredSoldiers() >= kManyStoredSoldiers ?
         BASE_ATTACKING_DISTANCE :
         2 * BASE_ATTACKING_DISTANCE;
-    const bool missesHarborToEnemy = !aii.getHarbors().empty() && !hasHarborToEnemy();
     const bool missesHarborToNewLand = !hasHarborToNewLand();
     for(const HarborId harborId : usefulHarbors_)
     {
@@ -887,6 +888,8 @@ bool AdvancedAIPlayer::buildOnHarborSpot()
             continue;
         // Weitere Häfen auf demselben Land nur mit Abstand, sonst binden sie bloß Material
         const bool isFirstToEnemy = missesHarborToEnemy && leadsToEnemy(harborId);
+        if(!mayBuildAnywhere && !isFirstToEnemy)
+            continue;
         const bool isFirstToLand =
           !isFirst && (leadsToNeededGold(harborId) || (missesHarborToNewLand && leadsToNewLand(harborId)));
         if(!isFirstToEnemy && !isFirstToLand
