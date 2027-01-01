@@ -431,6 +431,7 @@ private:
     static constexpr unsigned kMinMilitarySpacing = 4; // wie GameWorldBase::isMilitaryBuildingNearNode
     static constexpr unsigned kConnectRadius = 11;
     static constexpr unsigned kLongConnectRadius = 25;
+    static constexpr unsigned kMinHarborApproach = 7; // so viel näher am Hafenplatz lohnt ein Militärgebäude
     /// Führt vom Lager noch gar keine Straße weg? Dann ist auch eine ohne Platz für Zwischenfahnen recht
     bool needsSlowRoad(MapPoint bldFlag) const;
     /// Im Gebirge ist oft kein Platz für Fahnen. Fehlt den Schmelzen Kohle, genügt auch eine Straße ohne
@@ -828,6 +829,10 @@ private:
     void clearObstaclesAtHarborSpot();
     /// Bäume fällen, die den Bauplatz eines Militärgebäudes neben dem ersten Hafenplatz versperren
     void clearWayToHarborSpot();
+    /// Could a military building stand here once the trees are gone?
+    bool isMilitarySiteWithoutTrees(MapPoint pt) const;
+    /// Own points far away from the harbor spots, from which a military building would lead towards them
+    std::vector<MapPoint> sitesTowardsHarborSpots() const;
     /// Fällt die Bäume auf dem Weg zu dem Platz, vor dem die wenigsten stehen
     bool clearWayToOneOf(const std::vector<MapPoint>& sites, std::vector<MapPoint>* treesOnWay = nullptr);
     /// Bäume, die gefällt werden müssen, damit eine Straße zum freien Hafenplatz passt
@@ -987,6 +992,11 @@ private:
     void joinGarrisonNetworks(const nobHarborBuilding& harbor);
     /// Trennt nur Wald eroberte Gebäude vom Hafen, bekommen sie nie Soldaten
     void clearWayToGarrisons(const nobHarborBuilding& harbor);
+    /// Move a garrison next to each almost finished harbor which the enemy can reach on foot into that harbor
+    void manNewHarbors();
+    const nobMilitary* garrisonForNewHarbor(MapPoint pos) const;
+    MapPoint mannedHarborPos_ = MapPoint::invalid();
+    unsigned mannedHarborGF_ = 0;
     unsigned nextGarrisonNetworksGF_ = 0;
     /// Ob ein eigener Hafen auf Land steht, wo mit Nachschub von zu Hause gekämpft wird
     bool hasBridgeheadHarbor() const;
