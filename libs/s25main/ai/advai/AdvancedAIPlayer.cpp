@@ -656,9 +656,11 @@ std::vector<unsigned> AdvancedAIPlayer::walkDistancesToEnemy() const
     }
     if(sources.empty())
     {
+        // Ist sein Hauptquartier zerstört, steht der Rest oft weit davon entfernt
+        const auto& positions = AIParams::get().seekLastLand != 0 ? enemyPositions_ : startPositions_;
         for(unsigned i = 0; i < gwb.getNumPlayers(); ++i)
-            if(isEnemy(i) && startPositions_[i].isValid())
-                sources.push_back(startPositions_[i]);
+            if(isEnemy(i) && positions[i].isValid())
+                sources.push_back(positions[i]);
     }
     return walkDistancesFrom(std::move(sources));
 }
@@ -3413,6 +3415,7 @@ MapPoint AdvancedAIPlayer::nearestWarehouseFlag(MapPoint from) const
 // ===========================================================================
 void AdvancedAIPlayer::runExpansion()
 {
+    updateEnemyPositions();
     updateFrontAccess();
     reserveShipyardSpot();
     retireSafeInlandMilitary();
