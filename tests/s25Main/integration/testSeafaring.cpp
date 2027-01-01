@@ -41,6 +41,7 @@
 #include "gameData/WorldDescription.h"
 #include "rttr/test/testHelpers.hpp"
 #include <boost/test/unit_test.hpp>
+#include <array>
 #include <iterator>
 #include <set>
 
@@ -2009,6 +2010,95 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIConnectsHarborToMilitaryFlag, SeaWorldWithGCEx
         {
             world.destroyNO(pt, false);
             world.setNO(pt, new noStaticObject(pt, 500));
+        }
+    }
+    world.initAfterLoad();
+
+    GoodsAndPeopleCounts goods;
+    goods[GoodType::Boards] = 100;
+    goods[GoodType::Stones] = 100;
+    goods[Job::Builder] = 5;
+    goods[Job::Helper] = 50;
+    world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
+    BOOST_TEST_REQUIRE(world.getBQ(harborPos, curPlayer) == BuildingQuality::Harbor);
+
+    const BuildingRegister& buildings = world.getPlayer(curPlayer).getBuildingRegister();
+    advai::AdvancedAIPlayer ai(curPlayer, world, AI::Level::Hard);
+    for(unsigned gf = 0; gf < 15000 && buildings.getHarbors().empty(); gf++)
+    {
+        em.executeNextGF();
+        ai.runGF(em.getCurrentGF(), true);
+        for(gc::GameCommandPtr& gc : ai.fetchGameCommands())
+            gc->execute(world, curPlayer);
+    }
+    BOOST_TEST(buildings.getHarbors().size() == 1u);
+}
+
+// There is no other place for the harbor, so the road may be a bit longer than to other buildings
+BOOST_FIXTURE_TEST_CASE(AdvancedAIConnectsHarborByLongRoadWithoutFlags, SeaWorldWithGCExecution<2>)
+{
+    initGameRNG();
+    ggs.setSelection(AddonId::SEA_ATTACK, 0);
+    const MapPoint hqPos = world.getPlayer(curPlayer).getHQPos();
+    const MapPoint hqFlagPos = world.getNeighbour(hqPos, Direction::SouthEast);
+    const MapPoint harborPos = world.getHarborPoint(HarborId(2));
+    BOOST_TEST_REQUIRE(harborPos.y > hqFlagPos.y + 3);
+
+    const std::vector<Direction> road{Direction::SouthEast, Direction::SouthWest};
+    const MapPoint gap = world.getNeighbour(hqFlagPos, road[0]);
+    MapPoint milFlagPos = hqFlagPos;
+    for(const Direction dir : road)
+        milFlagPos = world.getNeighbour(milFlagPos, dir);
+    const MapPoint milPos = world.getNeighbour(milFlagPos, Direction::NorthWest);
+    const auto occupy = [this](const MapPoint pos) {
+        auto* bld = static_cast<nobMilitary*>(
+          BuildingFactory::createBuilding(world, BuildingType::Barracks, pos, curPlayer, Nation::Romans));
+        auto& soldier = world.addFigure(pos, std::make_unique<nofPassiveSoldier>(pos, curPlayer, bld, bld, 0));
+        world.getPlayer(curPlayer).increaseInventoryJob(soldier.getJobType(), 1);
+        soldier.walkToGoal();
+    };
+    occupy(milPos);
+    // Harbors are only built after some land is claimed
+    for(const int x : {-16, -13, -10, 10, 13, 16})
+        occupy(world.makeMapPoint(hqPos + Position(x, 0)));
+    this->BuildRoad(hqFlagPos, false, road);
+    BOOST_TEST_REQUIRE(world.getPointRoad(hqFlagPos, road[0]) != PointRoad::None);
+    // Neither the enemy nor the other harbor spot are reachable by land
+    const auto water = world.getNode(MapPoint(0, 0)).t1;
+    for(const MapCoord y : {hqPos.y + 10, hqPos.y + 11, hqPos.y + 12})
+    {
+        for(MapPoint pt(0, y); pt.x < world.getWidth(); ++pt.x)
+            world.getNodeWriteable(pt).t1 = world.getNodeWriteable(pt).t2 = water;
+    }
+    const MapPoint otherHarborPos = world.getHarborPoint(HarborId(1));
+    world.setNO(otherHarborPos, new noStaticObject(otherHarborPos, 500));
+    // Only a single way leads to the harbor. Its last but one point has no space for a flag
+    const MapPoint harborFlagPos = world.getNeighbour(harborPos, Direction::SouthEast);
+    const std::array<MapPoint, 4> harborPts{harborPos, world.getNeighbour(harborPos, Direction::West),
+                                            world.getNeighbour(harborPos, Direction::NorthWest),
+                                            world.getNeighbour(harborPos, Direction::NorthEast)};
+    for(const MapPoint pt : harborPts)
+        world.setNO(pt, new noStaticObject(pt, 500));
+    std::vector<MapPoint> way;
+    MapPoint curPos = harborFlagPos;
+    for(const Direction dir : findRoadPath(harborFlagPos, milFlagPos, world))
+    {
+        curPos = world.getNeighbour(curPos, dir);
+        way.push_back(curPos);
+    }
+    for(const MapPoint pt : harborPts)
+        world.destroyNO(pt);
+    BOOST_TEST_REQUIRE(way.size() == 5u);
+    for(MapCoord y = gap.y; y <= harborFlagPos.y; ++y)
+    {
+        for(MapPoint pt(0, y); pt.x < world.getWidth(); ++pt.x)
+        {
+            if(pt != gap && pt != milPos && pt != harborFlagPos && !helpers::contains(way, pt) && !world.isSeaPoint(pt)
+               && !helpers::contains(harborPts, pt))
+            {
+                world.destroyNO(pt, false);
+                world.setNO(pt, new noStaticObject(pt, 500));
+            }
         }
     }
     world.initAfterLoad();
@@ -4422,6 +4512,72 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIExpandsColonyToCoal, CoalOverseasFixture)
     BOOST_TEST(!runAiUntil(3000, expandsColony));
     addCoal();
     BOOST_TEST(runAiUntil(3000, expandsColony));
+}
+
+namespace {
+/// Only a narrow way leads to the coal. The point next to the flag of the headquarters has no space for another flag
+struct CoalBehindNarrowWayFixture : CoalOverseasFixture
+{
+    const MapPoint minePos = world.makeMapPoint(hqPos + Position(7, 0));
+    std::vector<MapPoint> way;
+
+    CoalBehindNarrowWayFixture()
+    {
+        createMountain(minePos);
+        addCoal();
+        const MapPoint mineFlagPos = world.getNeighbour(minePos, Direction::SouthEast);
+        const MapPoint hqFlagPos = world.getNeighbour(hqPos, Direction::SouthEast);
+        MapPoint curPos = mineFlagPos;
+        for(const Direction dir : findRoadPath(mineFlagPos, hqFlagPos, world))
+        {
+            curPos = world.getNeighbour(curPos, dir);
+            way.push_back(curPos);
+        }
+        BOOST_TEST_REQUIRE(way.size() % 2 == 1u);
+        BOOST_TEST_REQUIRE(way.size() >= 5u);
+        std::vector<MapPoint> openPts = way;
+        openPts.insert(openPts.end(), {minePos, mineFlagPos});
+        for(const MapPoint& wayPt : std::vector<MapPoint>(openPts.begin(), openPts.end()))
+        {
+            if(world.calcDistance(wayPt, hqFlagPos) <= 1)
+                continue;
+            for(const MapPoint& pt : world.getPointsInRadius(wayPt, 1))
+            {
+                if(!helpers::contains(openPts, pt) && world.getNO(pt)->getType() == NodalObjectType::Nothing)
+                    world.setNO(pt, new noStaticObject(pt, 500));
+            }
+        }
+        GoodsAndPeopleCounts goods;
+        goods[GoodType::Boards] = 100;
+        goods[Job::Miner] = 5;
+        goods[Job::Woodcutter] = 5;
+        goods[Job::Builder] = 5;
+        world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
+    }
+
+    bool isMineConnected() const
+    {
+        const auto* site = world.getSpecObj<noBuildingSite>(minePos);
+        return site
+               && site->getBuildingType() == BuildingType::CoalMine
+               // One route leads to the building itself
+               && helpers::countIf(site->getFlag()->getRoutes(), [](const RoadSegment* road) { return road; }) > 1;
+    }
+};
+} // namespace
+
+BOOST_FIXTURE_TEST_CASE(AdvancedAIConnectsCoalMineByRoadWithoutFlags, CoalBehindNarrowWayFixture)
+{
+    world.initAfterLoad();
+    BOOST_TEST(runAiUntil(5000, [&] { return isMineConnected(); }));
+}
+
+BOOST_FIXTURE_TEST_CASE(AdvancedAIFellsTreesOnWayToCoal, CoalBehindNarrowWayFixture)
+{
+    const MapPoint treePos = way[1];
+    world.setNO(treePos, new noTree(treePos, 0, 3));
+    world.initAfterLoad();
+    BOOST_TEST(runAiUntil(15000, [&] { return isMineConnected(); }));
 }
 
 BOOST_AUTO_TEST_SUITE_END()

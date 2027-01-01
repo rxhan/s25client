@@ -714,7 +714,7 @@ void AdvancedAIPlayer::clearWayToHarborSpot()
     clearWayToOneOf(sites);
 }
 
-bool AdvancedAIPlayer::clearWayToOneOf(const std::vector<MapPoint>& sites)
+bool AdvancedAIPlayer::clearWayToOneOf(const std::vector<MapPoint>& sites, std::vector<MapPoint>* treesOnWay)
 {
     const std::vector<char> inReach = treesInReach();
     const std::vector<MapPoint> previousOnWay = shortestWaysWithFelling(inReach);
@@ -737,6 +737,8 @@ bool AdvancedAIPlayer::clearWayToOneOf(const std::vector<MapPoint>& sites)
         if(!trees.empty() && (fewestTrees.empty() || trees.size() < fewestTrees.size()))
             fewestTrees = trees;
     }
+    if(treesOnWay)
+        *treesOnWay = fewestTrees;
     keepWayClear(fewestTrees);
     return fellTrees(fewestTrees);
 }

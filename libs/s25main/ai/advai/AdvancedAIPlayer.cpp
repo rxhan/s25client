@@ -2588,7 +2588,8 @@ bool AdvancedAIPlayer::placeAt(BuildingType bt, MapPoint pt, bool immediate, uns
     constexpr unsigned kMaxWaitGF = 1000; // Meist findet sich bis dahin ein besserer Platz
     const bool roadOk =
       planConnection(bldFlag, probe, nullptr, nullptr, roadRadius, newBuilding)
-      || (currentGF_ >= kMaxWaitGF && needsSlowRoad(bldFlag)
+      || (currentGF_ >= kMaxWaitGF
+          && (needsSlowRoad(bldFlag) || (bt == BuildingType::CoalMine && needsSlowRoadToCoal()))
           && planConnection(bldFlag, probe, nullptr, nullptr, roadRadius, newBuilding, true))
       || (claimsHarborSpot(bt, pt)
           && planConnectionOverShipyardSpot(bldFlag, probe, nullptr, nullptr, roadRadius, newBuilding));
@@ -2641,6 +2642,12 @@ bool AdvancedAIPlayer::needsSlowRoad(const MapPoint bldFlag) const
     // Eine Straße führt immer zum Lager selbst
     return whFlag
            && helpers::countIf(whFlag->getRoutes(), [](const RoadSegment* road) { return road != nullptr; }) <= 1;
+}
+
+bool AdvancedAIPlayer::needsSlowRoadToCoal() const
+{
+    return AIParams::get().slowRoadsToCoal != 0 && hasEnemyOnlyBySea()
+           && total(BuildingType::CoalMine) <= total(BuildingType::Ironsmelter);
 }
 
 bool AdvancedAIPlayer::isFlagConnected(MapPoint flagPos) const
@@ -2722,7 +2729,10 @@ void AdvancedAIPlayer::runConnect()
           && gwb.isMilitaryBuildingOnNode(gwb.getNeighbour(e.flag, Direction::NorthWest), false)
           && !onSameLand(e.flag, startPositions_[playerId]);
         const bool mayLackFlags =
-          issued == 0 && e.fails >= kFailsBeforeSlowRoad && (isGarrisonOverseas || needsSlowRoad(e.flag));
+          issued == 0 && e.fails >= kFailsBeforeSlowRoad
+          && (isGarrisonOverseas || needsSlowRoad(e.flag)
+              || (aii.isBuildingOnNode(gwb.getNeighbour(e.flag, Direction::NorthWest), BuildingType::CoalMine)
+                  && needsSlowRoadToCoal()));
         const auto* site = gwb.getSpecObj<noBuildingSite>(gwb.getNeighbour(e.flag, Direction::NorthWest));
         if((planConnection(e.flag, route, &target, &junction, radius)
             || (mayLackFlags && planConnection(e.flag, route, &target, &junction, radius, nullptr, true))
@@ -3184,8 +3194,10 @@ bool AdvancedAIPlayer::planConnection(MapPoint bldFlag, std::vector<Direction>& 
     // Ein Hafen hat nur diesen einen Platz und auch seine Werft kaum andere. Dort reicht notfalls ein kurzer Weg ohne
     // Platz für eine weitere Fahne
     const MapPoint buildingPos = gwb.getNeighbour(bldFlag, Direction::NorthWest);
-    const auto maxShortRoad = static_cast<unsigned>(std::max(0, AIParams::get().shortHarborRoads));
-    const bool isHarborOrShipyard = gwb.getNode(buildingPos).harborId
+    const bool isHarbor = gwb.getNode(buildingPos).harborId.isValid();
+    const auto maxShortRoad = static_cast<unsigned>(
+      std::max(0, isHarbor ? AIParams::get().shortRoadToHarbor : AIParams::get().shortHarborRoads));
+    const bool isHarborOrShipyard = isHarbor
                                     || (maxShortRoad > 0
                                         && (newBuilding ? *newBuilding == BuildingType::Shipyard :
                                                           aii.isBuildingOnNode(buildingPos, BuildingType::Shipyard)));
@@ -3441,6 +3453,7 @@ void AdvancedAIPlayer::runExpansion()
     clearForestAhead(numPlaced > 0);
     clearMilitarySites(numPlaced > 0);
     clearSiteAtIron();
+    clearWayToCoal();
 }
 
 std::vector<unsigned> AdvancedAIPlayer::walkDistancesToCutOff() const
