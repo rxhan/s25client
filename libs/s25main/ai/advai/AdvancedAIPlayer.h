@@ -150,6 +150,8 @@ private:
     /// Versperren Bäume oder Granit alle Plätze, von denen aus ein Militärgebäude das erste Eisen erreicht, werden sie
     /// weggeräumt. Der beste Platz bleibt solange frei
     void clearSiteAtIron();
+    /// Zu manchem Platz für ein Kohlebergwerk führt nur durch den Wald ein Weg. Fehlt Kohle, wird er gerodet
+    void clearWayToCoal();
     /// So viele freie Eisenfelder bekäme das Militärgebäude dort
     int freeIronInReach(BuildingType bt, MapPoint pt) const;
     /// Baut dort, wo ein Militärgebäude das meiste Eisen erreicht
@@ -158,6 +160,8 @@ private:
     bool blocksSiteAtIron(MapPoint pt) const;
     MapPoint siteAtIron_ = MapPoint::invalid();
     unsigned nextIronSiteGF_ = 0;
+    unsigned nextCoalWayGF_ = 0;
+    std::vector<MapPoint> treesBeforeCoal_; ///< Dort pflanzt kein Förster nach
     /// Baut eine Hütte dort, wo sie am schnellsten die meisten Plätze frei macht
     std::optional<MapPoint> clearObstacles(BuildingType bt, std::vector<MapPoint> obstacles,
                                            const std::vector<int>& numBlockedSites,
@@ -429,6 +433,8 @@ private:
     static constexpr unsigned kLongConnectRadius = 25;
     /// Führt vom Lager noch gar keine Straße weg? Dann ist auch eine ohne Platz für Zwischenfahnen recht
     bool needsSlowRoad(MapPoint bldFlag) const;
+    /// Im Gebirge ist oft kein Platz für Fahnen. Fehlt den Schmelzen Kohle, genügt auch eine Straße ohne
+    bool needsSlowRoadToCoal() const;
     bool isFlagConnected(MapPoint flagPos) const;
 
     /// Periodische Wegenetz-Optimierung: erkennt Staus (volle Fahnen) und baut
@@ -823,7 +829,7 @@ private:
     /// Bäume fällen, die den Bauplatz eines Militärgebäudes neben dem ersten Hafenplatz versperren
     void clearWayToHarborSpot();
     /// Fällt die Bäume auf dem Weg zu dem Platz, vor dem die wenigsten stehen
-    bool clearWayToOneOf(const std::vector<MapPoint>& sites);
+    bool clearWayToOneOf(const std::vector<MapPoint>& sites, std::vector<MapPoint>* treesOnWay = nullptr);
     /// Bäume, die gefällt werden müssen, damit eine Straße zum freien Hafenplatz passt
     std::vector<MapPoint> treesAroundHarborFlag(MapPoint spot) const;
     /// Reißt einen Holzfäller auf einem Hafenplatz ab, sobald er den Weg dorthin freigeschlagen hat

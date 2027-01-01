@@ -509,6 +509,33 @@ void AdvancedAIPlayer::clearSiteAtIron()
     clearObstacles(BuildingType::Quarry, granite, blockedByGranite, 1, true);
 }
 
+void AdvancedAIPlayer::clearWayToCoal()
+{
+    constexpr unsigned kInterval = 400; // Eine frei gewordene Axt nimmt sich sonst der nächste Holzfäller
+    constexpr int kMinCoal = 20;        // Für weniger lohnt sich das Roden nicht
+    if(AIParams::get().fellForCoal == 0 || currentGF_ < nextCoalWayGF_)
+        return;
+    nextCoalWayGF_ = currentGF_ + kInterval;
+    treesBeforeCoal_.clear();
+    if(total(BuildingType::CoalMine) >= total(BuildingType::Ironsmelter) || !hasEnemyOnlyBySea())
+        return;
+    const BuildingType coalMine = BuildingType::CoalMine;
+    std::vector<MapPoint> sites;
+    RTTR_FOREACH_PT(MapPoint, gwb.getSize())
+    {
+        if(!aii.isOwnTerritory(pt) || aii.getResourceRating(pt, AIResource::Coal) <= 0
+           || !canUseBq(aii.getBuildingQuality(pt), BuildingQuality::Mine) || minableOre(coalMine, pt) < kMinCoal)
+            continue;
+        std::vector<Direction> route;
+        if(planConnection(gwb.getNeighbour(pt, Direction::SouthEast), route, nullptr, nullptr, kConnectRadius,
+                          &coalMine, needsSlowRoadToCoal()))
+            return;
+        sites.push_back(pt);
+    }
+    if(!sites.empty())
+        clearWayToOneOf(sites, &treesBeforeCoal_);
+}
+
 /// Mindestens so viele versperrte Plätze muss eine Hütte erreichen, damit sie sich dort lohnt
 constexpr int kMinValue = 3;
 
@@ -876,8 +903,8 @@ void AdvancedAIPlayer::giveUpHutExcept(BuildingType bt, const std::vector<MapPoi
 bool AdvancedAIPlayer::isNearBlockingTree(MapPoint pt) const
 {
     constexpr unsigned kForesterRadius = 7;
-    return std::any_of(blockingTrees_.begin(), blockingTrees_.end(),
-                       [&](MapPoint tree) { return gwb.calcDistance(pt, tree) <= kForesterRadius; });
+    const auto isNear = [&](const MapPoint tree) { return gwb.calcDistance(pt, tree) <= kForesterRadius; };
+    return helpers::containsIf(blockingTrees_, isNear) || helpers::containsIf(treesBeforeCoal_, isNear);
 }
 
 bool AdvancedAIPlayer::canPlantTree(MapPoint pt) const

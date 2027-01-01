@@ -4514,4 +4514,70 @@ BOOST_FIXTURE_TEST_CASE(AdvancedAIExpandsColonyToCoal, CoalOverseasFixture)
     BOOST_TEST(runAiUntil(3000, expandsColony));
 }
 
+namespace {
+/// Only a narrow way leads to the coal. The point next to the flag of the headquarters has no space for another flag
+struct CoalBehindNarrowWayFixture : CoalOverseasFixture
+{
+    const MapPoint minePos = world.makeMapPoint(hqPos + Position(7, 0));
+    std::vector<MapPoint> way;
+
+    CoalBehindNarrowWayFixture()
+    {
+        createMountain(minePos);
+        addCoal();
+        const MapPoint mineFlagPos = world.getNeighbour(minePos, Direction::SouthEast);
+        const MapPoint hqFlagPos = world.getNeighbour(hqPos, Direction::SouthEast);
+        MapPoint curPos = mineFlagPos;
+        for(const Direction dir : findRoadPath(mineFlagPos, hqFlagPos, world))
+        {
+            curPos = world.getNeighbour(curPos, dir);
+            way.push_back(curPos);
+        }
+        BOOST_TEST_REQUIRE(way.size() % 2 == 1u);
+        BOOST_TEST_REQUIRE(way.size() >= 5u);
+        std::vector<MapPoint> openPts = way;
+        openPts.insert(openPts.end(), {minePos, mineFlagPos});
+        for(const MapPoint& wayPt : std::vector<MapPoint>(openPts.begin(), openPts.end()))
+        {
+            if(world.calcDistance(wayPt, hqFlagPos) <= 1)
+                continue;
+            for(const MapPoint& pt : world.getPointsInRadius(wayPt, 1))
+            {
+                if(!helpers::contains(openPts, pt) && world.getNO(pt)->getType() == NodalObjectType::Nothing)
+                    world.setNO(pt, new noStaticObject(pt, 500));
+            }
+        }
+        GoodsAndPeopleCounts goods;
+        goods[GoodType::Boards] = 100;
+        goods[Job::Miner] = 5;
+        goods[Job::Woodcutter] = 5;
+        goods[Job::Builder] = 5;
+        world.getSpecObj<nobBaseWarehouse>(hqPos)->addToInventory(goods, true);
+    }
+
+    bool isMineConnected() const
+    {
+        const auto* site = world.getSpecObj<noBuildingSite>(minePos);
+        return site
+               && site->getBuildingType() == BuildingType::CoalMine
+               // One route leads to the building itself
+               && helpers::countIf(site->getFlag()->getRoutes(), [](const RoadSegment* road) { return road; }) > 1;
+    }
+};
+} // namespace
+
+BOOST_FIXTURE_TEST_CASE(AdvancedAIConnectsCoalMineByRoadWithoutFlags, CoalBehindNarrowWayFixture)
+{
+    world.initAfterLoad();
+    BOOST_TEST(runAiUntil(5000, [&] { return isMineConnected(); }));
+}
+
+BOOST_FIXTURE_TEST_CASE(AdvancedAIFellsTreesOnWayToCoal, CoalBehindNarrowWayFixture)
+{
+    const MapPoint treePos = way[1];
+    world.setNO(treePos, new noTree(treePos, 0, 3));
+    world.initAfterLoad();
+    BOOST_TEST(runAiUntil(15000, [&] { return isMineConnected(); }));
+}
+
 BOOST_AUTO_TEST_SUITE_END()

@@ -396,14 +396,16 @@ struct AIParams
     int shipwrightFirst = 1;    // 1 = Hammer für den ersten Schiffsbauer vor anderem Werkzeug, 0 = der Reihe nach
     int shipyardClearing =
       1; // 1 = ist am Hafen alles verbaut, weicht ein mehrfach vorhandener Betrieb der Werft, 0 = aus
-    int shipyardForestHuts = 2;  // so viele Holzfäller roden, wenn nur Wald die erste Werft verhindert, 0 = aus
-    int shortHarborRoads = 4;    // so lang darf die Straße zur Werft ohne Platz für eine weitere Fahne sein
-    int shortRoadToHarbor = 7;   // ... und die zum Hafen, für den es keinen anderen Platz gibt
-    int shipSpotsAtYard = 3;     // so viele freie Uferplätze braucht eine Werft am Hafen in Reichweite, 0 = beliebig
-    int harborSpotWeight = 80;   // Zuschlag für Militärgebäude, die den ersten Hafenplatz einnehmen
-    int colonyWeight = 60;       // Zuschlag für Militärgebäude in Kolonien, sonst bleiben sie beim Hafen stehen
-    int fellForGarrisons = 1;    // Wald zwischen einem Hafen in Übersee und eroberten Gebäuden roden, 0 = aus
-    int slowRoadsOverseas = 1;   // Straßen ohne Platz für Fahnen zu eroberten Gebäuden in Übersee, 0 = aus
+    int shipyardForestHuts = 2; // so viele Holzfäller roden, wenn nur Wald die erste Werft verhindert, 0 = aus
+    int shortHarborRoads = 4;   // so lang darf die Straße zur Werft ohne Platz für eine weitere Fahne sein
+    int shortRoadToHarbor = 7;  // ... und die zum Hafen, für den es keinen anderen Platz gibt
+    int shipSpotsAtYard = 3;    // so viele freie Uferplätze braucht eine Werft am Hafen in Reichweite, 0 = beliebig
+    int harborSpotWeight = 80;  // Zuschlag für Militärgebäude, die den ersten Hafenplatz einnehmen
+    int colonyWeight = 60;      // Zuschlag für Militärgebäude in Kolonien, sonst bleiben sie beim Hafen stehen
+    int fellForCoal = 1;       // Wald vor Plätzen für Kohlebergwerke roden, wenn den Schmelzen welche fehlen, 0 = aus
+    int fellForGarrisons = 1;  // Wald zwischen einem Hafen in Übersee und eroberten Gebäuden roden, 0 = aus
+    int slowRoadsOverseas = 1; // Straßen ohne Platz für Fahnen zu eroberten Gebäuden in Übersee, 0 = aus
+    int slowRoadsToCoal = 1;   // ... und zu Kohlebergwerken, wenn den Schmelzen welche fehlen, 0 = aus
     int fellAtFullLandGF = 6000; // so lange kein neues Militärgebäude: auch Betriebe weichen dem Holzfäller, 0 = aus
     int homeReserve = 5;         // ohne Platz für Militär daheim so viele Soldaten in HQ und Hafen behalten, 0 = aus
     int colonyGuard = 30;        // so viele Soldaten hält jeder Hafen in Übersee zur Verteidigung bereit, 0 = aus
@@ -860,6 +862,8 @@ private:
         getI("homeReserve", p.homeReserve);
         getI("fellAtFullLandGF", p.fellAtFullLandGF);
         getI("slowRoadsOverseas", p.slowRoadsOverseas);
+        getI("slowRoadsToCoal", p.slowRoadsToCoal);
+        getI("fellForCoal", p.fellForCoal);
         getI("fellForGarrisons", p.fellForGarrisons);
         getI("colonyGuard", p.colonyGuard);
         getI("colonyGuardHome", p.colonyGuardHome);
