@@ -403,12 +403,17 @@ struct AIParams
     int harborSpotWeight = 80;  // Zuschlag für Militärgebäude, die den ersten Hafenplatz einnehmen
     int colonyWeight = 60;      // Zuschlag für Militärgebäude in Kolonien, sonst bleiben sie beim Hafen stehen
     int harborToEnemyFirst = 1; // Auch der erste Hafen am Meer des Gegners wartet nicht auf übrige Steine, 0 = aus
-    int fellForApproach = 1;   // Wald auch vor Plätzen roden, die weit vor dem Hafenplatz näher heranführen, 0 = aus
+    int fellForApproach = 1; // Wald auch vor Plätzen roden, die weit vor dem Hafenplatz näher heranführen, 0 = aus
+    /// So viele Felder näher am Hafenplatz genügen einem Militärgebäude, wenn die KI dorthin seit
+    /// stuckApproachGF nicht weiterkam (0 = es bleibt immer bei sieben)
+    int stuckApproach = 3;
+    int stuckApproachGF = 18000;
     int manNewHarbor = 1;      // Die Besatzung daneben zieht in einen neuen Hafen dicht am Gegner um, 0 = aus
     int fellForCoal = 1;       // Wald vor Plätzen für Kohlebergwerke roden, wenn den Schmelzen welche fehlen, 0 = aus
     int fellForGarrisons = 1;  // Wald zwischen einem Hafen in Übersee und eroberten Gebäuden roden, 0 = aus
     int slowRoadsOverseas = 1; // Straßen ohne Platz für Fahnen zu eroberten Gebäuden in Übersee, 0 = aus
     int slowRoadsToCoal = 1;   // ... und zu Kohlebergwerken, wenn den Schmelzen welche fehlen, 0 = aus
+    int slowRoadsToHarbor = 1; // Auch Militärgebäude auf dem Weg zum ersten Hafenplatz, 0 = aus
     int fellAtFullLandGF = 6000; // so lange kein neues Militärgebäude: auch Betriebe weichen dem Holzfäller, 0 = aus
     int homeReserve = 5;         // ohne Platz für Militär daheim so viele Soldaten in HQ und Hafen behalten, 0 = aus
     int colonyGuard = 30;        // so viele Soldaten hält jeder Hafen in Übersee zur Verteidigung bereit, 0 = aus
@@ -425,6 +430,9 @@ struct AIParams
     int seaMinAttackers = 5;  // kleinere Landungen lohnen die Überfahrt nicht
     int coalLandWeight = 3;   // Zuschlag je freiem Kohlefeld, wenn der Gegner nur per Schiff kommt, 0 = aus
     int colonyCoal = 12; // ... für die Wahl der Kolonien, wenn daheim nicht jede Schmelze ein Bergwerk hat, 0 = aus
+    /// So viele Militärgebäude stellt die KI höchstens auf ein Land ohne Gegner jenseits des Meeres, solange dort nicht
+    /// benötigte Kohle liegt. Jedes bindet einen Soldaten, der an der Front fehlt (0 = unbegrenzt)
+    int maxIdleColony = 12;
     int replaceUsedUpCoal = 1; // ... oder wenn im eigenen Land keine Kohle mehr zu fördern ist
     int coalSpotsWanted = 25;  // ... solange Kohlebergwerke und freie Plätze dafür zusammen weniger sind
     int coalPerUser =
@@ -434,7 +442,9 @@ struct AIParams
     int seaGatherGF =
       6000; // ohne Seeangriff so lange warten, dann bei Übermacht Soldaten an den Häfen sammeln, 0 = nie
     int gatherForFirstLanding = 1; // ... auch wenn noch nie ein Angriff gelang, gezählt ab dem ersten Ziel
-    int gatherBeforeExpanding = 1; // ... und so lange keine neuen Militärgebäude, sie nähmen die Soldaten auf
+    /// ... und so lange keine neuen Militärgebäude, sie nähmen die Soldaten auf (1 = außer für fehlendes Eisen: Sind
+    /// die Bergwerke daheim leer, gälte das für immer, 2 = auch dafür nicht)
+    int gatherBeforeExpanding = 2;
     int seaShareShips = 1;  // 1 = weitere Ziele am selben Landeplatz angreifen, das Schiff nimmt die Soldaten mit
     int seaFullShips = 20;  // fahren alle Schiffe schon, mindestens so viele Soldaten je Angriff
     int holdBridgehead = 1; // 1 = kleine Besatzungen am Brückenkopf bleiben sitzen, solange Seeangriffe möglich sind
@@ -866,8 +876,11 @@ private:
         getI("fellAtFullLandGF", p.fellAtFullLandGF);
         getI("slowRoadsOverseas", p.slowRoadsOverseas);
         getI("slowRoadsToCoal", p.slowRoadsToCoal);
+        getI("slowRoadsToHarbor", p.slowRoadsToHarbor);
         getI("harborToEnemyFirst", p.harborToEnemyFirst);
         getI("fellForApproach", p.fellForApproach);
+        getI("stuckApproach", p.stuckApproach);
+        getI("stuckApproachGF", p.stuckApproachGF);
         getI("manNewHarbor", p.manNewHarbor);
         getI("fellForCoal", p.fellForCoal);
         getI("fellForGarrisons", p.fellForGarrisons);
@@ -885,6 +898,7 @@ private:
         getI("seaMinAttackers", p.seaMinAttackers);
         getI("coalLandWeight", p.coalLandWeight);
         getI("colonyCoal", p.colonyCoal);
+        getI("maxIdleColony", p.maxIdleColony);
         getI("replaceUsedUpCoal", p.replaceUsedUpCoal);
         getI("coalSpotsWanted", p.coalSpotsWanted);
         getI("coalPerUser", p.coalPerUser);

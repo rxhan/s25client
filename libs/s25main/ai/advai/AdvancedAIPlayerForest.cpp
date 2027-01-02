@@ -448,7 +448,8 @@ void AdvancedAIPlayer::clearSiteAtIron()
         return;
     nextIronSiteGF_ = currentGF_ + kInterval;
     siteAtIron_ = MapPoint::invalid();
-    if(totalMilitary() >= soldiersAvailable() || !lacksOre(BuildingType::IronMine, AIResource::Ironore))
+    if(totalMilitary() >= soldiersAvailable() || !lacksOre(BuildingType::IronMine, AIResource::Ironore)
+       || (AIParams::get().gatherBeforeExpanding > 1 && gathersForLanding()))
         return;
     const auto reachesIron = [&](const BuildingType bt, const MapPoint pt) {
         return BuildingProperties::isMilitary(bt) && freeIronInReach(bt, pt) >= minFields;
